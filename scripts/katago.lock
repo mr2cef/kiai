@@ -1,0 +1,15 @@
+# Pinned KataGo downloads. Format: <key> <sha256> <url>
+# Update: bump URLs, verify the SHA-256 against the GitHub release "digest" field
+# (gh api repos/lightvector/KataGo/releases/tags/<tag>) or the server, then commit.
+# v1.18.2 only ships CUDA builds; OpenCL/Eigen come from v1.18.1.
+# macOS has no official binary: use `brew install katago`.
+linux-opencl    81ecea81526adb412a392ec728dbdf9627e754df7cf1a7a3dbb8ef220182184a https://github.com/lightvector/KataGo/releases/download/v1.18.1/katago-v1.18.1-opencl-linux-x64.zip
+linux-eigen     993b642601e806037003d11e43775e7b4fc65281aed9b9469b7122f18fc16811 https://github.com/lightvector/KataGo/releases/download/v1.18.1/katago-v1.18.1-eigen-linux-x64.zip
+linux-eigenavx2 33e79780dbe3bf6ee859e16f64952cdfc90f7210c8f71ad978ffcba85ad20d79 https://github.com/lightvector/KataGo/releases/download/v1.18.1/katago-v1.18.1-eigenavx2-linux-x64.zip
+linux-cuda      8c39d9ac1053f0e0eff0b0d376fcc2b7503e8caf44020710dda758de53a802f8 https://github.com/lightvector/KataGo/releases/download/v1.18.2/katago-v1.18.2-cuda12.5-cudnn9.8.0-linux-x64.zip
+windows-opencl    1710db1903ab921aa6837a9599c8474f8a59f057650217c5d9bc125ee393a9ff https://github.com/lightvector/KataGo/releases/download/v1.18.1/katago-v1.18.1-opencl-windows-x64.zip
+windows-eigen     074485cf150c38aa3bb14ac9f54f2952ffefbceb44673709bbb8a83650bf95d6 https://github.com/lightvector/KataGo/releases/download/v1.18.1/katago-v1.18.1-eigen-windows-x64.zip
+windows-eigenavx2 0d62ffa41ee04dd89dd1b80fe45e306c837231cb1e2dccb4f5780d0ca7c313db https://github.com/lightvector/KataGo/releases/download/v1.18.1/katago-v1.18.1-eigenavx2-windows-x64.zip
+windows-cuda      2d88fc26f7a64ae02278240eca87d7c56f149a88674f76b716faf5fc4690f5ac https://github.com/lightvector/KataGo/releases/download/v1.18.2/katago-v1.18.2-cuda12.5-cudnn9.8.0-windows-x64.zip
+# Neural net (kata1 run, MIT-style KataGo Neural Network License).
+model-b18 9d7a6afed8ff5b74894727e156f04f0cd36060a24824892008fbb6e0cba51f1d https://media.katagotraining.org/uploaded/networks/models/kata1/kata1-b18c384nbt-s9996604416-d4316597426.bin.gz

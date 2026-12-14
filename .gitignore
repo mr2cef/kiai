@@ -1,0 +1,11 @@
+target/
+node_modules/
+ui/build/
+src-tauri/binaries/
+*.bin.gz
+*.txt.gz
+.env
+.claude/settings.local.json
+ui/.svelte-kit/
+src-tauri/gen/
+katago/

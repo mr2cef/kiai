@@ -1,0 +1,24 @@
+[package]
+name = "kiai"
+description = "Play Go against KataGo with live per-move feedback"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+# `_lib` suffix avoids a name clash with the bin on Windows (cargo#8519)
+name = "kiai_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde.workspace = true
+go_core.workspace = true
