@@ -39,6 +39,12 @@ pub struct Query {
     pub id: String,
     /// `[["B","Q16"],["W","D4"],["B","pass"]]`
     pub moves: Vec<[String; 2]>,
+    /// Setup / handicap stones, `[["B","D4"],["B","Q16"]]`.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub initial_stones: Vec<[String; 2]>,
+    /// Who moves first when that is not Black (handicap games).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub initial_player: Option<String>,
     pub rules: RulesSpec,
     pub komi: f32,
     pub board_x_size: u8,
@@ -75,9 +81,21 @@ impl Query {
                 [c.letter().to_string(), v]
             })
             .collect();
+        let setup = game.setup();
+        let initial_stones = setup
+            .black
+            .iter()
+            .map(|&p| (Color::Black, p))
+            .chain(setup.white.iter().map(|&p| (Color::White, p)))
+            .map(|(c, p)| [c.letter().to_string(), to_gtp(p, size)])
+            .collect();
+        let initial_player =
+            (setup.first != Color::Black).then(|| setup.first.letter().to_string());
         Query {
             id: id.into(),
             moves,
+            initial_stones,
+            initial_player,
             rules: RulesSpec::default(),
             komi: game.komi(),
             board_x_size: size,
@@ -239,6 +257,21 @@ impl EngineMessage {
 mod tests {
     use super::*;
     use go_core::Point;
+
+    #[test]
+    fn handicap_game_sends_initial_stones_and_player() {
+        let mut g = Game::with_handicap(19, 0.5, 2).unwrap();
+        g.play(Point::new(16, 16)).unwrap(); // W R3
+        let v = serde_json::to_value(Query::for_game("h", &g)).unwrap();
+        assert_eq!(
+            v["initialStones"],
+            serde_json::json!([["B", "D4"], ["B", "Q16"]])
+        );
+        assert_eq!(v["initialPlayer"], "W");
+        assert_eq!(v["moves"], serde_json::json!([["W", "R3"]]));
+        let even = serde_json::to_value(Query::for_game("e", &Game::new(9, 7.0).unwrap())).unwrap();
+        assert!(even.get("initialStones").is_none() && even.get("initialPlayer").is_none());
+    }
 
     #[test]
     fn query_for_game_serializes_like_katago_expects() {

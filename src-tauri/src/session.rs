@@ -27,6 +27,8 @@ pub struct NewGame {
     pub visits: u32,
     /// How the AI chooses its moves.
     pub strength: AiStrength,
+    /// Fixed handicap stones for Black (0 or 2–9); White then moves first.
+    pub handicap: u8,
 }
 
 impl Default for NewGame {
@@ -37,6 +39,7 @@ impl Default for NewGame {
             human: Color::Black,
             visits: 200,
             strength: AiStrength::Full,
+            handicap: 0,
         }
     }
 }
@@ -238,7 +241,7 @@ impl Session {
     }
 
     pub async fn new_game(&self, opts: NewGame) -> Result<GameState, SessionError> {
-        let game = Game::new(opts.size, opts.komi)?;
+        let game = Game::with_handicap(opts.size, opts.komi, usize::from(opts.handicap))?;
         let ai_first;
         let generation;
         let state = {
@@ -249,7 +252,7 @@ impl Session {
             inner.game = Some(game);
             inner.opts = opts.clone();
             inner.ratings.clear();
-            ai_first = opts.human == Color::White;
+            ai_first = game_to_move(&inner) != opts.human;
             inner.thinking = ai_first;
             snapshot(&inner).expect("game set")
         };
@@ -738,6 +741,10 @@ fn rate_move(
         cue,
         undone,
     }
+}
+
+fn game_to_move(inner: &Inner) -> Color {
+    inner.game.as_ref().map_or(Color::Black, Game::to_move)
 }
 
 fn snapshot(inner: &Inner) -> Option<GameState> {
@@ -1272,6 +1279,32 @@ mod tests {
         s.play(p(4, 4)).await.unwrap();
         settle(&s).await;
         assert!(probe.queries().iter().all(|q| !q.include_policy));
+    }
+
+    #[tokio::test]
+    async fn handicap_game_lets_white_ai_move_first() {
+        let engine = fake(0.0);
+        let probe = engine.clone();
+        let (s, _) = session(engine, Mode::Instant).await;
+        s.new_game(NewGame {
+            handicap: 2,
+            komi: 0.5,
+            ..NewGame::default()
+        })
+        .await
+        .unwrap();
+        settle(&s).await;
+        let st = s.state().await.unwrap();
+        assert_eq!(st.move_number, 1, "White (AI) moved first");
+        assert_eq!(st.to_move, Color::Black);
+        let black = st
+            .stones
+            .iter()
+            .flatten()
+            .filter(|c| **c == Some(Color::Black))
+            .count();
+        assert_eq!(black, 2, "two handicap stones");
+        assert_eq!(probe.queries()[0].initial_stones.len(), 2);
     }
 
     #[tokio::test]

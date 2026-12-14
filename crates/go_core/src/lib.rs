@@ -12,7 +12,7 @@ mod zobrist;
 pub use board::board_from_ascii;
 pub use board::{Board, IllegalMove, Placement};
 pub use coord::{CoordError, from_gtp, to_gtp};
-pub use game::{Game, GameError, GameResult, Move, Rules, Score};
+pub use game::{Game, GameError, GameResult, Move, Rules, Score, Setup, handicap_points};
 
 use serde::{Deserialize, Serialize};
 
@@ -28,9 +28,10 @@ pub fn is_supported_size(size: u8) -> bool {
 }
 
 /// Stone color / player.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Color {
+    #[default]
     Black,
     White,
 }
