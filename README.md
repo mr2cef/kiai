@@ -13,7 +13,7 @@ Kiai combines two ideas:
 
 The goal is one downloadable app for Linux, Windows and macOS.
 
-> Status: **pre-alpha**. The app skeleton builds and starts; no gameplay yet. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> Status: **pre-alpha (M1)**. You can play against KataGo with live per-move feedback. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Features (planned)
 

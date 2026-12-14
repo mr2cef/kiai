@@ -20,6 +20,7 @@ pnpm tauri dev
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo test --workspace -- --ignored   # optional: live tests against real KataGo
 pnpm --dir ui lint && pnpm --dir ui test
 ```
 

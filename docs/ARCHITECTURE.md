@@ -43,7 +43,7 @@ docs/
 
 ## KataGo integration
 
-- Sidecar naming: `src-tauri/binaries/katago-<target-triple>[.exe]`. Not yet registered as `externalBin` (that would break builds without KataGo). WP 1.5 adds it together with a CI step that runs the fetch script. On Windows the release DLLs must ship next to the exe. macOS has no official binary, so we use Homebrew's for dev and build our own for release.
+- Sidecar naming: `src-tauri/binaries/katago-<target-triple>[.exe]`. It is registered as `externalBin` only in the release configs (`src-tauri/tauri.release*.conf.json`), so dev builds and CI work without KataGo. The release workflow runs the fetch script first. At runtime `src-tauri/src/paths.rs` searches: env override, next to the exe, dev sidecar, PATH, Homebrew. On Windows the release DLLs must ship next to the exe. macOS has no official binary, so we use Homebrew's for dev and build our own for release.
 - Start `katago analysis -config analysis.cfg -model <net>.bin.gz` as a long-lived child process (Tauri `externalBin` sidecar).
 - Send one JSON query per line on stdin and read JSON responses from stdout. Match them by `id`.
 - Per move we send a query with `analyzeTurns` for the position **before** and **after** the player's move. Fields used: `rootInfo.scoreLead`, `rootInfo.winrate`, `moveInfos[]` (move, visits, scoreLead, winrate, prior, order), and optionally `ownership`.
@@ -61,7 +61,7 @@ docs/
 KataGo is C++ with GPU backends, so it cannot reasonably be linked into the Rust binary. The deliverable is therefore:
 
 - **Installer bundles** (AppImage / .deb, .msi, .dmg) that contain the app binary and the KataGo sidecar.
-- The neural net (~20–100 MB) is downloaded on first start into the user data dir, or bundled with the small b10/b18 net for offline use.
+- The neural net is bundled as a resource for now (b18, ~98 MB, Linux .deb ≈ 135 MB). WP 2.8 switches to a download on first start.
 
 From the user's point of view this is "one download, double-click, play".
 

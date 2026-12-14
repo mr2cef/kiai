@@ -17,11 +17,12 @@ jobs:
       matrix:
         include:
           - os: ubuntu-22.04 # older glibc = wider Linux compatibility
-            args: ""
+            args: "--config src-tauri/tauri.release.conf.json"
           - os: windows-latest
-            args: ""
+            args: "--config src-tauri/tauri.release.windows.conf.json"
           - os: macos-latest
-            args: "--target universal-apple-darwin"
+            # No official KataGo macOS build: the app uses `brew install katago`.
+            args: "--target universal-apple-darwin --config src-tauri/tauri.release.macos.conf.json"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -41,14 +42,23 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # NOTE: KataGo is not bundled yet (WP 1.5 wires up the sidecar).
+      - name: Fetch KataGo + model (Linux)
+        if: runner.os == 'Linux'
+        run: scripts/fetch-katago.sh --backend opencl
+      - name: Fetch KataGo + model (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/fetch-katago.ps1 -Backend opencl
+      - name: Fetch model (macOS)
+        if: runner.os == 'macOS'
+        run: scripts/fetch-katago.sh --no-binary
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Kiai ${{ github.ref_name }}"
-          releaseBody: "See CHANGELOG.md. Pre-alpha: KataGo is not bundled yet."
+          releaseBody: "See CHANGELOG.md. Pre-alpha. Linux/Windows bundle KataGo (OpenCL) and the b18 net. macOS: run `brew install katago` first."
           releaseDraft: true
           prerelease: true
           args: ${{ matrix.args }}

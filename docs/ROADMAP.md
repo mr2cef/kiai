@@ -10,11 +10,11 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - [x] 0.5 Verify KataGo net license
 
 ## M1: Play with feedback (MVP)
-- [ ] 1.1–1.4 `go_core`: rules, ko, game, coordinates
-- [ ] 1.5–1.7 `engine`: KataGo process, FakeEngine, typed JSON
-- [ ] 1.8–1.10 `coach`: config, rater, cue resolver
-- [ ] 1.11–1.14 App: session, board, feedback player, AI
-- [ ] 1.15 Release builds
+- [x] 1.1–1.4 `go_core`: rules, ko, game, coordinates
+- [x] 1.5–1.7 `engine`: KataGo process, FakeEngine, typed JSON
+- [x] 1.8–1.10 `coach`: config, rater, cue resolver
+- [x] 1.11–1.14 App: session, board, feedback player, AI
+- [x] 1.15 Release builds
 
 ## M2: Coaching and configurable signals
 - [ ] 2.1 Settings UI for per-grade cues + preview

@@ -2,7 +2,8 @@
 //!
 //! Search order (first hit wins):
 //! - binary: `KIAI_KATAGO_BIN`, next to the app executable (bundled sidecar),
-//!   dev sidecar `src-tauri/binaries/katago-<triple>` (debug builds), `katago` on PATH
+//!   dev sidecar `src-tauri/binaries/katago-<triple>` (debug builds), `katago` on PATH,
+//!   Homebrew locations on macOS
 //! - model: `KIAI_KATAGO_MODEL`, `<resources>/models`, `<app data>/models`,
 //!   dev `katago/models` (debug builds)
 //! - config: the embedded `resources/analysis.cfg`, written to the app data dir
@@ -46,6 +47,13 @@ fn find_binary(d: &Dirs) -> Option<PathBuf> {
             candidates.push(dir.join(exe_name(SIDECAR_NAME)));
         }
     }
+    // macOS apps started from Finder don't inherit the shell PATH; there is no
+    // official macOS build, so we rely on `brew install katago`.
+    if cfg!(target_os = "macos") {
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
+            candidates.push(Path::new(dir).join(SIDECAR_NAME));
+        }
+    }
     candidates.into_iter().find(|p| p.is_file())
 }
 
@@ -78,8 +86,8 @@ fn find_model(d: &Dirs) -> Option<PathBuf> {
 /// Resolves everything needed to start KataGo, or explains what is missing.
 pub fn katago_config(d: &Dirs) -> Result<KataGoConfig, String> {
     let binary = find_binary(d).ok_or(
-        "KataGo was not found. Run scripts/fetch-katago.sh (or install katago) \
-         or set KIAI_KATAGO_BIN.",
+        "KataGo was not found. macOS: run `brew install katago`. \
+         Developers: run scripts/fetch-katago.sh or set KIAI_KATAGO_BIN.",
     )?;
     let model = find_model(d).ok_or(
         "No KataGo neural net (*.bin.gz) found. Run scripts/fetch-katago.sh \
