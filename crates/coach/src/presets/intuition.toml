@@ -1,0 +1,12 @@
+# No visuals: sounds, heartbeat and the urgent cue only.
+[cues]
+brilliant  = { visual = "none", badge = false }
+excellent  = { visual = "none", badge = false }
+good       = { visual = "none", badge = false }
+inaccuracy = { visual = "none", badge = false }
+mistake    = { visual = "none", badge = false }
+blunder    = { visual = "none", badge = false }
+[urgent_cue]
+enabled = true
+[heartbeat]
+enabled = true

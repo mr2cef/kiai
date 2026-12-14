@@ -1,0 +1,169 @@
+//! Resolves the configured cue for a grade into what the UI plays.
+
+use crate::Grade;
+use crate::config::{FeedbackConfig, Mode, Sound, Visual};
+use serde::{Deserialize, Serialize};
+
+/// A fully resolved cue. The UI plays it as-is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cue {
+    /// `None` = silent.
+    pub sound: Option<String>,
+    pub pitch: i8,
+    /// Final volume (cue volume × master volume).
+    pub volume: f32,
+    pub repeat: u8,
+    pub visual: Visual,
+    pub color: String,
+    pub badge: bool,
+}
+
+/// The cue for `grade`, or `None` when feedback is off or the grade is
+/// better than `min_grade`.
+pub fn resolve(cfg: &FeedbackConfig, grade: Grade) -> Option<Cue> {
+    if cfg.mode == Mode::Off || grade < cfg.min_grade {
+        return None;
+    }
+    let spec = cfg.cues.get(grade);
+    let volume = if cfg.mute {
+        0.0
+    } else {
+        spec.volume * cfg.master_volume
+    };
+    let sound = match &spec.sound {
+        Sound::None => None,
+        _ if volume <= 0.0 || spec.repeat == 0 => None,
+        s => Some(s.to_string()),
+    };
+    Some(Cue {
+        sound,
+        pitch: spec.pitch,
+        volume,
+        repeat: spec.repeat,
+        visual: spec.visual,
+        color: spec.color.clone(),
+        badge: spec.badge,
+    })
+}
+
+/// Cue played before the player moves when the position is urgent.
+pub fn resolve_urgent(cfg: &FeedbackConfig) -> Option<Cue> {
+    let u = &cfg.urgent_cue;
+    if cfg.mode == Mode::Off || !u.enabled || cfg.mute {
+        return None;
+    }
+    let volume = u.volume * cfg.master_volume;
+    Some(Cue {
+        sound: match &u.sound {
+            Sound::None => None,
+            s => Some(s.to_string()),
+        },
+        pitch: u.pitch,
+        volume,
+        repeat: u.repeat,
+        visual: Visual::None,
+        color: "#000000".into(),
+        badge: false,
+    })
+}
+
+/// In teaching mode: should this move be taken back?
+pub fn should_undo(cfg: &FeedbackConfig, grade: Grade) -> bool {
+    cfg.mode == Mode::Teaching && grade >= cfg.teaching_undo_from
+}
+
+/// Heartbeat speed for the player's winrate (0..1): `base_bpm` at 50 %,
+/// faster when losing, slower when winning, clamped to `min..max`.
+pub fn heartbeat_bpm(cfg: &FeedbackConfig, winrate: f64) -> Option<f32> {
+    let h = &cfg.heartbeat;
+    if cfg.mode == Mode::Off || !h.enabled {
+        return None;
+    }
+    let w = winrate.clamp(0.0, 1.0) as f32;
+    let bpm = if w < 0.5 {
+        h.base_bpm + (h.max_bpm - h.base_bpm) * (0.5 - w) * 2.0
+    } else {
+        h.base_bpm - (h.base_bpm - h.min_bpm) * (w - 0.5) * 2.0
+    };
+    Some(bpm.clamp(h.min_bpm, h.max_bpm))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Preset;
+
+    #[test]
+    fn below_min_grade_is_silent() {
+        let c = FeedbackConfig::default(); // min_grade = inaccuracy
+        assert_eq!(resolve(&c, Grade::Good), None);
+        assert_eq!(resolve(&c, Grade::Excellent), None);
+        assert!(resolve(&c, Grade::Inaccuracy).is_some());
+    }
+
+    #[test]
+    fn every_grade_gets_its_own_cue_in_full_preset() {
+        let c = FeedbackConfig::preset(Preset::Full);
+        let cues: Vec<_> = Grade::ALL
+            .iter()
+            .map(|g| resolve(&c, *g).unwrap())
+            .collect();
+        assert_eq!(cues.len(), 6);
+        assert_eq!(cues[5].repeat, 3); // blunder
+        assert_eq!(cues[5].sound.as_deref(), Some("buzz"));
+        assert_eq!(cues[2].sound.as_deref(), Some("click")); // good
+    }
+
+    #[test]
+    fn volume_is_scaled_and_mute_silences() {
+        let mut c = FeedbackConfig {
+            master_volume: 0.5,
+            ..Default::default()
+        };
+        let cue = resolve(&c, Grade::Blunder).unwrap();
+        assert!((cue.volume - 0.45).abs() < 1e-6);
+        c.mute = true;
+        let cue = resolve(&c, Grade::Blunder).unwrap();
+        assert_eq!(cue.sound, None);
+        assert_eq!(cue.visual, Visual::Flash, "visuals stay when muted");
+    }
+
+    #[test]
+    fn off_mode_resolves_nothing() {
+        let c = FeedbackConfig::preset(Preset::Silent);
+        assert!(Grade::ALL.iter().all(|g| resolve(&c, *g).is_none()));
+        assert_eq!(heartbeat_bpm(&c, 0.5), None);
+    }
+
+    #[test]
+    fn teaching_undo() {
+        let mut c = FeedbackConfig::default();
+        assert!(!should_undo(&c, Grade::Blunder));
+        c.mode = Mode::Teaching;
+        assert!(should_undo(&c, Grade::Blunder));
+        assert!(!should_undo(&c, Grade::Mistake));
+        c.teaching_undo_from = Grade::Mistake;
+        assert!(should_undo(&c, Grade::Mistake));
+    }
+
+    #[test]
+    fn urgent_cue_only_when_enabled() {
+        assert_eq!(resolve_urgent(&FeedbackConfig::default()), None);
+        let c = FeedbackConfig::preset(Preset::Intuition);
+        assert_eq!(
+            resolve_urgent(&c).unwrap().sound.as_deref(),
+            Some("heartbeat")
+        );
+    }
+
+    #[test]
+    fn heartbeat_follows_winrate() {
+        let c = FeedbackConfig::preset(Preset::Intuition);
+        assert_eq!(heartbeat_bpm(&c, 0.5), Some(60.0));
+        assert_eq!(heartbeat_bpm(&c, 0.0), Some(120.0));
+        assert_eq!(heartbeat_bpm(&c, 1.0), Some(45.0));
+        assert!(heartbeat_bpm(&c, 0.3).unwrap() > 60.0);
+        assert_eq!(heartbeat_bpm(&FeedbackConfig::default(), 0.5), None);
+    }
+}

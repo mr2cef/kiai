@@ -1,0 +1,5 @@
+# Only mistakes and blunders, sound only.
+min_grade = "mistake"
+[cues]
+mistake = { visual = "none", badge = false }
+blunder = { visual = "none", badge = false }
