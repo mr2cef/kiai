@@ -1098,6 +1098,10 @@ mod tests {
         }
         assert!(!st.progress.running, "finished");
         eprintln!(
+            "score at the start: B{:+.1}",
+            st.nodes[0].score_lead.unwrap()
+        );
+        eprintln!(
             "{} positions in {:.1}s ({} review events)",
             st.progress.total,
             started.elapsed().as_secs_f64(),

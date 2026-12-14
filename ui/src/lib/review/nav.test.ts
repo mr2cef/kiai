@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import type { Grade, NodeView } from "../types";
+import {
+  findMistake,
+  formatLead,
+  graphPoints,
+  nodeAtX,
+  step,
+  variationLabels,
+} from "./nav";
+
+function node(
+  id: number,
+  grade: Grade | null,
+  player: "black" | "white" = "black",
+  lead: number | null = 0,
+  children: number[] = [],
+): NodeView {
+  return {
+    id,
+    parent: id === 0 ? null : id - 1,
+    children,
+    moveNumber: id,
+    color: id === 0 ? null : player,
+    point: id === 0 ? null : { x: id, y: id },
+    gtp: id === 0 ? null : `X${id}`,
+    rating: grade
+      ? {
+          player,
+          move: `X${id}`,
+          grade,
+          pointLoss: 1,
+          winrateDelta: 0,
+          winrateAfter: 0.5,
+          scoreLeadAfter: 0,
+          best: null,
+          wasUrgent: false,
+          confidence: "final",
+        }
+      : null,
+    scoreLead: lead,
+    winrate: 0.5,
+    comment: null,
+  };
+}
+
+const nodes = [
+  node(0, null, "black", 0, [1, 5]),
+  node(1, "good", "black", 2),
+  node(2, "mistake", "white", 6),
+  node(3, "blunder", "black", -4),
+  node(4, "inaccuracy", "white", null),
+  node(5, "excellent", "black", 1),
+];
+const line = [0, 1, 2, 3, 4];
+
+describe("review navigation", () => {
+  it("finds the next and previous mistake", () => {
+    expect(findMistake(nodes, line, 0, 1, "mistake")).toBe(2);
+    expect(findMistake(nodes, line, 2, 1, "mistake")).toBe(3);
+    expect(findMistake(nodes, line, 3, 1, "mistake")).toBeNull();
+    expect(findMistake(nodes, line, 4, -1, "mistake")).toBe(3);
+    expect(findMistake(nodes, line, 0, 1, "mistake", "black")).toBe(3);
+    expect(findMistake(nodes, line, 0, 1, "inaccuracy", "white")).toBe(2);
+  });
+
+  it("steps along the line without leaving it", () => {
+    expect(step(line, 0, -1)).toBe(0);
+    expect(step(line, 2, 1)).toBe(3);
+    expect(step(line, 4, 5)).toBe(4);
+  });
+
+  it("labels variations A, B …", () => {
+    const v = variationLabels(nodes, 0);
+    expect(v.map((x) => x.label)).toEqual(["A", "B"]);
+    expect(v[1].id).toBe(5);
+  });
+
+  it("maps score leads to graph coordinates", () => {
+    const { points, scale } = graphPoints(nodes, line, 100, 50);
+    expect(scale).toBe(10); // minimum
+    expect(points).toHaveLength(4); // node 4 has no analysis
+    expect(points[0]).toMatchObject({ x: 0, y: 25 });
+    expect(points[2].y).toBeLessThan(25); // Black ahead = up
+    expect(points[3].y).toBeGreaterThan(25);
+    expect(graphPoints(nodes, line, 100, 50, 3).scale).toBe(6);
+  });
+
+  it("picks the node nearest to an x position", () => {
+    expect(nodeAtX(line, 0, 100)).toBe(0);
+    expect(nodeAtX(line, 49, 100)).toBe(2);
+    expect(nodeAtX(line, 999, 100)).toBe(4);
+  });
+
+  it("formats leads", () => {
+    expect(formatLead(3.46)).toBe("B+3.5");
+    expect(formatLead(-0.5)).toBe("W+0.5");
+  });
+});
