@@ -3,7 +3,7 @@
 Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md).
 
 ## M0: Skeleton
-- [ ] 0.1 Repo + GitHub
+- [x] 0.1 Repo + GitHub (branch protection: open, see DEVELOPMENT_PLAN)
 - [x] 0.2 Cargo workspace + Tauri 2 + Svelte
 - [x] 0.3 `fetch-katago` script with checksums
 - [x] 0.4 CI on 3 OS
