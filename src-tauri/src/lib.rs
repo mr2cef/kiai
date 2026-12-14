@@ -44,6 +44,8 @@ struct AppInfo {
     name: &'static str,
     version: &'static str,
     board_sizes: [u8; 3],
+    /// Selectable AI ranks, weakest first ("20k" … "4d").
+    ai_levels: Vec<String>,
     /// Problems with the user's feedback.toml (it fell back to defaults).
     feedback_errors: Vec<String>,
     feedback_warnings: Vec<String>,
@@ -66,6 +68,7 @@ fn app_info(load: State<'_, FeedbackLoad>) -> AppInfo {
         name: "Kiai",
         version: env!("CARGO_PKG_VERSION"),
         board_sizes: go_core::SUPPORTED_SIZES,
+        ai_levels: coach::ai_styles::LEVELS.map(String::from).to_vec(),
         feedback_errors: load.errors.clone(),
         feedback_warnings: load.warnings.clone(),
     }

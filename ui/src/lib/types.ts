@@ -82,6 +82,7 @@ export type AppInfo = {
   name: string;
   version: string;
   boardSizes: number[];
+  aiLevels: string[];
   feedbackErrors: string[];
   feedbackWarnings: string[];
 };
@@ -91,7 +92,11 @@ export type NewGame = {
   komi: number;
   human: Color;
   visits: number;
+  strength: AiStrength;
 };
+
+/** `rank` is e.g. "15k" or "2d". */
+export type AiStrength = { type: "full" } | { type: "rank"; rank: string };
 
 export type CueSpec = {
   sound: string;

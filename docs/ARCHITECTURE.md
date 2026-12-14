@@ -54,8 +54,15 @@ docs/
 
 ## AI opponent
 
-- Full strength: take the top `moveInfos` entry.
-- Weakened: sample from the policy (`includePolicy: true`), using KaTrain-style rank or score-loss strategies. This lives in `coach::ai_styles`.
+- **Full strength:** play the top `moveInfos` entry after search.
+- **Rank levels** (`coach::ai_styles`, KaTrain-style "pick"): the AI looks at `n` random legal moves and plays the one the policy net (`includePolicy: true`) likes best. `n = legal moves × 0.6 × 2^(-(r − 1)/5)`, where `r` is the rank on one scale (1k = 1, 1d = 0, 2d = −1 …). A move with policy ≥ 0.8 is always played, and pass is played when it is the policy's top move.
+- Levels: 20k, 15k, 10k, 5k, 1k, 2d, 4d. At about 4d the AI sees every move, so it plays the raw policy without search. The rank labels are rough; they are not calibrated against human players.
+
+Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 40 moves per level, point loss judged at 100 visits). Neighbouring levels can swap places between runs, because 4 games are noisy:
+
+| Level | 20k | 15k | 10k | 5k | 1k | 2d | 4d | Full |
+|---|---|---|---|---|---|---|---|---|
+| Points lost per move | 7.5 | 2.8–4.1 | 3.0–3.6 | 1.2–1.7 | 0.6–0.7 | 0.33 | 0.03 | 0.03–0.16 |
 
 ## The "single binary" question
 

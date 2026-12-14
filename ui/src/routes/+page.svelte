@@ -41,7 +41,10 @@
     komi: 7.5,
     human: "black",
     visits: 200,
+    strength: { type: "full" },
   });
+  /** "full" or a rank like "10k"; mapped to `opts.strength` on start. */
+  let opponent = $state("full");
 
   const PRESETS: { id: Preset; label: string }[] = [
     { id: "coach", label: "Coach (default)" },
@@ -51,7 +54,7 @@
     { id: "silent", label: "Silent" },
   ];
 
-  const STRENGTHS = [
+  const DEPTHS = [
     { visits: 50, label: "Fast (50 visits)" },
     { visits: 200, label: "Normal (200 visits)" },
     { visits: 800, label: "Deep (800 visits)" },
@@ -125,6 +128,10 @@
   async function newGame() {
     lastRated = null;
     try {
+      opts.strength =
+        opponent === "full"
+          ? { type: "full" }
+          : { type: "rank", rank: opponent };
       game = await api.newGame($state.snapshot(opts));
     } catch (e) {
       showError(e);
@@ -308,9 +315,18 @@
         </select>
       </label>
       <label
-        >KataGo
+        >Opponent
+        <select bind:value={opponent}>
+          {#each info?.aiLevels ?? [] as r (r)}
+            <option value={r}>About {r}</option>
+          {/each}
+          <option value="full">Full strength</option>
+        </select>
+      </label>
+      <label
+        >Analysis
         <select bind:value={opts.visits}>
-          {#each STRENGTHS as s (s.visits)}
+          {#each DEPTHS as s (s.visits)}
             <option value={s.visits}>{s.label}</option>
           {/each}
         </select>

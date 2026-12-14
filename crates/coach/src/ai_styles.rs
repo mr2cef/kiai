@@ -1,0 +1,289 @@
+//! Weakened AI opponents: KaTrain-style "pick" policy sampling.
+//!
+//! The AI looks at only `n` randomly chosen legal moves and plays the one
+//! KataGo's policy net likes best among them. Seeing fewer moves means
+//! missing more good ones, so a smaller `n` is a weaker player. An obvious
+//! move (policy ≥ [`OVERRIDE_POLICY`]) is always played, so even weak
+//! levels answer ataris and similar forcing moves.
+//!
+//! `n = legal moves × pick_fraction(rank)`; see the table in
+//! `docs/ARCHITECTURE.md` ("AI opponent"). Around 4 dan the AI looks at
+//! every legal move, i.e. it plays the policy net's favourite without
+//! search. Stronger than that is [`AiStrength::Full`].
+
+use go_core::{Move, Point};
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::str::FromStr;
+
+/// An amateur Go rank: 30k (beginner) … 1k, then 1d … 9d.
+/// Written as `"15k"` or `"2d"` in JSON and TOML.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum Rank {
+    Kyu(u8),
+    Dan(u8),
+}
+
+impl Rank {
+    /// One continuous scale, lower = stronger: 1k = 1, 1d = 0, 2d = -1.
+    pub fn kyu_scale(self) -> f64 {
+        match self {
+            Rank::Kyu(k) => f64::from(k),
+            Rank::Dan(d) => 1.0 - f64::from(d),
+        }
+    }
+}
+
+impl fmt::Display for Rank {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Rank::Kyu(k) => write!(f, "{k}k"),
+            Rank::Dan(d) => write!(f, "{d}d"),
+        }
+    }
+}
+
+impl FromStr for Rank {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        let s = s.trim().to_ascii_lowercase();
+        let err = || format!("invalid rank {s:?} (1k–30k or 1d–9d)");
+        let (num, unit) = s.split_at(s.len().saturating_sub(1));
+        let n: u8 = num.parse().map_err(|_| err())?;
+        match unit {
+            "k" if (1..=30).contains(&n) => Ok(Rank::Kyu(n)),
+            "d" if (1..=9).contains(&n) => Ok(Rank::Dan(n)),
+            _ => Err(err()),
+        }
+    }
+}
+
+impl TryFrom<String> for Rank {
+    type Error = String;
+    fn try_from(s: String) -> Result<Self, String> {
+        s.parse()
+    }
+}
+
+impl From<Rank> for String {
+    fn from(r: Rank) -> String {
+        r.to_string()
+    }
+}
+
+/// The selectable levels, weakest first.
+pub const LEVELS: [Rank; 7] = [
+    Rank::Kyu(20),
+    Rank::Kyu(15),
+    Rank::Kyu(10),
+    Rank::Kyu(5),
+    Rank::Kyu(1),
+    Rank::Dan(2),
+    Rank::Dan(4),
+];
+
+/// Policy share at which the top move is always played.
+pub const OVERRIDE_POLICY: f64 = 0.8;
+
+/// How the AI chooses its moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum AiStrength {
+    /// KataGo's best move after search.
+    #[default]
+    Full,
+    /// Policy sampling calibrated to roughly this rank.
+    Rank { rank: Rank },
+}
+
+impl AiStrength {
+    /// Whether the AI needs the raw policy (`includePolicy`).
+    pub fn needs_policy(self) -> bool {
+        matches!(self, AiStrength::Rank { .. })
+    }
+}
+
+/// Fraction of the legal moves the AI looks at: 0.6 at 1k, halving every
+/// 5 ranks weaker (≈ 0.04 at 20k), doubling every 5 stronger (1.0 ≈ 4d).
+pub fn pick_fraction(rank: Rank) -> f64 {
+    (0.6 * 2f64.powf(-(rank.kyu_scale() - 1.0) / 5.0)).min(1.0)
+}
+
+/// Small deterministic PRNG (SplitMix64), so tests are reproducible and no
+/// dependency is needed. Not for anything security-related.
+#[derive(Debug, Clone)]
+pub struct Rng(u64);
+
+impl Rng {
+    pub fn new(seed: u64) -> Self {
+        Rng(seed)
+    }
+
+    pub fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// Uniform in `0..n` (`n > 0`).
+    pub fn below(&mut self, n: usize) -> usize {
+        (self.next_u64() % n as u64) as usize
+    }
+}
+
+/// Chooses a move from KataGo's `policy` (row-major from the top-left,
+/// `size²` entries plus pass last, `-1` = illegal).
+pub fn pick_move(policy: &[f64], size: u8, rank: Rank, rng: &mut Rng) -> Move {
+    let cells = usize::from(size) * usize::from(size);
+    let at = |i: usize| policy.get(i).copied().unwrap_or(-1.0);
+    let to_move = |i: usize| {
+        if i >= cells {
+            Move::Pass
+        } else {
+            Move::Play {
+                point: Point::new((i % usize::from(size)) as u8, (i / usize::from(size)) as u8),
+            }
+        }
+    };
+
+    // The top move (pass included) wins if it is obvious, or if it is pass:
+    // a weak AI should not fill its own eyes at the end of the game.
+    let top = (0..=cells).max_by(|&a, &b| at(a).total_cmp(&at(b)));
+    if let Some(t) = top {
+        if t == cells || at(t) >= OVERRIDE_POLICY {
+            return to_move(t);
+        }
+    }
+
+    let mut legal: Vec<usize> = (0..cells).filter(|&i| at(i) >= 0.0).collect();
+    if legal.is_empty() {
+        return Move::Pass;
+    }
+    let n = ((legal.len() as f64 * pick_fraction(rank)).round() as usize).clamp(1, legal.len());
+    // Partial Fisher-Yates: the first `n` entries become a random sample.
+    for i in 0..n {
+        let j = i + rng.below(legal.len() - i);
+        legal.swap(i, j);
+    }
+    let best = legal[..n]
+        .iter()
+        .copied()
+        .max_by(|&a, &b| at(a).total_cmp(&at(b)))
+        .expect("n >= 1");
+    to_move(best)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 9×9 policy where cell `i` has weight proportional to `0.9^i`, so a
+    /// lower index is a better move. Pass is unlikely.
+    fn ranked_policy() -> Vec<f64> {
+        let w: Vec<f64> = (0..81).map(|i| 0.9f64.powi(i)).collect();
+        let total: f64 = w.iter().sum::<f64>() * 1.01;
+        let mut p: Vec<f64> = w.iter().map(|x| x / total).collect();
+        p.push(0.0001);
+        p
+    }
+
+    fn index(m: Move) -> usize {
+        match m {
+            Move::Play { point } => usize::from(point.y) * 9 + usize::from(point.x),
+            Move::Pass => 81,
+        }
+    }
+
+    #[test]
+    fn fraction_halves_every_five_ranks() {
+        assert!((pick_fraction(Rank::Kyu(1)) - 0.6).abs() < 1e-9);
+        assert!((pick_fraction(Rank::Kyu(6)) - 0.3).abs() < 1e-9);
+        assert!(pick_fraction(Rank::Kyu(20)) < 0.05);
+        assert!(pick_fraction(Rank::Dan(1)) > pick_fraction(Rank::Kyu(1)));
+        assert!(pick_fraction(Rank::Dan(2)) < 1.0);
+        assert_eq!(pick_fraction(Rank::Dan(4)), 1.0);
+        assert_eq!(pick_fraction(Rank::Dan(9)), 1.0);
+    }
+
+    #[test]
+    fn ranks_parse_and_print() {
+        for (s, r) in [
+            ("15k", Rank::Kyu(15)),
+            ("2d", Rank::Dan(2)),
+            ("1K", Rank::Kyu(1)),
+        ] {
+            assert_eq!(s.parse::<Rank>(), Ok(r));
+        }
+        assert_eq!(Rank::Dan(3).to_string(), "3d");
+        for bad in ["0k", "31k", "10d", "5", "d", "abc", ""] {
+            assert!(bad.parse::<Rank>().is_err(), "{bad}");
+        }
+        let json = serde_json::to_string(&AiStrength::Rank { rank: Rank::Dan(2) }).unwrap();
+        assert_eq!(json, r#"{"type":"rank","rank":"2d"}"#);
+        assert_eq!(
+            serde_json::from_str::<AiStrength>(&json).unwrap(),
+            AiStrength::Rank { rank: Rank::Dan(2) }
+        );
+    }
+
+    #[test]
+    fn stronger_levels_pick_better_moves_on_average() {
+        let policy = ranked_policy();
+        let avg: Vec<f64> = LEVELS
+            .iter()
+            .map(|&rank| {
+                let mut rng = Rng::new(42);
+                let total: usize = (0..2000)
+                    .map(|_| index(pick_move(&policy, 9, rank, &mut rng)))
+                    .sum();
+                total as f64 / 2000.0
+            })
+            .collect();
+        // The last level (4d) and 2d may both see (almost) every move.
+        for w in avg.windows(2) {
+            assert!(
+                w[0] >= w[1],
+                "weaker level must not pick better moves: {avg:?}"
+            );
+        }
+        assert!(avg[0] > avg[4] && avg[4] > avg[6], "{avg:?}");
+    }
+
+    #[test]
+    fn obvious_move_is_always_played() {
+        let mut policy = vec![0.001; 82];
+        policy[40] = 0.9;
+        let mut rng = Rng::new(1);
+        for _ in 0..100 {
+            assert_eq!(index(pick_move(&policy, 9, Rank::Kyu(20), &mut rng)), 40);
+        }
+    }
+
+    #[test]
+    fn passes_when_pass_is_the_top_move_and_never_plays_illegal() {
+        let mut policy = vec![-1.0; 82];
+        policy[3] = 0.1;
+        policy[81] = 0.5;
+        let mut rng = Rng::new(7);
+        let weak = Rank::Kyu(20);
+        assert_eq!(pick_move(&policy, 9, weak, &mut rng), Move::Pass);
+        policy[81] = 0.01;
+        for _ in 0..50 {
+            assert_eq!(index(pick_move(&policy, 9, weak, &mut rng)), 3);
+        }
+        assert_eq!(pick_move(&[-1.0; 82], 9, weak, &mut rng), Move::Pass);
+    }
+
+    #[test]
+    fn rng_is_deterministic_and_in_range() {
+        let (mut a, mut b) = (Rng::new(5), Rng::new(5));
+        for _ in 0..100 {
+            let x = a.below(7);
+            assert_eq!(x, b.below(7));
+            assert!(x < 7);
+        }
+    }
+}

@@ -5,6 +5,7 @@
 //! result is checked against a generation counter so results that arrive
 //! after an undo or a new game are dropped.
 
+use coach::ai_styles::{self, AiStrength};
 use coach::{Cue, FeedbackConfig, FireOn, HeartbeatCue, Mode, MoveRating};
 use engine::{Engine, Query, Response};
 use go_core::{Color, Game, GameResult, Move, Point, from_gtp, to_gtp};
@@ -21,8 +22,11 @@ pub struct NewGame {
     pub komi: f32,
     /// Color the human plays.
     pub human: Color,
-    /// KataGo visits per analysis = AI strength and analysis quality.
+    /// KataGo visits per analysis = analysis quality (and the strength of
+    /// the full-strength AI).
     pub visits: u32,
+    /// How the AI chooses its moves.
+    pub strength: AiStrength,
 }
 
 impl Default for NewGame {
@@ -32,6 +36,7 @@ impl Default for NewGame {
             komi: 7.0,
             human: Color::Black,
             visits: 200,
+            strength: AiStrength::Full,
         }
     }
 }
@@ -130,6 +135,8 @@ struct Inner {
     ratings: Vec<RatedMove>,
     /// Background analysis of the position the human has to move in.
     ponder: Option<Ponder>,
+    /// Seeds the weakened AI's move sampling.
+    rng: ai_styles::Rng,
 }
 
 /// Background analysis of the human's position. Its result drives the
@@ -183,6 +190,11 @@ impl Session {
                 running_query: None,
                 ratings: Vec::new(),
                 ponder: None,
+                rng: ai_styles::Rng::new(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_nanos() as u64),
+                ),
             })),
             engine: Arc::new(Mutex::new(None)),
             sink,
@@ -506,7 +518,7 @@ impl Session {
         };
 
         // 1. Build the query while holding the lock, then release it.
-        let (query, n, size, human, feedback) = {
+        let (query, n, size, human, feedback, strength, seed) = {
             let mut inner = self.inner.lock().await;
             if inner.generation != generation {
                 return Ok(());
@@ -521,11 +533,22 @@ impl Session {
             } else {
                 vec![n]
             };
-            let q = Query::for_game(id.clone(), game)
+            let mut q = Query::for_game(id.clone(), game)
                 .turns(turns)
                 .visits(inner.opts.visits);
+            let strength = inner.opts.strength;
+            q.include_policy = strength.needs_policy();
             inner.running_query = Some(id);
-            (q, n, size, inner.opts.human, inner.feedback.clone())
+            let seed = inner.rng.next_u64();
+            (
+                q,
+                n,
+                size,
+                inner.opts.human,
+                inner.feedback.clone(),
+                strength,
+                seed,
+            )
         };
 
         // 2. Ask KataGo (no lock held). In instant mode the cue may fire on a
@@ -635,8 +658,17 @@ impl Session {
             }
         }
 
-        // 6. AI reply = KataGo's best move in the position after the human move.
-        let ai_choice = after.best().map(|m| m.mv.clone());
+        // 6. AI reply: KataGo's best move, or a policy sample when weakened.
+        let ai_choice = match (strength, after.policy.as_deref()) {
+            (AiStrength::Rank { rank }, Some(policy)) => {
+                let mut rng = ai_styles::Rng::new(seed);
+                Some(match ai_styles::pick_move(policy, size, rank, &mut rng) {
+                    Move::Play { point } => to_gtp(point, size),
+                    Move::Pass => "pass".to_string(),
+                })
+            }
+            _ => after.best().map(|m| m.mv.clone()),
+        };
         let ai_winrate = match human {
             // `after` is Black-perspective; AI is the opponent.
             Color::Black => 1.0 - after.root_info.winrate,
@@ -1201,6 +1233,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn weakened_ai_plays_from_the_policy() {
+        // The search says E5/D4, but the policy has an obvious A9.
+        let engine = FakeEngine::new(|q: &Query| {
+            let mut out = answers(q, 0.0, false);
+            if q.include_policy {
+                for r in &mut out {
+                    let mut policy = vec![0.001; 82];
+                    policy[0] = 0.9; // A9 on 9x9
+                    r.policy = Some(policy);
+                }
+            }
+            Ok(out)
+        });
+        let probe = engine.clone();
+        let (s, _) = session(engine, Mode::Instant).await;
+        s.new_game(NewGame {
+            strength: AiStrength::Rank {
+                rank: coach::Rank::Kyu(15),
+            },
+            ..NewGame::default()
+        })
+        .await
+        .unwrap();
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        let st = s.state().await.unwrap();
+        assert_eq!(st.stones[0][0], Some(Color::White), "AI played A9");
+        assert!(probe.queries().iter().any(|q| q.include_policy));
+    }
+
+    #[tokio::test]
+    async fn full_strength_does_not_request_the_policy() {
+        let engine = fake(0.0);
+        let probe = engine.clone();
+        let (s, _) = session(engine, Mode::Instant).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        assert!(probe.queries().iter().all(|q| !q.include_policy));
+    }
+
+    #[tokio::test]
     async fn heartbeat_bpm_in_state_when_enabled() {
         let (s, _) = session(fake(0.0), Mode::Instant).await;
         s.new_game(NewGame::default()).await.unwrap();
@@ -1359,6 +1433,87 @@ mod tests {
         assert!(second.rating.point_loss > 1.0, "{second:?}");
         assert!(second.rating.grade >= Grade::Inaccuracy, "{second:?}");
         assert!(rec.errors().is_empty(), "{:?}", rec.errors());
+    }
+
+    /// WP 2.7 acceptance: each level self-plays 9x9 games; KataGo then
+    /// measures the average point loss per move. Run with:
+    /// `cargo test -p kiai -- --ignored strength_levels --nocapture`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn strength_levels_differ_in_self_play() {
+        use engine::{Engine, collect_final};
+        let dirs = crate::paths::Dirs {
+            exe_dir: None,
+            resource_dir: None,
+            data_dir: std::env::temp_dir().join("kiai-live-test"),
+        };
+        let kg = engine::KataGo::spawn(&crate::paths::katago_config(&dirs).unwrap()).unwrap();
+        kg.wait_ready().await.unwrap();
+        const GAMES: u64 = 4;
+        const MOVES: usize = 40;
+
+        let mut levels = vec![AiStrength::Full];
+        levels.extend(ai_styles::LEVELS.map(|rank| AiStrength::Rank { rank }));
+        let mut table = Vec::new();
+        for strength in levels {
+            let (mut total, mut count) = (0.0, 0usize);
+            for g in 0..GAMES {
+                let mut rng = ai_styles::Rng::new(g * 7919 + 1);
+                let mut game = Game::new(9, 7.0).unwrap();
+                while game.move_count() < MOVES && !game.is_over() {
+                    let q = Query::for_game(format!("s{}", game.move_count()), &game)
+                        .turns(vec![game.move_count()])
+                        .visits(if strength.needs_policy() { 1 } else { 100 });
+                    let q = Query {
+                        include_policy: strength.needs_policy(),
+                        ..q
+                    };
+                    let r = collect_final(kg.analyze(q).unwrap())
+                        .await
+                        .unwrap()
+                        .remove(0);
+                    let mv = match strength {
+                        AiStrength::Rank { rank } => {
+                            ai_styles::pick_move(r.policy.as_ref().unwrap(), 9, rank, &mut rng)
+                        }
+                        AiStrength::Full => match from_gtp(&r.best().unwrap().mv, 9) {
+                            Ok(Some(point)) => Move::Play { point },
+                            _ => Move::Pass,
+                        },
+                    };
+                    match mv {
+                        Move::Play { point } => {
+                            game.play(point).unwrap();
+                        }
+                        Move::Pass => game.pass().unwrap(),
+                    }
+                }
+                let n = game.move_count();
+                let q = Query::for_game("eval", &game)
+                    .turns((0..=n).collect())
+                    .visits(100);
+                let evals = collect_final(kg.analyze(q).unwrap()).await.unwrap();
+                for t in 0..n {
+                    let (a, b) = (&evals[t], &evals[t + 1]);
+                    let sign = if a.root_info.to_move() == Color::Black {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    total += (sign * (a.root_info.score_lead - b.root_info.score_lead)).max(0.0);
+                    count += 1;
+                }
+            }
+            let avg = total / count as f64;
+            eprintln!("{strength:?}: {avg:.2} points lost per move ({count} moves)");
+            table.push(avg);
+        }
+        // table = [full, 20k, 15k, 10k, 5k, 1k, 2d, 4d]. Weaker levels lose
+        // more; compare every other level to stay robust against noise.
+        assert!(table[1] > table[3], "20k vs 10k: {table:?}");
+        assert!(table[3] > table[5], "10k vs 1k: {table:?}");
+        assert!(table[5] > table[7], "1k vs 4d: {table:?}");
+        assert!(table[7] > table[0], "4d vs full: {table:?}");
     }
 
     #[tokio::test]
