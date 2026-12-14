@@ -15,17 +15,19 @@ The goal is one downloadable app for Linux, Windows and macOS.
 
 > Status: **pre-alpha (M1)**. You can play against KataGo with live per-move feedback. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## Features (planned)
+## Features
 
-| Feature | Milestone |
+| Feature | Status |
 |---|---|
-| Play vs. KataGo on 9×9 / 13×13 / 19×19 | M1 |
-| Per-move feedback: point loss + grade (Brilliant … Blunder) | M1 |
-| Signal for every grade (sound/visual), fully configurable per grade | M1/M2 |
-| Feedback modes: off / instant / delayed / teaching, presets, heartbeat, urgent cue | M2 |
-| Adjustable AI strength (rank-based, KaTrain-style policy play) | M2 |
-| Teaching mode: undo blunders, show best move | M2 |
-| Post-game review with win-rate graph, SGF export | M3 |
+| Play vs. KataGo on 9×9 / 13×13 / 19×19, with handicap 2–9 | ✓ |
+| Per-move feedback: point loss + grade (Brilliant … Blunder) | ✓ |
+| Signal for every grade (sound/visual), fully configurable per grade, custom sounds | ✓ |
+| Feedback modes: off / instant / delayed / teaching, presets, heartbeat, urgent cue | ✓ |
+| AI strength at every rank from 20k to 9d, or full strength | ✓ |
+| First-start wizard: GPU or CPU, model download | ✓ |
+| Review: whole-game analysis of both players, score graph, next mistake, summary, territory overlay | ✓ |
+| Variations in the review, SGF open/save (variations and comments kept) | ✓ |
+| SGF editor features (markup, annotations, NGF/GIB import) | later |
 
 ## Tech in one sentence
 

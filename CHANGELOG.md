@@ -22,3 +22,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - M2: heartbeat background loop whose speed follows the winrate, with gliding bpm and its own volume.
 - M2: AI opponent at every rank from 20k to 9d (KaTrain-style policy sampling) or full strength.
 - M2: first-start wizard: GPU or CPU KataGo, verified model download (ADR 0002).
+- M3: SGF read/write: collections, variations, handicap, passes, escaping, UTF-8/Latin-1, unknown properties kept.
+- M3: handicap games (2–9 stones) against the AI.
+- M3: review: whole-game analysis of both players, score graph, next/previous mistake, summary (accuracy, grades, biggest mistakes), territory overlay, KataGo's suggested move.
+- M3: variations in the review: try moves, make main line, delete; ratings saved to SGF as comments.
