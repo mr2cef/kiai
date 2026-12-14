@@ -3,13 +3,19 @@
 //! - [`config`]: `feedback.toml`, presets, validation
 //! - [`rater`]: KataGo analysis → [`MoveRating`]
 //! - [`cue`]: grade + config → [`Cue`] for the UI
+//! - [`ai_styles`]: weakened AI opponents (policy sampling)
 
+pub mod ai_styles;
 pub mod config;
 pub mod cue;
 pub mod rater;
 
-pub use config::{FeedbackConfig, Loaded, Mode, Preset};
-pub use cue::{Cue, heartbeat_bpm, resolve, resolve_urgent, should_undo};
+pub use ai_styles::{AiStrength, Rank};
+pub use config::{FeedbackConfig, FireOn, Loaded, Mode, Preset};
+pub use cue::{
+    Cue, HeartbeatCue, heartbeat_bpm, resolve, resolve_heartbeat, resolve_preview, resolve_urgent,
+    should_undo,
+};
 pub use rater::{Confidence, MoveRating, is_urgent, rate};
 
 use serde::{Deserialize, Serialize};

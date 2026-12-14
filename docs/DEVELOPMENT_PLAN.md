@@ -65,7 +65,7 @@ Guiding principles:
 | 2.4 | S | `fire_on` provisional/final + `max_wait_ms` timeout | The signal never fires twice for one move |
 | 2.5 | S | Urgent-move cue (before the player moves) | Toggle works. It is not played when off |
 | 2.6 | M | Heartbeat background with bpm from winrate, smooth transitions | No audio glitches. Toggle works |
-| 2.7 | M | Rank-adjustable AI: policy sampling, KaTrain-style (rank → visits/temperature/policy-weighting) | The 5 strength levels differ measurably in self-play (point loss per move) |
+| 2.7 | M | Rank-adjustable AI: policy sampling, KaTrain-style "pick": every rank 20k … 9d plus full strength | The strength levels differ measurably in self-play (point loss per move) |
 | 2.8 | S | First-start wizard: download the model with a progress bar, pick a backend (OpenCL/CPU) | Fresh install without a model → wizard → playable |
 
 ## M3: Review (≈ 2 weeks)
@@ -76,14 +76,6 @@ Guiding principles:
 | 3.2 | M | Win-rate/score graph, click to jump to a move, "next mistake" button |
 | 3.3 | S | Game summary: accuracy %, count per grade, biggest mistakes |
 | 3.4 | S | Ownership/territory overlay |
-
-## M4: Explanations and i18n (≈ 2 weeks)
-
-| WP | Size | Content |
-|---|---|---|
-| 4.1 | M | `coach::explain`: structured prompt from grade, best move, ownership change, sequence. Opt-in, the user's own API key in the OS keychain |
-| 4.2 | S | Explanation in the side panel, never blocking the game |
-| 4.3 | S | i18n (en, de) |
 
 ---
 

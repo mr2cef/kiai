@@ -1,0 +1,306 @@
+//! First-start setup: which KataGo backend to run, and downloading the
+//! neural net when none is installed.
+//!
+//! The model URL and SHA-256 come from `scripts/katago.lock` (embedded at
+//! compile time), the same pin the fetch scripts use. A download is written
+//! to `<name>.part` and only renamed to its final name once the checksum
+//! matches, so a broken or tampered file is never loaded.
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+/// Which KataGo build to run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Backend {
+    /// OpenCL (or Metal on macOS via Homebrew): fast, needs a GPU driver.
+    #[default]
+    Gpu,
+    /// Eigen: runs everywhere, several times slower.
+    Cpu,
+}
+
+/// Contents of `engine.toml` in the app config dir. Its absence marks the
+/// first start.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct EngineSettings {
+    pub backend: Backend,
+}
+
+const SETTINGS_FILE: &str = "engine.toml";
+
+/// `None` on first start (no file yet) or if the file is unreadable.
+pub fn load_settings(config_dir: &Path) -> Option<EngineSettings> {
+    let text = std::fs::read_to_string(config_dir.join(SETTINGS_FILE)).ok()?;
+    match toml::from_str(&text) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            log::warn!("{SETTINGS_FILE}: {e}");
+            None
+        }
+    }
+}
+
+pub fn save_settings(config_dir: &Path, s: &EngineSettings) -> Result<(), String> {
+    std::fs::create_dir_all(config_dir).map_err(|e| e.to_string())?;
+    let text = toml::to_string(s).map_err(|e| e.to_string())?;
+    std::fs::write(config_dir.join(SETTINGS_FILE), text).map_err(|e| e.to_string())
+}
+
+const LOCK: &str = include_str!("../../scripts/katago.lock");
+
+/// A pinned download.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelSource {
+    pub url: String,
+    pub sha256: String,
+}
+
+impl ModelSource {
+    pub fn file_name(&self) -> &str {
+        self.url.rsplit('/').next().unwrap_or("model.bin.gz")
+    }
+}
+
+fn parse_lock(text: &str, key: &str) -> Option<ModelSource> {
+    text.lines()
+        .map(str::split_whitespace)
+        .find_map(|mut f| match (f.next(), f.next(), f.next()) {
+            (Some(k), Some(sha), Some(url)) if k == key => Some(ModelSource {
+                url: url.into(),
+                sha256: sha.into(),
+            }),
+            _ => None,
+        })
+}
+
+/// The default net (`model-b18` in `katago.lock`).
+pub fn default_model() -> ModelSource {
+    parse_lock(LOCK, "model-b18").expect("katago.lock pins model-b18")
+}
+
+/// A file being downloaded: written to `<dest>.part` and hashed on the way.
+pub struct VerifiedFile {
+    part: PathBuf,
+    dest: PathBuf,
+    file: std::fs::File,
+    hasher: Sha256,
+    pub written: u64,
+}
+
+impl VerifiedFile {
+    pub fn create(dest: PathBuf) -> Result<Self, String> {
+        if let Some(dir) = dest.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let part = dest.with_extension("part");
+        let file = std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?;
+        Ok(VerifiedFile {
+            part,
+            dest,
+            file,
+            hasher: Sha256::new(),
+            written: 0,
+        })
+    }
+
+    pub fn write(&mut self, chunk: &[u8]) -> Result<(), String> {
+        self.hasher.update(chunk);
+        self.written += chunk.len() as u64;
+        self.file.write_all(chunk).map_err(|e| e.to_string())
+    }
+
+    /// Moves the file into place if its SHA-256 is `expected` (hex);
+    /// otherwise deletes it.
+    pub fn finish(self, expected: &str) -> Result<PathBuf, String> {
+        let VerifiedFile {
+            part,
+            dest,
+            mut file,
+            hasher,
+            ..
+        } = self;
+        let flushed = file.flush().and_then(|()| file.sync_all());
+        drop(file);
+        let got: String = hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        if let Err(e) = flushed {
+            let _ = std::fs::remove_file(&part);
+            return Err(e.to_string());
+        }
+        if !got.eq_ignore_ascii_case(expected) {
+            let _ = std::fs::remove_file(&part);
+            return Err(format!(
+                "the download is damaged (checksum {got}, expected {expected}). Please try again."
+            ));
+        }
+        std::fs::rename(&part, &dest).map_err(|e| e.to_string())?;
+        Ok(dest)
+    }
+}
+
+/// Downloads `src` into `dir`, reporting `(bytes so far, total if known)`.
+pub async fn download(
+    src: &ModelSource,
+    dir: &Path,
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> Result<PathBuf, String> {
+    let net = |e: reqwest::Error| format!("download failed: {e}");
+    let mut resp = reqwest::get(&src.url)
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(net)?;
+    let total = resp.content_length();
+    let mut file = VerifiedFile::create(dir.join(src.file_name()))?;
+    while let Some(chunk) = resp.chunk().await.map_err(net)? {
+        file.write(&chunk)?;
+        progress(file.written, total);
+    }
+    file.finish(&src.sha256)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("kiai-setup-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn sha_hex(data: &[u8]) -> String {
+        Sha256::digest(data)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    #[test]
+    fn lock_pins_the_default_model() {
+        let m = default_model();
+        assert!(m.url.starts_with("https://"));
+        assert!(m.file_name().ends_with(".bin.gz"));
+        assert_eq!(m.sha256.len(), 64);
+        assert_eq!(parse_lock("# x\nfoo abc http://a/b.bin.gz\n", "bar"), None);
+    }
+
+    #[test]
+    fn settings_round_trip_and_first_start() {
+        let d = tmp("settings");
+        assert_eq!(load_settings(&d), None, "first start");
+        let s = EngineSettings {
+            backend: Backend::Cpu,
+        };
+        save_settings(&d, &s).unwrap();
+        assert_eq!(load_settings(&d), Some(s));
+        std::fs::write(d.join(SETTINGS_FILE), "backend = \"quantum\"").unwrap();
+        assert_eq!(load_settings(&d), None, "invalid file = ask again");
+    }
+
+    #[test]
+    fn verified_file_checks_the_hash() {
+        let d = tmp("verify");
+        let mut f = VerifiedFile::create(d.join("ok.bin.gz")).unwrap();
+        f.write(b"hello ").unwrap();
+        f.write(b"world").unwrap();
+        let p = f.finish(&sha_hex(b"hello world")).unwrap();
+        assert_eq!(std::fs::read(p).unwrap(), b"hello world");
+
+        let mut f = VerifiedFile::create(d.join("bad.bin.gz")).unwrap();
+        f.write(b"tampered").unwrap();
+        assert!(f.finish(&sha_hex(b"original")).is_err());
+        assert!(!d.join("bad.bin.gz").exists());
+        assert!(!d.join("bad.part").exists(), "partial file removed");
+    }
+
+    /// Serves `body` once over plain HTTP on localhost.
+    async fn serve_once(body: &'static [u8]) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = sock.read(&mut buf).await;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            sock.write_all(head.as_bytes()).await.unwrap();
+            sock.write_all(body).await.unwrap();
+        });
+        format!("http://{addr}/nets/test.bin.gz")
+    }
+
+    #[tokio::test]
+    async fn downloads_with_progress_and_verification() {
+        const BODY: &[u8] = &[7u8; 50_000];
+        let d = tmp("download");
+        let src = ModelSource {
+            url: serve_once(BODY).await,
+            sha256: sha_hex(BODY),
+        };
+        let mut seen = Vec::new();
+        let p = download(&src, &d, |n, total| seen.push((n, total)))
+            .await
+            .unwrap();
+        assert_eq!(p, d.join("test.bin.gz"));
+        assert_eq!(std::fs::read(&p).unwrap().len(), BODY.len());
+        assert_eq!(seen.last(), Some(&(50_000, Some(50_000))));
+
+        let bad = ModelSource {
+            url: serve_once(BODY).await,
+            sha256: sha_hex(b"something else"),
+        };
+        let d2 = tmp("download-bad");
+        assert!(download(&bad, &d2, |_, _| {}).await.is_err());
+        assert!(
+            std::fs::read_dir(&d2).unwrap().next().is_none(),
+            "nothing left behind"
+        );
+    }
+
+    /// WP 2.8 acceptance, minus the UI: a fresh data dir without a model,
+    /// download the pinned net, then KataGo (CPU build) runs with it. Run with:
+    /// `cargo test -p kiai -- --ignored fresh_install --nocapture`
+    /// (needs network and `scripts/fetch-katago.sh --cpu`).
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn fresh_install_downloads_model_and_runs_on_cpu() {
+        use engine::{Engine, Query, collect_final};
+        let data = tmp("fresh");
+        let d = crate::paths::Dirs {
+            exe_dir: None,
+            resource_dir: None,
+            data_dir: data.clone(),
+        };
+        let src = default_model();
+        let mut last = 0;
+        let path = download(&src, &crate::paths::download_dir(&d), |n, _| last = n)
+            .await
+            .unwrap();
+        eprintln!("downloaded {last} bytes to {}", path.display());
+        let cfg = crate::paths::katago_config(&d, Backend::Cpu).unwrap();
+        assert_eq!(cfg.model, path, "the downloaded net is used");
+        let kg = engine::KataGo::spawn(&cfg).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(300), kg.wait_ready())
+            .await
+            .unwrap()
+            .unwrap();
+        let game = go_core::Game::new(9, 7.0).unwrap();
+        let r = collect_final(kg.analyze(Query::for_game("t", &game).visits(20)).unwrap())
+            .await
+            .unwrap();
+        eprintln!("CPU KataGo suggests {}", r[0].best().unwrap().mv);
+        kg.shutdown();
+        let _ = std::fs::remove_dir_all(&data);
+    }
+}

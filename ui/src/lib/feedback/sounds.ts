@@ -1,7 +1,7 @@
 // Synthesized cue sounds (Web Audio). No audio files needed.
 // The pure helpers are unit-tested; `playCue` needs a real AudioContext.
 
-import type { Cue } from "../types";
+import type { Cue, HeartbeatCue } from "../types";
 
 export type SoundName = "chime" | "click" | "thud" | "buzz" | "heartbeat";
 
@@ -103,11 +103,64 @@ function beat(
   }
 }
 
-/** Plays a resolved cue. Custom sound files are not supported yet (WP 2.2). */
+/** Loads the bytes of a custom sound file (injected by the app, see api.ts). */
+type SoundLoader = (path: string) => Promise<ArrayBuffer>;
+let loader: SoundLoader | null = null;
+let onSoundError: (msg: string) => void = (m) => console.warn(m);
+const buffers = new Map<string, Promise<AudioBuffer>>();
+
+export function configureCustomSounds(
+  load: SoundLoader,
+  onError: (msg: string) => void,
+): void {
+  loader = load;
+  onSoundError = onError;
+  buffers.clear();
+}
+
+/** Seconds between repeated beats of a custom sound. */
+export function fileSpacing(duration: number): number {
+  return Math.min(Math.max(duration, 0.15), 0.8);
+}
+
+function decode(ac: AudioContext, path: string): Promise<AudioBuffer> {
+  let p = buffers.get(path);
+  if (!p) {
+    if (!loader) return Promise.reject(new Error("no sound loader"));
+    p = loader(path).then((bytes) => ac.decodeAudioData(bytes));
+    p.catch(() => buffers.delete(path));
+    buffers.set(path, p);
+  }
+  return p;
+}
+
+async function playFile(cue: Cue, path: string) {
+  const ac = audio();
+  try {
+    const buf = await decode(ac, path);
+    const t0 = ac.currentTime + 0.01;
+    const rate = semitoneRatio(cue.pitch);
+    const spacing = fileSpacing(buf.duration / rate);
+    for (let i = 0; i < cue.repeat; i++) {
+      const src = ac.createBufferSource();
+      const gain = ac.createGain();
+      src.buffer = buf;
+      src.playbackRate.value = rate;
+      gain.gain.value = cue.volume;
+      src.connect(gain).connect(ac.destination);
+      src.start(t0 + i * spacing);
+    }
+  } catch (e) {
+    onSoundError(`Could not play ${path}: ${e}. Using the built-in chime.`);
+    playCue({ ...cue, sound: "chime" });
+  }
+}
+
+/** Plays a resolved cue: a built-in synthesized sound or a custom file. */
 export function playCue(cue: Cue): void {
   if (!cue.sound || cue.volume <= 0 || cue.repeat <= 0) return;
   if (!isBuiltin(cue.sound)) {
-    console.warn(`custom sound files are not supported yet: ${cue.sound}`);
+    void playFile(cue, cue.sound);
     return;
   }
   const ac = audio();
@@ -116,4 +169,59 @@ export function playCue(cue: Cue): void {
   for (const t of beatTimes(cue.sound, cue.repeat)) {
     beat(ac, t0 + t, cue.sound, ratio, cue.volume);
   }
+}
+
+/** Fraction of the gap to the target bpm closed on each beat. */
+export const BPM_GLIDE = 0.25;
+
+/** The bpm of the next beat when gliding from `current` toward `target`. */
+export function glideBpm(current: number, target: number): number {
+  const next = current + (target - current) * BPM_GLIDE;
+  return Math.abs(target - next) < 0.5 ? target : next;
+}
+
+/** Seconds of audio scheduled ahead, and how often the scheduler runs (ms). */
+const LOOKAHEAD = 0.3;
+const TICK_MS = 100;
+
+let heart: {
+  target: HeartbeatCue;
+  bpm: number;
+  next: number;
+  timer: ReturnType<typeof setInterval>;
+} | null = null;
+
+function scheduleBeats() {
+  if (!heart) return;
+  const ac = audio();
+  // After a stall (hidden window), restart instead of playing a burst.
+  if (heart.next < ac.currentTime) heart.next = ac.currentTime + 0.05;
+  while (heart.next < ac.currentTime + LOOKAHEAD) {
+    beat(ac, heart.next, "heartbeat", 1, heart.target.volume);
+    heart.bpm = glideBpm(heart.bpm, heart.target.bpm);
+    heart.next += 60 / heart.bpm;
+  }
+}
+
+/**
+ * Starts, retunes or stops (`null`) the background heartbeat. Retuning
+ * glides to the new bpm, so there is no audible jump.
+ */
+export function setHeartbeat(cue: HeartbeatCue | null): void {
+  if (!cue) {
+    if (heart) clearInterval(heart.timer);
+    heart = null;
+    return;
+  }
+  if (heart) {
+    heart.target = cue;
+    return;
+  }
+  heart = {
+    target: cue,
+    bpm: cue.bpm,
+    next: audio().currentTime + 0.1,
+    timer: setInterval(scheduleBeats, TICK_MS),
+  };
+  scheduleBeats();
 }

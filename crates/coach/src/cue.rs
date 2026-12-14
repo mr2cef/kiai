@@ -47,6 +47,18 @@ pub fn resolve(cfg: &FeedbackConfig, grade: Grade) -> Option<Cue> {
     })
 }
 
+/// The cue for `grade` regardless of `mode` and `min_grade`, for the
+/// settings screen's preview button. Mute is ignored as well.
+pub fn resolve_preview(cfg: &FeedbackConfig, grade: Grade) -> Cue {
+    let preview = FeedbackConfig {
+        mode: Mode::Instant,
+        min_grade: Grade::Brilliant,
+        mute: false,
+        ..cfg.clone()
+    };
+    resolve(&preview, grade).expect("instant mode with min_grade brilliant resolves")
+}
+
 /// Cue played before the player moves when the position is urgent.
 pub fn resolve_urgent(cfg: &FeedbackConfig) -> Option<Cue> {
     let u = &cfg.urgent_cue;
@@ -71,6 +83,23 @@ pub fn resolve_urgent(cfg: &FeedbackConfig) -> Option<Cue> {
 /// In teaching mode: should this move be taken back?
 pub fn should_undo(cfg: &FeedbackConfig, grade: Grade) -> bool {
     cfg.mode == Mode::Teaching && grade >= cfg.teaching_undo_from
+}
+
+/// The resolved heartbeat background loop.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeartbeatCue {
+    pub bpm: f32,
+    /// Final volume (heartbeat volume × master volume).
+    pub volume: f32,
+}
+
+/// The heartbeat for the player's winrate, or `None` when it is off,
+/// muted or silent.
+pub fn resolve_heartbeat(cfg: &FeedbackConfig, winrate: f64) -> Option<HeartbeatCue> {
+    let bpm = heartbeat_bpm(cfg, winrate)?;
+    let volume = cfg.heartbeat.volume * cfg.master_volume;
+    (!cfg.mute && volume > 0.0).then_some(HeartbeatCue { bpm, volume })
 }
 
 /// Heartbeat speed for the player's winrate (0..1): `base_bpm` at 50 %,
@@ -137,6 +166,15 @@ mod tests {
     }
 
     #[test]
+    fn preview_ignores_mode_min_grade_and_mute() {
+        let mut c = FeedbackConfig::preset(Preset::Silent);
+        c.mute = true;
+        let cue = resolve_preview(&c, Grade::Excellent);
+        assert_eq!(cue.sound.as_deref(), Some("chime"));
+        assert!(cue.volume > 0.0);
+    }
+
+    #[test]
     fn teaching_undo() {
         let mut c = FeedbackConfig::default();
         assert!(!should_undo(&c, Grade::Blunder));
@@ -165,5 +203,17 @@ mod tests {
         assert_eq!(heartbeat_bpm(&c, 1.0), Some(45.0));
         assert!(heartbeat_bpm(&c, 0.3).unwrap() > 60.0);
         assert_eq!(heartbeat_bpm(&FeedbackConfig::default(), 0.5), None);
+    }
+
+    #[test]
+    fn heartbeat_cue_respects_volume_and_mute() {
+        let mut c = FeedbackConfig::preset(Preset::Intuition);
+        let h = resolve_heartbeat(&c, 0.5).unwrap();
+        assert_eq!(h.volume, c.heartbeat.volume * c.master_volume);
+        c.mute = true;
+        assert_eq!(resolve_heartbeat(&c, 0.5), None);
+        c.mute = false;
+        c.heartbeat.volume = 0.0;
+        assert_eq!(resolve_heartbeat(&c, 0.5), None);
     }
 }

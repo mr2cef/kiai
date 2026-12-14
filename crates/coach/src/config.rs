@@ -201,6 +201,8 @@ pub struct Heartbeat {
     pub base_bpm: f32,
     pub min_bpm: f32,
     pub max_bpm: f32,
+    /// 0.0 – 1.0, before `master_volume`.
+    pub volume: f32,
 }
 
 /// The complete, validated feedback configuration.
@@ -361,6 +363,9 @@ impl FeedbackConfig {
         let h = &self.heartbeat;
         if !(h.min_bpm > 0.0 && h.min_bpm <= h.base_bpm && h.base_bpm <= h.max_bpm) {
             e.push("heartbeat: need 0 < min_bpm <= base_bpm <= max_bpm".into());
+        }
+        if !(0.0..=1.0).contains(&h.volume) {
+            e.push("heartbeat: volume 0..1".into());
         }
         e
     }

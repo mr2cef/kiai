@@ -2,12 +2,15 @@
 
 mod paths;
 mod session;
+mod setup;
 
-use coach::{FeedbackConfig, Preset};
+use coach::{Cue, FeedbackConfig, Grade, Preset};
 use engine::{EngineStatus, KataGo};
 use go_core::Point;
 use serde::Serialize;
 use session::{Event, EventSink, GameState, NewGame, Session, Timing};
+use setup::{Backend, EngineSettings, ModelSource};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -15,6 +18,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 const GAME_EVENT: &str = "kiai://event";
 /// Event name for engine status changes (`EngineInfo`).
 const ENGINE_EVENT: &str = "kiai://engine";
+/// Event name for model download progress (`DownloadProgress`).
+const DOWNLOAD_EVENT: &str = "kiai://download";
 
 struct TauriSink(AppHandle);
 
@@ -30,9 +35,39 @@ impl EventSink for TauriSink {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct EngineInfo {
-    /// `starting` | `ready` | `error`
+    /// `starting` | `ready` | `error` | `setup` (no model: run the wizard)
     status: &'static str,
     message: Option<String>,
+    backend: Backend,
+}
+
+/// The running KataGo. Restarting bumps `generation`, so the old process's
+/// status watcher stops reporting.
+#[derive(Default)]
+struct EngineSlot {
+    generation: AtomicU64,
+    current: Mutex<Option<Arc<KataGo>>>,
+    downloading: AtomicBool,
+}
+
+/// What the first-start wizard needs to know.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SetupInfo {
+    /// No `engine.toml` yet.
+    first_start: bool,
+    model_installed: bool,
+    backend: Backend,
+    /// Backends whose KataGo build is installed.
+    backends: Vec<Backend>,
+    model: ModelSource,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadProgress {
+    received: u64,
+    total: Option<u64>,
 }
 
 #[derive(Default)]
@@ -44,6 +79,8 @@ struct AppInfo {
     name: &'static str,
     version: &'static str,
     board_sizes: [u8; 3],
+    /// Selectable AI ranks, weakest first ("20k" … "9d").
+    ai_levels: Vec<String>,
     /// Problems with the user's feedback.toml (it fell back to defaults).
     feedback_errors: Vec<String>,
     feedback_warnings: Vec<String>,
@@ -66,6 +103,10 @@ fn app_info(load: State<'_, FeedbackLoad>) -> AppInfo {
         name: "Kiai",
         version: env!("CARGO_PKG_VERSION"),
         board_sizes: go_core::SUPPORTED_SIZES,
+        ai_levels: coach::ai_styles::levels()
+            .into_iter()
+            .map(String::from)
+            .collect(),
         feedback_errors: load.errors.clone(),
         feedback_warnings: load.warnings.clone(),
     }
@@ -111,16 +152,139 @@ async fn feedback_config(session: State<'_, Session>) -> CmdResult<FeedbackConfi
     Ok(session.feedback().await)
 }
 
-/// Switches to a shipped preset for this session (not saved yet; the full
-/// settings screen with persistence is WP 2.1).
+/// A shipped preset (not applied; the settings screen loads it for editing).
+#[tauri::command]
+fn feedback_preset(preset: Preset) -> FeedbackConfig {
+    FeedbackConfig::preset(preset)
+}
+
+/// Validates, applies and saves the feedback config to `feedback.toml`.
+#[tauri::command]
+async fn save_feedback_config(
+    app: AppHandle,
+    session: State<'_, Session>,
+    config: FeedbackConfig,
+) -> CmdResult<FeedbackConfig> {
+    let errors = config.validate();
+    if !errors.is_empty() {
+        return Err(errors.join("; "));
+    }
+    let dir = app.path().app_config_dir().map_err(err)?;
+    std::fs::create_dir_all(&dir).map_err(err)?;
+    std::fs::write(dir.join("feedback.toml"), config.to_toml()).map_err(err)?;
+    session.set_feedback(config.clone()).await;
+    Ok(config)
+}
+
+/// Switches to a shipped preset and saves it.
 #[tauri::command]
 async fn set_feedback_preset(
+    app: AppHandle,
     session: State<'_, Session>,
     preset: Preset,
 ) -> CmdResult<FeedbackConfig> {
-    let cfg = FeedbackConfig::preset(preset);
-    session.set_feedback(cfg.clone()).await;
-    Ok(cfg)
+    save_feedback_config(app, session, FeedbackConfig::preset(preset)).await
+}
+
+/// Reads a custom cue sound (`.ogg`/`.wav`, at most 5 MB) for the UI to decode.
+#[tauri::command]
+fn read_sound(path: String) -> CmdResult<tauri::ipc::Response> {
+    const MAX: u64 = 5 * 1024 * 1024;
+    let lower = path.to_ascii_lowercase();
+    if !(lower.ends_with(".ogg") || lower.ends_with(".wav")) {
+        return Err("only .ogg and .wav files are supported".into());
+    }
+    let meta = std::fs::metadata(&path).map_err(|e| format!("{path}: {e}"))?;
+    if meta.len() > MAX {
+        return Err(format!("{path} is larger than 5 MB"));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Resolved cue for the preview button (uses the unsaved config being edited).
+#[tauri::command]
+fn preview_cue(config: FeedbackConfig, grade: Grade) -> Cue {
+    coach::resolve_preview(&config, grade)
+}
+
+fn dirs(app: &AppHandle) -> paths::Dirs {
+    paths::Dirs {
+        exe_dir: std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf())),
+        resource_dir: app.path().resource_dir().ok(),
+        data_dir: app
+            .path()
+            .app_data_dir()
+            .unwrap_or_else(|_| std::env::temp_dir().join("kiai")),
+    }
+}
+
+fn config_dir(app: &AppHandle) -> CmdResult<std::path::PathBuf> {
+    app.path().app_config_dir().map_err(err)
+}
+
+/// Engine settings, or the defaults on first start.
+fn engine_settings(app: &AppHandle) -> (EngineSettings, bool) {
+    match config_dir(app).ok().and_then(|d| setup::load_settings(&d)) {
+        Some(s) => (s, false),
+        None => (EngineSettings::default(), true),
+    }
+}
+
+#[tauri::command]
+fn setup_info(app: AppHandle) -> SetupInfo {
+    let d = dirs(&app);
+    let (settings, first_start) = engine_settings(&app);
+    SetupInfo {
+        first_start,
+        model_installed: paths::find_model(&d).is_some(),
+        backend: settings.backend,
+        backends: paths::available_backends(&d),
+        model: setup::default_model(),
+    }
+}
+
+/// Downloads the default net (progress on `kiai://download`), then
+/// restarts the engine.
+#[tauri::command]
+async fn download_model(
+    app: AppHandle,
+    slot: State<'_, EngineSlot>,
+    session: State<'_, Session>,
+) -> CmdResult<()> {
+    if slot.downloading.swap(true, Ordering::SeqCst) {
+        return Err("a download is already running".into());
+    }
+    let dir = paths::download_dir(&dirs(&app));
+    let mut last = 0u64;
+    let result = setup::download(&setup::default_model(), &dir, |received, total| {
+        // About 200 updates for the whole file, not one per chunk.
+        let step = total.map_or(1 << 20, |t| (t / 200).max(1));
+        if received - last >= step || Some(received) == total {
+            last = received;
+            let _ = app.emit(DOWNLOAD_EVENT, DownloadProgress { received, total });
+        }
+    })
+    .await;
+    slot.downloading.store(false, Ordering::SeqCst);
+    let path = result?;
+    log::info!("downloaded model to {}", path.display());
+    start_engine(app, session.inner().clone());
+    Ok(())
+}
+
+/// Saves the backend choice (ends the first start) and restarts KataGo.
+#[tauri::command]
+fn apply_engine_settings(
+    app: AppHandle,
+    session: State<'_, Session>,
+    settings: EngineSettings,
+) -> CmdResult<()> {
+    setup::save_settings(&config_dir(&app)?, &settings)?;
+    start_engine(app, session.inner().clone());
+    Ok(())
 }
 
 fn load_feedback(app: &AppHandle) -> (FeedbackConfig, FeedbackLoad) {
@@ -156,71 +320,76 @@ fn set_engine_info(app: &AppHandle, info: EngineInfo) {
     let _ = app.emit(ENGINE_EVENT, info);
 }
 
-/// Starts KataGo in the background and reports its status to the UI.
+/// (Re)starts KataGo with the saved backend and reports its status.
 fn start_engine(app: AppHandle, session: Session) {
+    let slot = app.state::<EngineSlot>();
+    let generation = slot.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    if let Some(old) = slot.current.lock().unwrap().take() {
+        old.shutdown();
+    }
     tauri::async_runtime::spawn(async move {
-        let dirs = paths::Dirs {
-            exe_dir: std::env::current_exe()
-                .ok()
-                .and_then(|p| p.parent().map(|d| d.to_path_buf())),
-            resource_dir: app.path().resource_dir().ok(),
-            data_dir: app
-                .path()
-                .app_data_dir()
-                .unwrap_or_else(|_| std::env::temp_dir().join("kiai")),
+        let backend = engine_settings(&app).0.backend;
+        let current = |app: &AppHandle| {
+            app.state::<EngineSlot>().generation.load(Ordering::SeqCst) == generation
         };
-        let cfg = match paths::katago_config(&dirs) {
-            Ok(c) => c,
-            Err(message) => {
+        let report = |app: &AppHandle, status: &'static str, message: Option<String>| {
+            if current(app) {
                 set_engine_info(
-                    &app,
+                    app,
                     EngineInfo {
-                        status: "error",
-                        message: Some(message),
+                        status,
+                        message,
+                        backend,
                     },
                 );
+            }
+        };
+        let cfg = match paths::katago_config(&dirs(&app), backend) {
+            Ok(c) => c,
+            Err(e @ paths::ConfigError::NoModel) => {
+                report(&app, "setup", Some(e.to_string()));
+                return;
+            }
+            Err(e) => {
+                report(&app, "error", Some(e.to_string()));
                 return;
             }
         };
         log::info!(
-            "starting KataGo: {} with {}",
+            "starting KataGo ({backend:?}): {} with {}",
             cfg.binary.display(),
             cfg.model.display()
         );
         let kg = match KataGo::spawn(&cfg) {
             Ok(k) => Arc::new(k),
             Err(e) => {
-                set_engine_info(
-                    &app,
-                    EngineInfo {
-                        status: "error",
-                        message: Some(e.to_string()),
-                    },
-                );
+                report(&app, "error", Some(e.to_string()));
                 return;
             }
         };
+        if !current(&app) {
+            kg.shutdown(); // superseded while starting
+            return;
+        }
+        *app.state::<EngineSlot>().current.lock().unwrap() = Some(kg.clone());
         let mut status = kg.subscribe_status();
         session.set_engine(kg.clone()).await;
+        let starting = match backend {
+            Backend::Gpu => {
+                "Loading KataGo… (the first start tunes the GPU and can take a few minutes)"
+            }
+            Backend::Cpu => "Loading KataGo (CPU)…",
+        };
         loop {
-            let info = match &*status.borrow_and_update() {
-                EngineStatus::Starting => EngineInfo {
-                    status: "starting",
-                    message: Some(
-                        "Loading KataGo… (the first start tunes the GPU and can take a few minutes)"
-                            .into(),
-                    ),
-                },
-                EngineStatus::Ready => EngineInfo {
-                    status: "ready",
-                    message: None,
-                },
-                EngineStatus::Dead(tail) => EngineInfo {
-                    status: "error",
-                    message: Some(format!("KataGo stopped.\n{tail}")),
-                },
+            let (state, message) = match &*status.borrow_and_update() {
+                EngineStatus::Starting => ("starting", Some(starting.to_string())),
+                EngineStatus::Ready => ("ready", None),
+                EngineStatus::Dead(tail) => ("error", Some(format!("KataGo stopped.\n{tail}"))),
             };
-            set_engine_info(&app, info);
+            if !current(&app) {
+                break;
+            }
+            report(&app, state, message);
             if status.changed().await.is_err() {
                 break;
             }
@@ -232,7 +401,9 @@ fn start_engine(app: AppHandle, session: Session) {
 pub fn run() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(EngineInfoState::default())
+        .manage(EngineSlot::default())
         .setup(|app| {
             let handle = app.handle().clone();
             let (feedback, load) = load_feedback(&handle);
@@ -257,6 +428,13 @@ pub fn run() {
             resign,
             feedback_config,
             set_feedback_preset,
+            feedback_preset,
+            save_feedback_config,
+            preview_cue,
+            read_sound,
+            setup_info,
+            download_model,
+            apply_engine_settings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kiai");

@@ -60,22 +60,47 @@ export type GameState = {
   ratings: RatedMove[];
   winrate: number | null;
   scoreLead: number | null;
+  /** The human's position has one clearly best move. */
+  urgent: boolean;
+  heartbeat: HeartbeatCue | null;
 };
+
+export type HeartbeatCue = { bpm: number; volume: number };
 
 export type GameEvent =
   | ({ type: "state" } & GameState)
   | ({ type: "moveRated" } & RatedMove)
+  | { type: "urgent"; moveNumber: number; cue: Cue }
   | { type: "error"; message: string };
 
+export type Backend = "gpu" | "cpu";
+
 export type EngineInfo = {
-  status: "starting" | "ready" | "error";
+  /** `setup`: no neural net installed, run the setup wizard. */
+  status: "starting" | "ready" | "error" | "setup";
   message: string | null;
+  backend: Backend;
 };
+
+export type SetupInfo = {
+  /** No engine settings saved yet. */
+  firstStart: boolean;
+  modelInstalled: boolean;
+  backend: Backend;
+  /** Backends whose KataGo build is installed. */
+  backends: Backend[];
+  model: { url: string; sha256: string };
+};
+
+export type EngineSettings = { backend: Backend };
+
+export type DownloadProgress = { received: number; total: number | null };
 
 export type AppInfo = {
   name: string;
   version: string;
   boardSizes: number[];
+  aiLevels: string[];
   feedbackErrors: string[];
   feedbackWarnings: string[];
 };
@@ -85,11 +110,64 @@ export type NewGame = {
   komi: number;
   human: Color;
   visits: number;
+  strength: AiStrength;
 };
 
+/** `rank` is e.g. "15k" or "2d". */
+export type AiStrength = { type: "full" } | { type: "rank"; rank: string };
+
+export type CueSpec = {
+  sound: string;
+  pitch: number;
+  volume: number;
+  repeat: number;
+  visual: Visual;
+  color: string;
+  badge: boolean;
+};
+
+export const GRADES: Grade[] = [
+  "brilliant",
+  "excellent",
+  "good",
+  "inaccuracy",
+  "mistake",
+  "blunder",
+];
+
+/** Mirrors coach::FeedbackConfig (snake_case like feedback.toml). */
 export type FeedbackConfig = {
   preset: Preset;
   mode: Mode;
   min_grade: Grade;
-  [key: string]: unknown;
+  fire_on: "final" | "provisional";
+  max_wait_ms: number;
+  master_volume: number;
+  mute: boolean;
+  soften_when_decided: boolean;
+  decided_margin: number;
+  urgent_gap: number;
+  teaching_undo_from: Grade;
+  thresholds: {
+    excellent: number;
+    good: number;
+    inaccuracy: number;
+    mistake: number;
+  };
+  board_scale: Record<string, number>;
+  cues: Record<Grade, CueSpec>;
+  urgent_cue: {
+    enabled: boolean;
+    sound: string;
+    pitch: number;
+    repeat: number;
+    volume: number;
+  };
+  heartbeat: {
+    enabled: boolean;
+    base_bpm: number;
+    min_bpm: number;
+    max_bpm: number;
+    volume: number;
+  };
 };

@@ -48,23 +48,31 @@ docs/
 - Send one JSON query per line on stdin and read JSON responses from stdout. Match them by `id`.
 - Per move we send a query with `analyzeTurns` for the position **before** and **after** the player's move. Fields used: `rootInfo.scoreLead`, `rootInfo.winrate`, `moveInfos[]` (move, visits, scoreLead, winrate, prior, order), and optionally `ownership`.
 - Use `reportDuringSearch` so feedback can appear fast (rough) and then refine.
+- **Pondering:** while the human thinks, the session analyses their position in the background. The result drives the urgent cue and is reused as the "before" analysis of the next rating, so a rating query usually only analyses one position. A move played before pondering finishes terminates it.
 - Cancel stale queries with `{"action":"terminate"}` when a new move arrives.
 - GPU backends: ship OpenCL (portable) by default. Allow users to swap in a CUDA/TensorRT/Metal build or use the Eigen (CPU) fallback.
 
 ## AI opponent
 
-- Full strength: take the top `moveInfos` entry.
-- Weakened: sample from the policy (`includePolicy: true`), using KaTrain-style rank or score-loss strategies. This lives in `coach::ai_styles`.
+- **Full strength:** play the top `moveInfos` entry after search.
+- **Rank levels** (`coach::ai_styles`, KaTrain-style "pick"): the AI looks at `n` random legal moves and plays the one the policy net (`includePolicy: true`) likes best. A move with policy ≥ 0.8 is always played, and pass is played when it is the policy's top move.
+- Every rank from 20k to 9d is selectable (29 levels), plus full strength. `n = legal moves × pick_fraction(rank)`:
+  - kyu: `0.6 × 2^(-(k − 1)/5)`, i.e. 0.6 at 1k, halving every 5 ranks (≈ 0.04 at 20k)
+  - dan: linear from 0.6 (1k) to 1.0 (9d). 9d sees every move, so it plays the raw policy without search. Only "full strength" adds search.
+- The rank labels are rough. They are not calibrated against human players.
+
+Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 40 moves per sampled level, point loss judged at 100 visits). The kyu range separates clearly. Below about 1 point per move (1k and stronger), 4 games on 9×9 are too noisy to order the dan ranks; a 19×19 calibration with more games is open work.
+
+| Level | 20k | 15k | 10k | 5k | 1k | 3d | 6d | 9d | Full |
+|---|---|---|---|---|---|---|---|---|---|
+| Points lost per move | 6.7 | 3.6 | 2.6 | 2.0 | 0.4 | 0.16 | 0.42 | 0.03 | 0.02 |
 
 ## The "single binary" question
 
 KataGo is C++ with GPU backends, so it cannot reasonably be linked into the Rust binary. The deliverable is therefore:
 
 - **Installer bundles** (AppImage / .deb, .msi, .dmg) that contain the app binary and the KataGo sidecar.
-- The neural net is bundled as a resource for now (b18, ~98 MB, Linux .deb ≈ 135 MB). WP 2.8 switches to a download on first start.
+- The neural net is bundled as a resource (b18, ~98 MB). Without one (e.g. macOS/Homebrew), the first-start wizard downloads it, verified against the SHA-256 pin in `scripts/katago.lock` (ADR 0002).
+- Linux and Windows installers ship two KataGo builds: OpenCL (sidecar) and Eigen/CPU (resource `katago-cpu/`). The wizard (and "⚙ Engine") picks one, saved in `engine.toml`; switching restarts KataGo.
 
 From the user's point of view this is "one download, double-click, play".
-
-## Optional LLM explanations (M4)
-
-`coach::explain` turns structured data (grade, best move, ownership delta, local shape) into a prompt. It is opt-in, users bring their own API key, and it is never on the critical path. It must work fully offline without it.

@@ -1,13 +1,16 @@
 //! Finds KataGo, the neural net and the analysis config.
 //!
 //! Search order (first hit wins):
-//! - binary: `KIAI_KATAGO_BIN`, next to the app executable (bundled sidecar),
+//! - GPU binary: `KIAI_KATAGO_BIN`, next to the app executable (bundled sidecar),
 //!   dev sidecar `src-tauri/binaries/katago-<triple>` (debug builds), `katago` on PATH,
 //!   Homebrew locations on macOS
+//! - CPU binary: `KIAI_KATAGO_CPU_BIN`, `<resources>/katago-cpu/`, dev
+//!   `katago/cpu/` (debug builds). Not available on macOS.
 //! - model: `KIAI_KATAGO_MODEL`, `<resources>/models`, `<app data>/models`,
 //!   dev `katago/models` (debug builds)
 //! - config: the embedded `resources/analysis.cfg`, written to the app data dir
 
+use crate::setup::Backend;
 use engine::{KataGoConfig, SIDECAR_NAME};
 use std::path::{Path, PathBuf};
 
@@ -27,7 +30,66 @@ fn exe_name(base: &str) -> String {
     }
 }
 
-fn find_binary(d: &Dirs) -> Option<PathBuf> {
+fn find_binary(d: &Dirs, backend: Backend) -> Option<PathBuf> {
+    match backend {
+        Backend::Gpu => find_gpu_binary(d),
+        Backend::Cpu => find_cpu_binary(d),
+    }
+}
+
+fn find_cpu_binary(d: &Dirs) -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("KIAI_KATAGO_CPU_BIN") {
+        return Some(PathBuf::from(p));
+    }
+    let mut candidates = Vec::new();
+    if let Some(r) = &d.resource_dir {
+        candidates.push(r.join("katago-cpu").join(exe_name(SIDECAR_NAME)));
+    }
+    if cfg!(debug_assertions) {
+        candidates.push(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../katago/cpu")
+                .join(exe_name(SIDECAR_NAME)),
+        );
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+/// Backends whose binary is installed.
+pub fn available_backends(d: &Dirs) -> Vec<Backend> {
+    [Backend::Gpu, Backend::Cpu]
+        .into_iter()
+        .filter(|&b| find_binary(d, b).is_some())
+        .collect()
+}
+
+/// Installers do not always keep the executable bit on bundled resources.
+/// If it is missing, run a copy from the app data dir instead.
+#[cfg(unix)]
+fn ensure_executable(bin: PathBuf, data_dir: &Path) -> Result<PathBuf, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(&bin)
+        .map_err(|e| e.to_string())?
+        .permissions()
+        .mode();
+    if mode & 0o111 != 0 {
+        return Ok(bin);
+    }
+    let dir = data_dir.join("bin");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let copy = dir.join(bin.file_name().unwrap_or_default());
+    std::fs::copy(&bin, &copy).map_err(|e| e.to_string())?;
+    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o755))
+        .map_err(|e| e.to_string())?;
+    Ok(copy)
+}
+
+#[cfg(not(unix))]
+fn ensure_executable(bin: PathBuf, _data_dir: &Path) -> Result<PathBuf, String> {
+    Ok(bin)
+}
+
+fn find_gpu_binary(d: &Dirs) -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("KIAI_KATAGO_BIN") {
         return Some(PathBuf::from(p));
     }
@@ -68,7 +130,12 @@ fn first_model_in(dir: &Path) -> Option<PathBuf> {
     models.pop()
 }
 
-fn find_model(d: &Dirs) -> Option<PathBuf> {
+/// Where downloaded models go.
+pub fn download_dir(d: &Dirs) -> PathBuf {
+    d.data_dir.join("models")
+}
+
+pub fn find_model(d: &Dirs) -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("KIAI_KATAGO_MODEL") {
         return Some(PathBuf::from(p));
     }
@@ -83,23 +150,91 @@ fn find_model(d: &Dirs) -> Option<PathBuf> {
     dirs.iter().find_map(|d| first_model_in(d))
 }
 
+/// Why KataGo cannot start.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum ConfigError {
+    #[error("{0}")]
+    NoBinary(String),
+    /// The first-start wizard offers the download.
+    #[error("No KataGo neural net (*.bin.gz) is installed yet.")]
+    NoModel,
+    #[error("{0}")]
+    Io(String),
+}
+
 /// Resolves everything needed to start KataGo, or explains what is missing.
-pub fn katago_config(d: &Dirs) -> Result<KataGoConfig, String> {
-    let binary = find_binary(d).ok_or(
-        "KataGo was not found. macOS: run `brew install katago`. \
-         Developers: run scripts/fetch-katago.sh or set KIAI_KATAGO_BIN.",
-    )?;
-    let model = find_model(d).ok_or(
-        "No KataGo neural net (*.bin.gz) found. Run scripts/fetch-katago.sh \
-         or put one into the models folder of the app data directory.",
-    )?;
-    std::fs::create_dir_all(&d.data_dir).map_err(|e| e.to_string())?;
+pub fn katago_config(d: &Dirs, backend: Backend) -> Result<KataGoConfig, ConfigError> {
+    let binary = find_binary(d, backend).ok_or_else(|| {
+        ConfigError::NoBinary(match backend {
+            Backend::Gpu => "KataGo was not found. macOS: run `brew install katago`. \
+                 Developers: run scripts/fetch-katago.sh or set KIAI_KATAGO_BIN."
+                .into(),
+            Backend::Cpu => "The CPU version of KataGo is not installed. \
+                 Developers: run scripts/fetch-katago.sh --cpu or set KIAI_KATAGO_CPU_BIN."
+                .into(),
+        })
+    })?;
+    let model = find_model(d).ok_or(ConfigError::NoModel)?;
+    let io = |e: std::io::Error| ConfigError::Io(e.to_string());
+    std::fs::create_dir_all(&d.data_dir).map_err(io)?;
+    let binary = ensure_executable(binary, &d.data_dir).map_err(ConfigError::Io)?;
     let config = d.data_dir.join("analysis.cfg");
-    std::fs::write(&config, ANALYSIS_CFG).map_err(|e| e.to_string())?;
+    std::fs::write(&config, ANALYSIS_CFG).map_err(io)?;
     Ok(KataGoConfig {
         binary,
         model,
         config,
         working_dir: Some(d.data_dir.clone()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dirs(name: &str) -> Dirs {
+        let root = std::env::temp_dir().join(format!("kiai-paths-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        Dirs {
+            exe_dir: None,
+            resource_dir: Some(root.join("res")),
+            data_dir: root.join("data"),
+        }
+    }
+
+    #[test]
+    fn finds_bundled_cpu_binary_in_resources() {
+        let d = dirs("cpu");
+        let cpu = d.resource_dir.as_ref().unwrap().join("katago-cpu");
+        std::fs::create_dir_all(&cpu).unwrap();
+        std::fs::write(cpu.join(exe_name(SIDECAR_NAME)), b"").unwrap();
+        assert!(available_backends(&d).contains(&Backend::Cpu));
+    }
+
+    #[test]
+    fn downloaded_model_is_found() {
+        let d = dirs("model");
+        let models = download_dir(&d);
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::write(models.join("net.bin.gz"), b"").unwrap();
+        std::fs::write(models.join("net.part"), b"").unwrap();
+        assert_eq!(find_model(&d), Some(models.join("net.bin.gz")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_executable_binary_is_copied_and_made_executable() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = dirs("exec");
+        std::fs::create_dir_all(&d.data_dir).unwrap();
+        let bin = d.data_dir.join("katago-src");
+        std::fs::write(&bin, b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let run = ensure_executable(bin.clone(), &d.data_dir).unwrap();
+        assert_ne!(run, bin);
+        let mode = std::fs::metadata(&run).unwrap().permissions().mode();
+        assert_ne!(mode & 0o111, 0);
+        // Already executable: used in place.
+        assert_eq!(ensure_executable(run.clone(), &d.data_dir).unwrap(), run);
+    }
 }
