@@ -1,4 +1,4 @@
-//! Pure Go rules: board, captures, ko, scoring, coordinates.
+//! Pure Go rules: board, captures, ko, scoring, coordinates, SGF.
 //!
 //! No I/O and no engine calls. Everything here must be deterministic and
 //! unit-tested. See `docs/ARCHITECTURE.md`.
@@ -6,6 +6,7 @@
 mod board;
 mod coord;
 mod game;
+pub mod sgf;
 mod zobrist;
 
 #[doc(hidden)]
