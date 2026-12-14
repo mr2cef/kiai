@@ -26,6 +26,11 @@ done
 
 die() { echo "error: $*" >&2; exit 1; }
 
+case "$BACKEND" in
+  opencl|eigen|eigenavx2|cuda) ;;
+  *) die "unknown backend '$BACKEND' (opencl|eigen|eigenavx2|cuda)" ;;
+esac
+
 sha256() {
   if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1
   else shasum -a 256 "$1" | cut -d' ' -f1; fi
@@ -75,7 +80,7 @@ else
   read -r SHA URL < <(lock_entry "linux-$BACKEND")
   ZIP="$KG_DIR/downloads/$(basename "$URL")"
   fetch "$URL" "$SHA" "$ZIP"
-  rm -rf "$KG_DIR/$BACKEND" && mkdir -p "$KG_DIR/$BACKEND"
+  rm -rf "${KG_DIR:?}/${BACKEND:?}" && mkdir -p "$KG_DIR/$BACKEND"
   unzip -q "$ZIP" -d "$KG_DIR/$BACKEND"
   install -m 755 "$KG_DIR/$BACKEND/katago" "$BIN_DIR/katago-$TRIPLE"
   echo "ok: $BIN_DIR/katago-$TRIPLE ($BACKEND)"
