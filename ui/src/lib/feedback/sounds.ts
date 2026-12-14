@@ -40,9 +40,26 @@ export function beatTimes(sound: SoundName, repeat: number): number[] {
 
 let ctx: AudioContext | null = null;
 
+let audioError: ((message: string) => void) | null = null;
+let audioErrorShown = false;
+
+/** Called once when the audio device cannot be opened. */
+export function onAudioError(cb: (message: string) => void) {
+  audioError = cb;
+}
+
 function audio(): AudioContext {
   ctx ??= new AudioContext();
-  if (ctx.state === "suspended") void ctx.resume();
+  if (ctx.state === "suspended")
+    ctx.resume().catch((e: unknown) => {
+      if (audioErrorShown) return;
+      audioErrorShown = true;
+      audioError?.(
+        `No sound: the audio device could not be opened (${String(e)}). ` +
+          "On Linux, install the GStreamer plugins " +
+          "(e.g. gst-plugins-good) and restart Kiai.",
+      );
+    });
   return ctx;
 }
 

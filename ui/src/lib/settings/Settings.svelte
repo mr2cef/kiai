@@ -20,7 +20,7 @@
 
   // Edit a deep copy; nothing changes until "Save".
   // svelte-ignore state_referenced_locally
-  let draft = $state<FeedbackConfig>(structuredClone(config));
+  let draft = $state<FeedbackConfig>(structuredClone($state.snapshot(config)));
   let error = $state<string | null>(null);
   let saving = $state(false);
 

@@ -19,6 +19,7 @@
   } from "$lib/feedback/grades";
   import {
     configureCustomSounds,
+    onAudioError,
     playCue,
     setHeartbeat,
   } from "$lib/feedback/sounds";
@@ -144,6 +145,7 @@
   }
 
   onMount(() => {
+    onAudioError(showError);
     const unlisten = [onGameEvent(handle), onEngineInfo((i) => (engine = i))];
     api.appInfo().then((i) => (info = i), showError);
     api.engineInfo().then((i) => i && (engine = i), showError);
