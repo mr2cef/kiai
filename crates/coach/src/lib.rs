@@ -4,11 +4,13 @@
 //! - [`rater`]: KataGo analysis → [`MoveRating`]
 //! - [`cue`]: grade + config → [`Cue`] for the UI
 //! - [`ai_styles`]: weakened AI opponents (policy sampling)
+//! - [`summary`]: game summary for the review
 
 pub mod ai_styles;
 pub mod config;
 pub mod cue;
 pub mod rater;
+pub mod summary;
 
 pub use ai_styles::{AiStrength, Rank};
 pub use config::{FeedbackConfig, FireOn, Loaded, Mode, Preset};
