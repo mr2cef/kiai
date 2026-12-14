@@ -64,7 +64,3 @@ KataGo is C++ with GPU backends, so it cannot reasonably be linked into the Rust
 - The neural net is bundled as a resource for now (b18, ~98 MB, Linux .deb ≈ 135 MB). WP 2.8 switches to a download on first start.
 
 From the user's point of view this is "one download, double-click, play".
-
-## Optional LLM explanations (M4)
-
-`coach::explain` turns structured data (grade, best move, ownership delta, local shape) into a prompt. It is opt-in, users bring their own API key, and it is never on the critical path. It must work fully offline without it.

@@ -45,7 +45,7 @@ Community reception is mixed. Some players say in-game hints are counterproducti
 | Rank-adjustable policy bots | "Urgent move" detection |
 | Review graph, SGF | Intuition over numbers, minimal UI |
 
-New in our project: a single native binary (Tauri), clean UX, feedback modes as a first-class setting, and optional LLM explanations later.
+New in our project: a single native binary (Tauri), clean UX, and feedback modes as a first-class setting.
 
 ## Sources
 

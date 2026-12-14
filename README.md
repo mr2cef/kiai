@@ -26,7 +26,6 @@ The goal is one downloadable app for Linux, Windows and macOS.
 | Adjustable AI strength (rank-based, KaTrain-style policy play) | M2 |
 | Teaching mode: undo blunders, show best move | M2 |
 | Post-game review with win-rate graph, SGF export | M3 |
-| Optional natural-language explanations (LLM, opt-in) | M4 |
 
 ## Tech in one sentence
 

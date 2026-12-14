@@ -77,14 +77,6 @@ Guiding principles:
 | 3.3 | S | Game summary: accuracy %, count per grade, biggest mistakes |
 | 3.4 | S | Ownership/territory overlay |
 
-## M4: Explanations and i18n (≈ 2 weeks)
-
-| WP | Size | Content |
-|---|---|---|
-| 4.1 | M | `coach::explain`: structured prompt from grade, best move, ownership change, sequence. Opt-in, the user's own API key in the OS keychain |
-| 4.2 | S | Explanation in the side panel, never blocking the game |
-| 4.3 | S | i18n (en, de) |
-
 ---
 
 ## Testing strategy

@@ -29,10 +29,8 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 ## M3: Review
 - [ ] 3.1 SGF · 3.2 Graph · 3.3 Summary · 3.4 Ownership overlay
 
-## M4: Explain
-- [ ] 4.1–4.2 Opt-in LLM explanations · 4.3 i18n (en, de)
-
 ## Later
+- i18n (en, de)
 - Online "intuition mode" (both players get the inverted signal)
 - Auto-update
 - Thresholds scaled to player rank
