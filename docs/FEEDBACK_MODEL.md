@@ -48,7 +48,9 @@ Global switches:
 - `mode`: `off` | `instant` | `delayed` (signal after the AI has replied) | `teaching` (instant + undo on grades ≥ `teaching_undo_from`)
 - `min_grade`: signals fire only for grades at or worse than this one. For example, `inaccuracy` means good moves stay silent. Set it to `brilliant` to hear everything.
 - `fire_on`: `final` (default, waits for the final analysis) or `provisional` (fires fast and does not fire again when the result is refined)
-- `max_wait_ms`: if the analysis is not final in time, fire with the provisional grade
+- `max_wait_ms`: if the analysis is not final in time, fire with the provisional grade (0 = always wait)
+
+The signal fires **at most once per move**. When it fired on a provisional result, the final result only updates the stored rating (history, graph) silently and keeps the cue that was played. `fire_on` and `max_wait_ms` only apply in `instant` mode: `delayed` fires after the AI's reply anyway, and `teaching` waits for the final result before deciding whether to take the move back.
 - `master_volume`, `mute`
 
 **Separate cue (optional): urgent position.** This one plays *before* the player moves when the position has one clearly best move (the SensAI idea). Toggle: `urgent_cue.enabled`.

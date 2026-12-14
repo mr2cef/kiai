@@ -5,8 +5,8 @@
 //! result is checked against a generation counter so results that arrive
 //! after an undo or a new game are dropped.
 
-use coach::{Cue, FeedbackConfig, Mode, MoveRating};
-use engine::{Engine, Query, Response, collect_final};
+use coach::{Cue, FeedbackConfig, FireOn, Mode, MoveRating};
+use engine::{Engine, Query, Response};
 use go_core::{Color, Game, GameResult, Move, Point, from_gtp, to_gtp};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -137,6 +137,9 @@ impl Default for Timing {
 /// AI resigns when its winrate drops below this after `RESIGN_MIN_MOVES`.
 const RESIGN_WINRATE: f64 = 0.02;
 const RESIGN_MIN_MOVES: usize = 30;
+
+/// Seconds between partial results when the cue may fire early.
+const PARTIAL_REPORT_SECS: f64 = 0.1;
 
 #[derive(Clone)]
 pub struct Session {
@@ -316,6 +319,35 @@ impl Session {
         }
     }
 
+    /// Stores `r` (replacing an earlier rating of the same move) and emits
+    /// the new state, preceded by `MoveRated` when `announce` is set.
+    /// Returns `false` if the turn was superseded.
+    async fn publish_rating(&self, generation: u64, r: &RatedMove, announce: bool) -> bool {
+        let mut inner = self.inner.lock().await;
+        if inner.generation != generation {
+            return false;
+        }
+        match inner
+            .ratings
+            .iter_mut()
+            .find(|old| old.move_number == r.move_number)
+        {
+            Some(old) => {
+                let cue = old.cue.take();
+                *old = r.clone();
+                old.cue = cue; // keep the cue that was played
+            }
+            None => inner.ratings.push(r.clone()),
+        }
+        let state = snapshot(&inner).expect("game");
+        drop(inner);
+        if announce {
+            self.sink.emit(Event::MoveRated(Box::new(r.clone())));
+        }
+        self.sink.emit(Event::State(Box::new(state)));
+        true
+    }
+
     fn spawn_ai_turn(&self, generation: u64, human_move: Option<Move>) {
         let this = self.clone();
         tokio::spawn(async move {
@@ -365,40 +397,80 @@ impl Session {
             (q, n, size, inner.opts.human, inner.feedback.clone())
         };
 
-        // 2. Ask KataGo (no lock held).
+        // 2. Ask KataGo (no lock held). In instant mode the cue may fire on a
+        //    partial result (`fire_on = provisional`, or `max_wait_ms` ran out);
+        //    the final result then refines the stored rating silently.
+        let early = human_move.is_some()
+            && feedback.mode == Mode::Instant
+            && (feedback.fire_on == FireOn::Provisional || feedback.max_wait_ms > 0);
+        let mut query = query;
+        if early {
+            query.report_during_search_every = Some(PARTIAL_REPORT_SECS);
+        }
         let started = tokio::time::Instant::now();
-        let results = collect_final(
-            engine
-                .analyze(query)
-                .map_err(|e| SessionError::Engine(e.to_string()))?,
-        )
-        .await
-        .map_err(|e| SessionError::Engine(e.to_string()))?;
-        let after: &Response = results
-            .last()
+        let deadline = started
+            + match feedback.fire_on {
+                FireOn::Provisional => Duration::ZERO,
+                FireOn::Final => Duration::from_millis(feedback.max_wait_ms),
+            };
+        let mut stream = engine
+            .analyze(query)
+            .map_err(|e| SessionError::Engine(e.to_string()))?;
+        let mut before: Option<Response> = None;
+        let mut after: Option<Response> = None;
+        let mut fired = false;
+        let mut waited = false;
+        loop {
+            let item = if early && !fired && !waited {
+                tokio::select! {
+                    biased;
+                    it = stream.recv() => Some(it),
+                    () = tokio::time::sleep_until(deadline) => None,
+                }
+            } else {
+                Some(stream.recv().await)
+            };
+            match item {
+                None => waited = true,
+                Some(None) => break,
+                Some(Some(Err(e))) => return Err(SessionError::Engine(e.to_string())),
+                Some(Some(Ok(r))) => {
+                    let slot = if r.turn_number == n {
+                        &mut after
+                    } else if human_move.is_some() && r.turn_number + 1 == n {
+                        &mut before
+                    } else {
+                        continue;
+                    };
+                    // A partial never replaces a final.
+                    if slot.as_ref().is_none_or(|old| old.is_during_search) {
+                        *slot = Some(r);
+                    }
+                }
+            }
+            if early && !fired && waited {
+                if let (Some(mv), Some(b), Some(a)) = (human_move, &before, &after) {
+                    if b.is_during_search || a.is_during_search {
+                        let r = rate_move(&feedback, size, human, n, mv, b, a);
+                        if !self.publish_rating(generation, &r, true).await {
+                            return Ok(());
+                        }
+                        fired = true;
+                    }
+                }
+            }
+        }
+        let after = after
+            .filter(|a| !a.is_during_search)
             .ok_or_else(|| SessionError::Engine("KataGo returned no analysis".into()))?;
 
-        // 3. Rate the human move.
+        // 3. Rate the human move on the final analysis.
         let mut rated = None;
         if let Some(mv) = human_move {
-            let before = results
-                .first()
-                .filter(|r| r.turn_number + 1 == n)
+            let before = before
+                .filter(|b| !b.is_during_search)
                 .ok_or_else(|| SessionError::Engine("missing analysis before move".into()))?;
-            let (gtp, point) = match mv {
-                Move::Play { point } => (to_gtp(point, size), Some(point)),
-                Move::Pass => ("pass".to_string(), None),
-            };
-            let rating = coach::rate(&feedback, size, human, &gtp, before, after);
-            let cue = coach::resolve(&feedback, rating.grade);
-            let undo = coach::should_undo(&feedback, rating.grade);
-            rated = Some(RatedMove {
-                move_number: n,
-                point,
-                rating,
-                cue,
-                undone: undo,
-            });
+            rated = Some(rate_move(&feedback, size, human, n, mv, &before, &after));
         }
 
         // 4. Teaching mode: take the move back, no AI reply.
@@ -419,20 +491,17 @@ impl Session {
             return Ok(());
         }
 
-        // 5. Instant feedback before the AI answers.
+        // 5. Instant feedback before the AI answers. If the cue already
+        //    fired on a provisional result, only the stored rating is refined.
         let delayed = feedback.mode == Mode::Delayed;
-        if let Some(r) = rated.as_ref() {
-            let mut inner = self.inner.lock().await;
-            if inner.generation != generation {
+        if let Some(r) = rated.as_mut() {
+            if fired {
+                r.cue = None;
+            }
+            let announce = !delayed && !fired;
+            if !self.publish_rating(generation, r, announce).await {
                 return Ok(());
             }
-            inner.ratings.push(r.clone());
-            let state = snapshot(&inner).expect("game");
-            drop(inner);
-            if !delayed {
-                self.sink.emit(Event::MoveRated(Box::new(r.clone())));
-            }
-            self.sink.emit(Event::State(Box::new(state)));
         }
 
         // 6. AI reply = KataGo's best move in the position after the human move.
@@ -481,6 +550,32 @@ impl Session {
     }
 }
 
+/// Rates the human move `mv` (move number `n`) and resolves its cue.
+fn rate_move(
+    feedback: &FeedbackConfig,
+    size: u8,
+    human: Color,
+    n: usize,
+    mv: Move,
+    before: &Response,
+    after: &Response,
+) -> RatedMove {
+    let (gtp, point) = match mv {
+        Move::Play { point } => (to_gtp(point, size), Some(point)),
+        Move::Pass => ("pass".to_string(), None),
+    };
+    let rating = coach::rate(feedback, size, human, &gtp, before, after);
+    let cue = coach::resolve(feedback, rating.grade);
+    let undone = coach::should_undo(feedback, rating.grade);
+    RatedMove {
+        move_number: n,
+        point,
+        rating,
+        cue,
+        undone,
+    }
+}
+
 fn snapshot(inner: &Inner) -> Option<GameState> {
     let game = inner.game.as_ref()?;
     let (last_move, last_was_pass) = match game.last_move() {
@@ -511,7 +606,7 @@ fn snapshot(inner: &Inner) -> Option<GameState> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use coach::Grade;
+    use coach::{Confidence, Grade};
     use engine::{EngineError, FakeEngine, MoveInfo, RootInfo};
     use std::sync::Mutex as StdMutex;
 
@@ -589,44 +684,75 @@ mod tests {
     /// Fake KataGo: the best move is always "E5" (or "D4" if E5 is taken),
     /// and any human move other than E5/D4 loses `loss` points.
     fn fake(loss: f64) -> FakeEngine {
+        FakeEngine::new(move |q: &Query| Ok(answers(q, loss, false)))
+    }
+
+    /// Like [`fake`], but partial results (5 visits) claim `partial_loss`
+    /// first and the final results (claiming `final_loss`) come after `delay`.
+    fn slow_fake(partial_loss: f64, final_loss: f64, delay: Duration) -> FakeEngine {
         FakeEngine::new(move |q: &Query| {
-            let turns = q.analyze_turns.clone().unwrap_or_default();
-            let played: Vec<&str> = q.moves.iter().map(|m| m[1].as_str()).collect();
-            let best_for = |t: usize| {
-                if played[..t].contains(&"E5") {
-                    "D4"
-                } else {
-                    "E5"
-                }
-            };
-            Ok(turns
-                .iter()
-                .map(|&t| {
-                    let to_move = if t % 2 == 0 { "B" } else { "W" };
-                    let lead = if t == 0 {
-                        0.0
-                    } else {
-                        let last = played[t - 1];
-                        if last == "E5" || last == "D4" {
-                            0.0
-                        } else if t % 2 == 1 {
-                            -loss
-                        } else {
-                            loss
-                        }
-                    };
-                    resp(t, to_move, lead, best_for(t))
-                })
-                .collect())
+            let mut out = answers(q, final_loss, false);
+            if q.report_during_search_every.is_some() {
+                out.extend(answers(q, partial_loss, true));
+            }
+            Ok(out)
         })
+        .final_delay(delay)
+    }
+
+    fn answers(q: &Query, loss: f64, partial: bool) -> Vec<Response> {
+        let turns = q.analyze_turns.clone().unwrap_or_default();
+        let played: Vec<&str> = q.moves.iter().map(|m| m[1].as_str()).collect();
+        let best_for = |t: usize| {
+            if played[..t].contains(&"E5") {
+                "D4"
+            } else {
+                "E5"
+            }
+        };
+        turns
+            .iter()
+            .map(|&t| {
+                let to_move = if t % 2 == 0 { "B" } else { "W" };
+                let lead = if t == 0 {
+                    0.0
+                } else {
+                    let last = played[t - 1];
+                    if last == "E5" || last == "D4" {
+                        0.0
+                    } else if t % 2 == 1 {
+                        -loss
+                    } else {
+                        loss
+                    }
+                };
+                let mut r = resp(t, to_move, lead, best_for(t));
+                if partial {
+                    r.is_during_search = true;
+                    r.root_info.visits = 5;
+                }
+                r
+            })
+            .collect()
     }
 
     async fn session(engine: FakeEngine, mode: Mode) -> (Session, Arc<Recorder>) {
+        session_with(
+            engine,
+            FeedbackConfig {
+                mode,
+                ..FeedbackConfig::default()
+            },
+        )
+        .await
+    }
+
+    /// Session with `fb`, but every grade audible (`min_grade = brilliant`).
+    async fn session_with(engine: FakeEngine, fb: FeedbackConfig) -> (Session, Arc<Recorder>) {
         let rec = Arc::new(Recorder::default());
         let fb = FeedbackConfig {
-            mode,
             min_grade: Grade::Brilliant,
-            ..FeedbackConfig::default()
+            ..fb
         };
         let s = Session::new(
             rec.clone(),
@@ -727,6 +853,82 @@ mod tests {
         s.play(p(0, 0)).await.unwrap();
         settle(&s).await;
         assert!(rec.rated()[0].cue.is_none());
+    }
+
+    fn timing_cfg(fire_on: FireOn, max_wait_ms: u64) -> FeedbackConfig {
+        FeedbackConfig {
+            mode: Mode::Instant,
+            fire_on,
+            max_wait_ms,
+            ..FeedbackConfig::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn provisional_fires_once_and_final_refines_silently() {
+        let engine = slow_fake(10.0, 0.0, Duration::from_millis(60));
+        let (s, rec) = session_with(engine, timing_cfg(FireOn::Provisional, 0)).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        s.play(p(0, 0)).await.unwrap();
+        settle(&s).await;
+        let rated = rec.rated();
+        assert_eq!(rated.len(), 1, "the signal fires exactly once");
+        assert_eq!(rated[0].rating.grade, Grade::Blunder);
+        assert_eq!(rated[0].rating.confidence, Confidence::Provisional);
+        let st = s.state().await.unwrap();
+        let stored = &st.ratings[0];
+        assert_eq!(stored.rating.grade, Grade::Excellent, "refined by final");
+        assert_eq!(stored.rating.confidence, Confidence::Final);
+        assert_eq!(stored.cue, rated[0].cue, "keeps the cue that was played");
+        assert_eq!(st.move_number, 2, "AI replied after the final result");
+    }
+
+    #[tokio::test]
+    async fn max_wait_fires_provisional_when_final_is_late() {
+        let engine = slow_fake(10.0, 10.0, Duration::from_millis(150));
+        let (s, rec) = session_with(engine, timing_cfg(FireOn::Final, 20)).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        s.play(p(0, 0)).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let rated = rec.rated();
+        assert_eq!(rated.len(), 1, "fired after max_wait_ms, before the final");
+        assert_eq!(rated[0].rating.confidence, Confidence::Provisional);
+        settle(&s).await;
+        assert_eq!(rec.rated().len(), 1, "final result does not fire again");
+        assert_eq!(
+            s.state().await.unwrap().ratings[0].rating.confidence,
+            Confidence::Final
+        );
+    }
+
+    #[tokio::test]
+    async fn final_within_max_wait_fires_final() {
+        let engine = slow_fake(0.0, 10.0, Duration::from_millis(5));
+        let (s, rec) = session_with(engine, timing_cfg(FireOn::Final, 2000)).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        s.play(p(0, 0)).await.unwrap();
+        settle(&s).await;
+        let rated = rec.rated();
+        assert_eq!(rated.len(), 1);
+        assert_eq!(rated[0].rating.grade, Grade::Blunder);
+        assert_eq!(rated[0].rating.confidence, Confidence::Final);
+    }
+
+    #[tokio::test]
+    async fn no_partials_requested_without_early_firing() {
+        let engine = slow_fake(0.0, 0.0, Duration::ZERO);
+        let probe = engine.clone();
+        let (s, rec) = session_with(engine, timing_cfg(FireOn::Final, 0)).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        assert_eq!(rec.rated().len(), 1);
+        assert!(
+            probe
+                .queries()
+                .iter()
+                .all(|q| q.report_during_search_every.is_none())
+        );
     }
 
     #[tokio::test]
