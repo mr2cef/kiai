@@ -27,9 +27,15 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - [x] 2.8 First-start wizard: GPU/CPU backend, model download
 
 ## M3: Review
-- [ ] 3.1 SGF · 3.2 Graph · 3.3 Summary · 3.4 Ownership overlay
+- [x] 3.1 SGF read/write (collections, variations, handicap, encodings) and handicap games
+- [x] 3.2 Score graph, click to jump, next/previous mistake
+- [x] 3.3 Game summary: accuracy, moves per grade, biggest mistakes
+- [x] 3.4 Territory (ownership) overlay
+- [x] Variations in the review: try moves, make main line, delete
 
 ## Later
+- SGF editor: markup (TR/SQ/CR/MA/LB, arrows, lines), editing comments, move annotations (BM/TE …), NGF/GIB import, encoding detection for Asian charsets, reading KaTrain's `KT` analysis
+- Continue playing against the AI from any review position
 - i18n (en, de)
 - Online "intuition mode" (both players get the inverted signal)
 - Auto-update

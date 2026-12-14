@@ -58,6 +58,8 @@ pub enum GameError {
     Illegal(#[from] IllegalMove),
     #[error("the game is over")]
     GameOver,
+    #[error("unsupported handicap of {0} stones")]
+    Handicap(usize),
 }
 
 #[derive(Debug, Clone)]
@@ -67,10 +69,58 @@ struct Step {
     captured: usize,
 }
 
-/// A Go game from an empty board (no handicap yet).
+/// Stones on the board before the first move (handicap or an SGF's
+/// `AB`/`AW`), and who moves first.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Setup {
+    pub black: Vec<Point>,
+    pub white: Vec<Point>,
+    pub first: Color,
+}
+
+impl Setup {
+    pub fn is_empty(&self) -> bool {
+        self.black.is_empty() && self.white.is_empty()
+    }
+}
+
+/// Standard fixed handicap points (GTP order) for `n` = 2..=9 stones.
+/// Returns `None` for other counts or boards without enough star points.
+pub fn handicap_points(size: u8, n: usize) -> Option<Vec<Point>> {
+    if !(2..=9).contains(&n) || size < 9 {
+        return None;
+    }
+    let edge = if size >= 13 { 3 } else { 2 };
+    let (lo, hi, mid) = (edge, size - 1 - edge, size / 2);
+    let p = |x, y| Point::new(x, y);
+    // D4, Q16, D16, Q4, D10, Q10, K4, K16 (+ K10 for odd counts) on 19x19.
+    let corners = [p(lo, hi), p(hi, lo), p(lo, lo), p(hi, hi)];
+    let sides = [p(lo, mid), p(hi, mid), p(mid, hi), p(mid, lo)];
+    let center = p(mid, mid);
+    let mut v: Vec<Point> = corners.into_iter().take(n.min(4)).collect();
+    match n {
+        5 => v.push(center),
+        6 => v.extend(&sides[..2]),
+        7 => {
+            v.extend(&sides[..2]);
+            v.push(center);
+        }
+        8 => v.extend(&sides),
+        9 => {
+            v.extend(&sides);
+            v.push(center);
+        }
+        _ => {}
+    }
+    Some(v)
+}
+
+/// A Go game, from an empty board or from setup stones.
 #[derive(Debug, Clone)]
 pub struct Game {
     komi: f32,
+    setup: Setup,
     rules: Rules,
     /// `boards[i]` is the position before move `i`; the last entry is current.
     boards: Vec<Board>,
@@ -84,11 +134,28 @@ impl Game {
         if !is_supported_size(size) {
             return Err(GameError::UnsupportedSize(size));
         }
-        let board = Board::new(size).expect("size checked");
+        Self::with_setup(size, komi, Setup::default())
+    }
+
+    /// A game starting from setup stones. Setup stones never capture.
+    pub fn with_setup(size: u8, komi: f32, setup: Setup) -> Result<Self, GameError> {
+        if !is_supported_size(size) {
+            return Err(GameError::UnsupportedSize(size));
+        }
+        let mut board = Board::new(size).expect("size checked");
+        for (stones, color) in [(&setup.black, Color::Black), (&setup.white, Color::White)] {
+            for &p in stones {
+                if !board.contains(p) {
+                    return Err(IllegalMove::OffBoard.into());
+                }
+                board.set(p, Some(color));
+            }
+        }
         let mut seen = HashSet::new();
         seen.insert(board.hash());
         Ok(Game {
             komi,
+            setup,
             rules: Rules::Area,
             boards: vec![board],
             steps: Vec::new(),
@@ -101,8 +168,30 @@ impl Game {
         self.board().size()
     }
 
+    /// A game with `n` fixed handicap stones (White moves first). `n` < 2
+    /// gives an even game.
+    pub fn with_handicap(size: u8, komi: f32, n: usize) -> Result<Self, GameError> {
+        if n < 2 {
+            return Self::new(size, komi);
+        }
+        let black = handicap_points(size, n).ok_or(GameError::Handicap(n))?;
+        Self::with_setup(
+            size,
+            komi,
+            Setup {
+                black,
+                white: Vec::new(),
+                first: Color::White,
+            },
+        )
+    }
+
     pub fn komi(&self) -> f32 {
         self.komi
+    }
+
+    pub fn setup(&self) -> &Setup {
+        &self.setup
     }
 
     pub fn rules(&self) -> Rules {
@@ -117,7 +206,7 @@ impl Game {
     /// Player to move.
     pub fn to_move(&self) -> Color {
         match self.steps.last() {
-            None => Color::Black,
+            None => self.setup.first,
             Some(s) => s.color.opponent(),
         }
     }
@@ -160,24 +249,42 @@ impl Game {
 
     /// Plays a stone for the player to move.
     pub fn play(&mut self, p: Point) -> Result<Placement, GameError> {
-        let (board, placement) = self.try_place(p)?;
+        self.play_as(self.to_move(), p)
+    }
+
+    /// Plays a stone for `color`, even out of turn (SGF files may contain
+    /// two moves of one color in a row).
+    pub fn play_as(&mut self, color: Color, p: Point) -> Result<Placement, GameError> {
+        let (board, placement) = self.try_place_as(color, p)?;
         self.seen.insert(board.hash());
         self.boards.push(board);
         self.steps.push(Step {
-            color: self.to_move(),
+            color,
             mv: Move::Play { point: p },
             captured: placement.captured.len(),
         });
         Ok(placement)
     }
 
+    /// Plays `mv` for `color` (see [`Game::play_as`]).
+    pub fn apply(&mut self, color: Color, mv: Move) -> Result<(), GameError> {
+        match mv {
+            Move::Play { point } => self.play_as(color, point).map(|_| ()),
+            Move::Pass => self.pass_as(color),
+        }
+    }
+
     /// The player to move passes. Two passes in a row end the game by score.
     pub fn pass(&mut self) -> Result<(), GameError> {
+        self.pass_as(self.to_move())
+    }
+
+    /// `color` passes (see [`Game::play_as`]).
+    pub fn pass_as(&mut self, color: Color) -> Result<(), GameError> {
         if self.is_over() {
             return Err(GameError::GameOver);
         }
         let previous_was_pass = matches!(self.last_move(), Some((_, Move::Pass)));
-        let color = self.to_move();
         self.boards.push(self.board().clone());
         self.steps.push(Step {
             color,
@@ -261,11 +368,15 @@ impl Game {
     }
 
     fn try_place(&self, p: Point) -> Result<(Board, Placement), GameError> {
+        self.try_place_as(self.to_move(), p)
+    }
+
+    fn try_place_as(&self, color: Color, p: Point) -> Result<(Board, Placement), GameError> {
         if self.is_over() {
             return Err(GameError::GameOver);
         }
         let mut board = self.board().clone();
-        let placement = board.place(p, self.to_move())?;
+        let placement = board.place(p, color)?;
         if self.seen.contains(&board.hash()) {
             return Err(IllegalMove::Ko.into());
         }
@@ -436,5 +547,91 @@ mod tests {
         g.play(pt("A2", 9)).unwrap();
         assert_eq!(g.captures_by(Color::Black), 1);
         assert_eq!(g.captures_by(Color::White), 0);
+    }
+
+    #[test]
+    fn handicap_points_follow_gtp_order() {
+        let g = |s: &str| crate::from_gtp(s, 19).unwrap().unwrap();
+        let pts = handicap_points(19, 4).unwrap();
+        assert_eq!(pts, [g("D4"), g("Q16"), g("D16"), g("Q4")]);
+        let nine = handicap_points(19, 9).unwrap();
+        assert_eq!(nine.len(), 9);
+        assert!(nine.contains(&g("K10")) && nine.contains(&g("D10")));
+        assert_eq!(
+            handicap_points(9, 5).unwrap()[4],
+            crate::from_gtp("E5", 9).unwrap().unwrap()
+        );
+        assert_eq!(
+            handicap_points(9, 2).unwrap()[0],
+            crate::from_gtp("C3", 9).unwrap().unwrap()
+        );
+        assert_eq!(handicap_points(19, 1), None);
+        assert_eq!(handicap_points(19, 10), None);
+        let all = handicap_points(13, 9).unwrap();
+        let mut dedup = all.clone();
+        dedup.sort_by_key(|p| (p.x, p.y));
+        dedup.dedup();
+        assert_eq!(dedup.len(), 9, "no duplicate points");
+    }
+
+    #[test]
+    fn handicap_game_starts_with_white() {
+        let g = Game::with_handicap(19, 0.5, 3).unwrap();
+        assert_eq!(g.to_move(), Color::White);
+        assert_eq!(
+            g.board()
+                .points()
+                .filter(|(_, c)| *c == Some(Color::Black))
+                .count(),
+            3
+        );
+        assert_eq!(g.move_count(), 0);
+        assert_eq!(g.setup().black.len(), 3);
+        assert!(Game::with_handicap(19, 7.5, 0).unwrap().setup().is_empty());
+        assert_eq!(
+            Game::with_handicap(19, 0.5, 12).unwrap_err(),
+            GameError::Handicap(12)
+        );
+    }
+
+    #[test]
+    fn setup_stones_count_and_moves_out_of_turn_work() {
+        let p = |x, y| Point::new(x, y);
+        let mut g = Game::with_setup(
+            9,
+            7.0,
+            Setup {
+                black: vec![p(0, 1)],
+                white: vec![p(0, 0)],
+                first: Color::Black,
+            },
+        )
+        .unwrap();
+        // Black captures the setup white stone at the corner.
+        let placed = g.play(p(1, 0)).unwrap();
+        assert_eq!(placed.captured, vec![p(0, 0)]);
+        // Two black moves in a row (allowed in SGF files).
+        g.play_as(Color::Black, p(5, 5)).unwrap();
+        assert_eq!(g.to_move(), Color::White);
+        g.apply(Color::White, Move::Pass).unwrap();
+        g.undo();
+        g.undo();
+        g.undo();
+        assert_eq!(
+            g.board().get(p(0, 0)),
+            Some(Color::White),
+            "undo restores setup"
+        );
+        assert!(
+            Game::with_setup(
+                9,
+                7.0,
+                Setup {
+                    black: vec![p(9, 9)],
+                    ..Setup::default()
+                }
+            )
+            .is_err()
+        );
     }
 }

@@ -1,6 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, onEngineInfo, onGameEvent, pickSoundFile } from "$lib/api";
+  import {
+    api,
+    onEngineInfo,
+    onGameEvent,
+    pickSgfToOpen,
+    pickSoundFile,
+  } from "$lib/api";
+  import Review from "$lib/review/Review.svelte";
   import Settings from "$lib/settings/Settings.svelte";
   import Setup from "$lib/setup/Setup.svelte";
   import Board from "$lib/board/Board.svelte";
@@ -26,6 +33,7 @@
     Point,
     Preset,
     RatedMove,
+    ReviewState,
     SetupInfo,
   } from "$lib/types";
 
@@ -50,7 +58,13 @@
     human: "black",
     visits: 200,
     strength: { type: "full" },
+    handicap: 0,
   });
+  /** Komi for even games; handicap games use 0.5. */
+  const EVEN_KOMI = 7.5;
+  const HANDICAP_KOMI = 0.5;
+  let mode = $state<"play" | "review">("play");
+  let review = $state<ReviewState | null>(null);
   /** "full" or a rank like "10k"; mapped to `opts.strength` on start. */
   let opponent = $state("full");
 
@@ -119,6 +133,9 @@
           flash = { color: rated.cue.color, key: (flash?.key ?? 0) + 1 };
         }
       }
+    } else if (e.type === "review") {
+      const { type: _, ...r } = e;
+      review = r;
     } else if (e.type === "urgent") {
       playCue(e.cue);
     } else if (e.type === "error") {
@@ -159,10 +176,45 @@
         opponent === "full"
           ? { type: "full" }
           : { type: "rank", rank: opponent };
+      opts.komi = opts.handicap >= 2 ? HANDICAP_KOMI : EVEN_KOMI;
       game = await api.newGame($state.snapshot(opts));
     } catch (e) {
       showError(e);
     }
+  }
+
+  function enterReview(r: ReviewState) {
+    review = r;
+    mode = "review";
+    setHeartbeat(null);
+  }
+
+  async function reviewThisGame() {
+    try {
+      enterReview(await api.reviewCurrentGame(opts.visits));
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  async function openSgf() {
+    const path = await pickSgfToOpen();
+    if (!path) return;
+    try {
+      const { review: r, games } = await api.reviewOpen(path, opts.visits);
+      enterReview(r);
+      if (games > 1)
+        showError(`The file holds ${games} games; showing the first.`);
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  async function leaveReview() {
+    mode = "play";
+    await api.reviewClose().catch(showError);
+    review = null;
+    if (game) setHeartbeat(game.heartbeat);
   }
 
   const play = (p: Point) => api.play(p).catch(showError);
@@ -207,179 +259,207 @@
 </script>
 
 <main>
-  <section class="board">
-    {#if game}
-      <Board
-        size={game.size}
-        stones={game.stones}
-        lastMove={game.lastMove}
-        ratings={game.ratings}
-        {ghost}
-        {flash}
-        onplay={play}
-      />
-    {:else}
-      <div class="welcome">
-        <h1>気合 Kiai</h1>
-        <p class="tagline">Feel every move.</p>
-        <p>Start a game on the right.</p>
-      </div>
-    {/if}
-  </section>
+  {#if mode === "review" && review}
+    <Review
+      {review}
+      onupdate={(r) => (review = r)}
+      onerror={showError}
+      onclose={leaveReview}
+    />
+    {#if error}<p class="notice bad toast review-toast">{error}</p>{/if}
+  {:else}
+    <section class="board">
+      {#if game}
+        <Board
+          size={game.size}
+          stones={game.stones}
+          lastMove={game.lastMove}
+          ratings={game.ratings}
+          {ghost}
+          {flash}
+          onplay={play}
+        />
+      {:else}
+        <div class="welcome">
+          <h1>気合 Kiai</h1>
+          <p class="tagline">Feel every move.</p>
+          <p>Start a game on the right.</p>
+        </div>
+      {/if}
+    </section>
 
-  <aside>
-    <header>
-      <strong>Kiai</strong>
-      {#if info}<span class="muted">v{info.version}</span>{/if}
-      <span class="engine {engine?.status ?? 'starting'}">
-        {engine?.status === "ready"
-          ? "KataGo ready"
-          : engine?.status === "error"
-            ? "KataGo error"
-            : engine?.status === "setup"
-              ? "KataGo needs setup"
-              : "KataGo starting…"}
-      </span>
-    </header>
+    <aside>
+      <header>
+        <strong>Kiai</strong>
+        {#if info}<span class="muted">v{info.version}</span>{/if}
+        <span class="engine {engine?.status ?? 'starting'}">
+          {engine?.status === "ready"
+            ? "KataGo ready"
+            : engine?.status === "error"
+              ? "KataGo error"
+              : engine?.status === "setup"
+                ? "KataGo needs setup"
+                : "KataGo starting…"}
+        </span>
+      </header>
 
-    {#if engine?.status !== "ready" && engine?.message}
-      <p class="notice" class:bad={engine.status === "error"}>
-        {engine.message}
-      </p>
-    {/if}
-    {#if info?.feedbackErrors.length}
-      <p class="notice bad">
-        feedback.toml has errors, using defaults: {info.feedbackErrors.join(
-          "; ",
-        )}
-      </p>
-    {/if}
+      {#if engine?.status !== "ready" && engine?.message}
+        <p class="notice" class:bad={engine.status === "error"}>
+          {engine.message}
+        </p>
+      {/if}
+      {#if info?.feedbackErrors.length}
+        <p class="notice bad">
+          feedback.toml has errors, using defaults: {info.feedbackErrors.join(
+            "; ",
+          )}
+        </p>
+      {/if}
 
-    {#if game}
-      <div class="status">
-        {status(game)}
-        <span class="muted"
-          >· move {game.moveNumber} · captures ● {game.capturesBlack} ○ {game.capturesWhite}</span
-        >
-      </div>
+      {#if game}
+        <div class="status">
+          {status(game)}
+          <span class="muted"
+            >· move {game.moveNumber} · captures ● {game.capturesBlack} ○ {game.capturesWhite}</span
+          >
+        </div>
 
-      {#if lastRated}
-        {@const r = lastRated.rating}
-        <div
-          class="rating"
-          style:border-color={lastRated.cue?.color ?? GRADE_COLOR[r.grade]}
-        >
+        {#if lastRated}
+          {@const r = lastRated.rating}
           <div
-            class="grade"
-            style:color={lastRated.cue?.color ?? GRADE_COLOR[r.grade]}
+            class="rating"
+            style:border-color={lastRated.cue?.color ?? GRADE_COLOR[r.grade]}
           >
-            {GRADE_LABEL[r.grade]}
-            {#if r.confidence === "provisional"}<span class="muted">~</span
-              >{/if}
+            <div
+              class="grade"
+              style:color={lastRated.cue?.color ?? GRADE_COLOR[r.grade]}
+            >
+              {GRADE_LABEL[r.grade]}
+              {#if r.confidence === "provisional"}<span class="muted">~</span
+                >{/if}
+            </div>
+            <div class="detail">
+              <span>{r.move}</span>
+              <span>{formatLoss(r.pointLoss)} pts</span>
+              {#if r.best && r.best.toUpperCase() !== r.move.toUpperCase()}
+                <span class="muted">best: {r.best}</span>
+              {/if}
+            </div>
+            {#if r.wasUrgent}<div class="muted">
+                Urgent position: one move was clearly best.
+              </div>{/if}
+            {#if lastRated.undone}<div class="undone">
+                Taken back. Try again!
+              </div>{/if}
           </div>
-          <div class="detail">
-            <span>{r.move}</span>
-            <span>{formatLoss(r.pointLoss)} pts</span>
-            {#if r.best && r.best.toUpperCase() !== r.move.toUpperCase()}
-              <span class="muted">best: {r.best}</span>
-            {/if}
+        {/if}
+
+        {#if game.winrate != null}
+          <div class="winrate" title="Your win probability">
+            <div class="bar" style:width={formatPercent(game.winrate)}></div>
+            <span
+              >You: {formatPercent(game.winrate)} · lead {game.scoreLead! >= 0
+                ? "+"
+                : ""}{game.scoreLead!.toFixed(1)}</span
+            >
           </div>
-          {#if r.wasUrgent}<div class="muted">
-              Urgent position: one move was clearly best.
-            </div>{/if}
-          {#if lastRated.undone}<div class="undone">
-              Taken back. Try again!
-            </div>{/if}
+        {/if}
+
+        <div class="actions">
+          <button onclick={pass} disabled={!ghost}>Pass</button>
+          <button onclick={undo} disabled={game.moveNumber === 0}>Undo</button>
+          <button onclick={resign} disabled={!!game.result}>Resign</button>
         </div>
+
+        {#if history.length}
+          <ol class="history">
+            {#each history as h (h.moveNumber)}
+              <li>
+                <span class="n">{h.moveNumber}.</span>
+                <span>{h.rating.move}</span>
+                <span style:color={GRADE_COLOR[h.rating.grade]}
+                  >{GRADE_LABEL[h.rating.grade]}</span
+                >
+                <span class="muted">{formatLoss(h.rating.pointLoss)}</span>
+              </li>
+            {/each}
+          </ol>
+        {/if}
       {/if}
 
-      {#if game.winrate != null}
-        <div class="winrate" title="Your win probability">
-          <div class="bar" style:width={formatPercent(game.winrate)}></div>
-          <span
-            >You: {formatPercent(game.winrate)} · lead {game.scoreLead! >= 0
-              ? "+"
-              : ""}{game.scoreLead!.toFixed(1)}</span
-          >
-        </div>
-      {/if}
+      <details open={!game}>
+        <summary>New game</summary>
+        <label
+          >Board
+          <select bind:value={opts.size}>
+            {#each info?.boardSizes ?? [9, 13, 19] as s (s)}
+              <option value={s}>{s}×{s}</option>
+            {/each}
+          </select>
+        </label>
+        <label
+          >You play
+          <select bind:value={opts.human}>
+            <option value="black">Black</option>
+            <option value="white">White</option>
+          </select>
+        </label>
+        <label
+          >Handicap
+          <select bind:value={opts.handicap}>
+            <option value={0}>None (komi {EVEN_KOMI})</option>
+            {#each [2, 3, 4, 5, 6, 7, 8, 9] as h (h)}
+              <option value={h}>{h} stones (komi {HANDICAP_KOMI})</option>
+            {/each}
+          </select>
+        </label>
+        <label
+          >Opponent
+          <select bind:value={opponent}>
+            {#each info?.aiLevels ?? [] as r (r)}
+              <option value={r}>About {r}</option>
+            {/each}
+            <option value="full">Full strength</option>
+          </select>
+        </label>
+        <label
+          >Analysis
+          <select bind:value={opts.visits}>
+            {#each DEPTHS as s (s.visits)}
+              <option value={s.visits}>{s.label}</option>
+            {/each}
+          </select>
+        </label>
+        <button class="primary" onclick={newGame} disabled={!ready}
+          >Start</button
+        >
+      </details>
 
-      <div class="actions">
-        <button onclick={pass} disabled={!ghost}>Pass</button>
-        <button onclick={undo} disabled={game.moveNumber === 0}>Undo</button>
-        <button onclick={resign} disabled={!!game.result}>Resign</button>
+      <label class="preset"
+        >Feedback
+        <select bind:value={preset} onchange={changePreset}>
+          {#each PRESETS as p (p.id)}
+            <option value={p.id}>{p.label}</option>
+          {/each}
+          {#if preset === "custom"}<option value="custom">Custom</option>{/if}
+        </select>
+      </label>
+
+      <button onclick={() => (settingsOpen = true)} disabled={!feedback}
+        >⚙ Feedback settings</button
+      >
+      <button onclick={openSetup}>⚙ Engine</button>
+
+      <div class="row">
+        <button onclick={reviewThisGame} disabled={!game || !ready}
+          >Review this game</button
+        >
+        <button onclick={openSgf} disabled={!ready}>Open SGF…</button>
       </div>
 
-      {#if history.length}
-        <ol class="history">
-          {#each history as h (h.moveNumber)}
-            <li>
-              <span class="n">{h.moveNumber}.</span>
-              <span>{h.rating.move}</span>
-              <span style:color={GRADE_COLOR[h.rating.grade]}
-                >{GRADE_LABEL[h.rating.grade]}</span
-              >
-              <span class="muted">{formatLoss(h.rating.pointLoss)}</span>
-            </li>
-          {/each}
-        </ol>
-      {/if}
-    {/if}
-
-    <details open={!game}>
-      <summary>New game</summary>
-      <label
-        >Board
-        <select bind:value={opts.size}>
-          {#each info?.boardSizes ?? [9, 13, 19] as s (s)}
-            <option value={s}>{s}×{s}</option>
-          {/each}
-        </select>
-      </label>
-      <label
-        >You play
-        <select bind:value={opts.human}>
-          <option value="black">Black (first)</option>
-          <option value="white">White</option>
-        </select>
-      </label>
-      <label
-        >Opponent
-        <select bind:value={opponent}>
-          {#each info?.aiLevels ?? [] as r (r)}
-            <option value={r}>About {r}</option>
-          {/each}
-          <option value="full">Full strength</option>
-        </select>
-      </label>
-      <label
-        >Analysis
-        <select bind:value={opts.visits}>
-          {#each DEPTHS as s (s.visits)}
-            <option value={s.visits}>{s.label}</option>
-          {/each}
-        </select>
-      </label>
-      <button class="primary" onclick={newGame} disabled={!ready}>Start</button>
-    </details>
-
-    <label class="preset"
-      >Feedback
-      <select bind:value={preset} onchange={changePreset}>
-        {#each PRESETS as p (p.id)}
-          <option value={p.id}>{p.label}</option>
-        {/each}
-        {#if preset === "custom"}<option value="custom">Custom</option>{/if}
-      </select>
-    </label>
-
-    <button onclick={() => (settingsOpen = true)} disabled={!feedback}
-      >⚙ Feedback settings</button
-    >
-    <button onclick={openSetup}>⚙ Engine</button>
-
-    {#if error}<p class="notice bad toast">{error}</p>{/if}
-  </aside>
+      {#if error}<p class="notice bad toast">{error}</p>{/if}
+    </aside>
+  {/if}
   {#if setup && (setupRequired || setupOpen)}
     <Setup
       info={setup}
@@ -471,6 +551,18 @@
   .toast {
     position: sticky;
     bottom: 0;
+  }
+  .review-toast {
+    position: fixed;
+    left: 1rem;
+    bottom: 1rem;
+    max-width: 40vw;
+    z-index: 5;
+  }
+  .row {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
   }
   .status {
     font-weight: 600;

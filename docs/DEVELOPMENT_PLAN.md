@@ -72,10 +72,11 @@ Guiding principles:
 
 | WP | Size | Content |
 |---|---|---|
-| 3.1 | M | SGF read/write (incl. grades as comments / KaTrain-compatible properties where possible) |
-| 3.2 | M | Win-rate/score graph, click to jump to a move, "next mistake" button |
+| 3.1 | M | SGF read/write (collections, variations, handicap `AB`/`HA`, passes, escaping, UTF-8/Latin-1, unknown properties kept); grades written as `C` comments + `V`/`KG`/`KL`; handicap games |
+| 3.2 | M | Score graph, click to jump to a move, next/previous mistake (per player, from a grade) |
 | 3.3 | S | Game summary: accuracy %, count per grade, biggest mistakes |
 | 3.4 | S | Ownership/territory overlay |
+| 3.5 | M | Variations in the review: play a move to add one, follow, make main line, delete; analysed on demand |
 
 ---
 

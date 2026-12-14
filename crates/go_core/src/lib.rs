@@ -1,4 +1,4 @@
-//! Pure Go rules: board, captures, ko, scoring, coordinates.
+//! Pure Go rules: board, captures, ko, scoring, coordinates, SGF.
 //!
 //! No I/O and no engine calls. Everything here must be deterministic and
 //! unit-tested. See `docs/ARCHITECTURE.md`.
@@ -6,13 +6,14 @@
 mod board;
 mod coord;
 mod game;
+pub mod sgf;
 mod zobrist;
 
 #[doc(hidden)]
 pub use board::board_from_ascii;
 pub use board::{Board, IllegalMove, Placement};
 pub use coord::{CoordError, from_gtp, to_gtp};
-pub use game::{Game, GameError, GameResult, Move, Rules, Score};
+pub use game::{Game, GameError, GameResult, Move, Rules, Score, Setup, handicap_points};
 
 use serde::{Deserialize, Serialize};
 
@@ -28,9 +29,10 @@ pub fn is_supported_size(size: u8) -> bool {
 }
 
 /// Stone color / player.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Color {
+    #[default]
     Black,
     White,
 }

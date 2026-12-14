@@ -67,6 +67,15 @@ Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 4
 |---|---|---|---|---|---|---|---|---|---|
 | Points lost per move | 6.7 | 3.6 | 2.6 | 2.0 | 0.4 | 0.16 | 0.42 | 0.03 | 0.02 |
 
+## Review (M3)
+
+- `go_core::sgf` reads and writes SGF. It is pure, like the rest of `go_core`. A file becomes an `SgfTree` (an arena of nodes with properties); the first child is the main line.
+- `src-tauri/src/review.rs` uses that tree as the review tree, so comments, unknown properties and variations survive a save. Next to each node it stores KataGo's analysis of the position after it, with ownership.
+- Analysis runs per line in one query (`analyzeTurns`), and only for positions without an analysis. Opening a game analyses the main line with progress events. A new variation is usually one position.
+- Ratings, the summary and the graph are derived from the analyses when the state is built. The UI renders `ReviewState` (sent as a `review` event) and calls `review_*` commands.
+- Handicap: `Game::with_setup` / `with_handicap` hold setup stones. KataGo gets them as `initialStones` + `initialPlayer`.
+- Not supported yet: setup stones after the root (`AB`/`AW`/`AE` in later nodes; the line stops there), non-square or other board sizes than 9/13/19.
+
 ## The "single binary" question
 
 KataGo is C++ with GPU backends, so it cannot reasonably be linked into the Rust binary. The deliverable is therefore:

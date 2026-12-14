@@ -13,10 +13,48 @@
     /** Bumped to trigger the board-edge flash. */
     flash: { color: string; key: number } | null;
     onplay: (p: Point) => void;
+    /** Review: ownership per point (row-major, +1 Black … −1 White). */
+    ownership?: number[] | null;
+    /** Review: letters on the points of existing variations. */
+    labels?: { point: Point; label: string }[];
+    /** Review: KataGo's suggested move. */
+    hint?: Point | null;
+    /** Review: colored rings, e.g. the grade of the move shown. */
+    marks?: { point: Point; color: string }[];
   };
 
-  let { size, stones, lastMove, ratings, ghost, flash, onplay }: Props =
-    $props();
+  let {
+    size,
+    stones,
+    lastMove,
+    ratings,
+    ghost,
+    flash,
+    onplay,
+    ownership = null,
+    labels = [],
+    hint = null,
+    marks = [],
+  }: Props = $props();
+
+  /** Ownership below this is not drawn (neutral / unclear). */
+  const OWNERSHIP_MIN = 0.2;
+
+  /** Territory squares on empty points, and markers on dead stones. */
+  let territory = $derived(
+    !ownership
+      ? []
+      : ownership.flatMap((v, i) => {
+          const x = i % size;
+          const y = Math.floor(i / size);
+          const stone = stones[y]?.[x] ?? null;
+          if (Math.abs(v) < OWNERSHIP_MIN) return [];
+          const owner = v > 0 ? "black" : "white";
+          // A stone in the opponent's area is (probably) dead.
+          if (stone && stone === owner) return [];
+          return [{ x, y, owner, strength: Math.abs(v), dead: !!stone }];
+        }),
+  );
 
   // Coordinates: grid line i sits at i + 1; the margin holds labels.
   const pad = 1;
@@ -108,6 +146,18 @@
       <circle cx={s.x} cy={s.y} r="0.09" class="star" />
     {/each}
 
+    {#each territory.filter((t) => !t.dead) as t (`${t.x},${t.y}`)}
+      <rect
+        x={t.x - 0.22}
+        y={t.y - 0.22}
+        width="0.44"
+        height="0.44"
+        fill={t.owner === "black" ? "#000" : "#fff"}
+        opacity={0.25 + 0.55 * t.strength}
+        pointer-events="none"
+      />
+    {/each}
+
     {#each stones as row, y (y)}
       {#each row as c, x (x)}
         {#if c}
@@ -120,6 +170,51 @@
           />
         {/if}
       {/each}
+    {/each}
+
+    {#each territory.filter((t) => t.dead) as t (`d${t.x},${t.y}`)}
+      <rect
+        x={t.x - 0.16}
+        y={t.y - 0.16}
+        width="0.32"
+        height="0.32"
+        fill={t.owner === "black" ? "#000" : "#fff"}
+        stroke={t.owner === "black" ? "#fff" : "#000"}
+        stroke-width="0.03"
+        opacity={0.4 + 0.5 * t.strength}
+        pointer-events="none"
+      />
+    {/each}
+
+    {#each marks as m (`m${m.point.x},${m.point.y}`)}
+      <circle
+        cx={m.point.x}
+        cy={m.point.y}
+        r="0.5"
+        fill="none"
+        stroke={m.color}
+        stroke-width="0.1"
+        pointer-events="none"
+      />
+    {/each}
+
+    {#if hint && !stones[hint.y]?.[hint.x]}
+      <circle
+        cx={hint.x}
+        cy={hint.y}
+        r="0.4"
+        class="hint"
+        pointer-events="none"
+      />
+    {/if}
+
+    {#each labels as l (`l${l.point.x},${l.point.y}`)}
+      {#if !stones[l.point.y]?.[l.point.x]}
+        <circle cx={l.point.x} cy={l.point.y} r="0.36" class="label-bg" />
+        <text x={l.point.x} y={l.point.y + 0.14} class="var-label"
+          >{l.label}</text
+        >
+      {/if}
     {/each}
 
     {#each markers as m (`${m.p.x},${m.p.y}`)}
@@ -194,6 +289,23 @@
   }
   .stone {
     filter: drop-shadow(0.03px 0.05px 0.03px rgba(0, 0, 0, 0.45));
+  }
+  .hint {
+    fill: rgba(63, 182, 255, 0.35);
+    stroke: #3fb6ff;
+    stroke-width: 0.06;
+  }
+  .label-bg {
+    fill: #dcb35c;
+    pointer-events: none;
+  }
+  .var-label {
+    font-size: 0.42px;
+    font-weight: 700;
+    fill: #1d3557;
+    text-anchor: middle;
+    font-family: system-ui, sans-serif;
+    pointer-events: none;
   }
   .dot {
     stroke: rgba(0, 0, 0, 0.35);

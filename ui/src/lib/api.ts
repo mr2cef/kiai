@@ -1,12 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   AppInfo,
   Cue,
   DownloadProgress,
   EngineSettings,
   SetupInfo,
+  ReviewState,
   Grade,
   EngineInfo,
   FeedbackConfig,
@@ -37,6 +38,24 @@ export const api = {
   previewCue: (config: FeedbackConfig, grade: Grade) =>
     invoke<Cue>("preview_cue", { config, grade }),
   setupInfo: () => invoke<SetupInfo>("setup_info"),
+  reviewCurrentGame: (visits: number) =>
+    invoke<ReviewState>("review_current_game", { visits }),
+  reviewOpen: (path: string, visits: number) =>
+    invoke<{ review: ReviewState; games: number }>("review_open", {
+      path,
+      visits,
+    }),
+  reviewState: () => invoke<ReviewState | null>("review_state"),
+  reviewGoto: (node: number) => invoke<ReviewState>("review_goto", { node }),
+  reviewPlay: (p: Point) =>
+    invoke<ReviewState>("review_play", { x: p.x, y: p.y }),
+  reviewPass: () => invoke<ReviewState>("review_pass"),
+  reviewDelete: (node: number) =>
+    invoke<ReviewState>("review_delete", { node }),
+  reviewPromote: (node: number) =>
+    invoke<ReviewState>("review_promote", { node }),
+  reviewSave: (path: string) => invoke<ReviewState>("review_save", { path }),
+  reviewClose: () => invoke<void>("review_close"),
   downloadModel: () => invoke<void>("download_model"),
   applyEngineSettings: (settings: EngineSettings) =>
     invoke<void>("apply_engine_settings", { settings }),
@@ -54,6 +73,25 @@ export function onGameEvent(cb: (e: GameEvent) => void): Promise<UnlistenFn> {
 
 export function onEngineInfo(cb: (e: EngineInfo) => void): Promise<UnlistenFn> {
   return listen<EngineInfo>("kiai://engine", (e) => cb(e.payload));
+}
+
+const SGF_FILTER = [{ name: "SGF game", extensions: ["sgf"] }];
+
+/** Picks an SGF file to open. */
+export async function pickSgfToOpen(): Promise<string | null> {
+  const r = await open({
+    multiple: false,
+    directory: false,
+    filters: SGF_FILTER,
+  });
+  return typeof r === "string" ? r : null;
+}
+
+/** Picks where to save an SGF file. */
+export async function pickSgfToSave(suggested: string): Promise<string | null> {
+  const r = await save({ defaultPath: suggested, filters: SGF_FILTER });
+  if (!r) return null;
+  return r.toLowerCase().endsWith(".sgf") ? r : `${r}.sgf`;
 }
 
 /** Opens a file picker for a custom cue sound. */

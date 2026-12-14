@@ -71,7 +71,78 @@ export type GameEvent =
   | ({ type: "state" } & GameState)
   | ({ type: "moveRated" } & RatedMove)
   | { type: "urgent"; moveNumber: number; cue: Cue }
+  | ({ type: "review" } & ReviewState)
   | { type: "error"; message: string };
+
+// ---------------------------------------------------------------- review
+
+export type NodeView = {
+  id: number;
+  parent: number | null;
+  children: number[];
+  /** Moves played up to and including this node. */
+  moveNumber: number;
+  color: Color | null;
+  point: Point | null;
+  /** GTP vertex, "pass", or null for a node without a move. */
+  gtp: string | null;
+  rating: MoveRating | null;
+  /** Black's score lead / win rate after this node, once analysed. */
+  scoreLead: number | null;
+  winrate: number | null;
+  comment: string | null;
+};
+
+export type Mistake = {
+  moveNumber: number;
+  move: string;
+  grade: Grade;
+  pointLoss: number;
+  best: string | null;
+};
+
+export type PlayerSummary = {
+  player: Color;
+  moves: number;
+  accuracy: number | null;
+  averagePointLoss: number | null;
+  grades: Record<Grade, number>;
+  biggestMistakes: Mistake[];
+};
+
+export type ReviewState = {
+  info: {
+    size: number;
+    komi: number;
+    black: string | null;
+    white: string | null;
+    blackRank: string | null;
+    whiteRank: string | null;
+    result: string | null;
+    date: string | null;
+  };
+  file: string | null;
+  human: Color | null;
+  nodes: NodeView[];
+  mainLine: number[];
+  cursor: number;
+  /** Root → cursor → first children: the line the graph shows. */
+  line: number[];
+  stones: (Color | null)[][];
+  toMove: Color;
+  lastMove: Point | null;
+  /** Row-major, +1 = Black owns, −1 = White owns. */
+  ownership: number[] | null;
+  suggestion: {
+    gtp: string;
+    point: Point | null;
+    pv: string[];
+    scoreLead: number;
+  } | null;
+  /** [Black, White] over the main line. */
+  summary: [PlayerSummary, PlayerSummary];
+  progress: { done: number; total: number; running: boolean };
+};
 
 export type Backend = "gpu" | "cpu";
 
@@ -111,6 +182,8 @@ export type NewGame = {
   human: Color;
   visits: number;
   strength: AiStrength;
+  /** 0 or 2–9 handicap stones for Black. */
+  handicap: number;
 };
 
 /** `rank` is e.g. "15k" or "2d". */

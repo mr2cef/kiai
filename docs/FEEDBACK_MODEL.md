@@ -116,7 +116,19 @@ volume = 0.3
 
 Validation: thresholds must increase, volumes must be in [0, 1], and unknown keys produce a warning (not a crash). An invalid file falls back to the default preset and shows a notice in the UI.
 
-## 7. Output event (Rust → UI)
+## 7. Game summary (review)
+
+The review rates **both** players' moves with the same grades. The summary covers the main line:
+
+- **Accuracy** per move = `100 × 0.75^(point loss / board_scale[size])`. A perfect move scores 100. Each 19×19-equivalent point lost costs a quarter of what is left (1 point → 75, 3 → 42, 6 → 18). The game's accuracy is the mean over a player's moves.
+- **Moves per grade**, the **average point loss**, and the **three biggest mistakes** (inaccuracy or worse).
+- `soften_when_decided` applies here too: in a decided game a big loss can show as a mistake instead of a blunder.
+
+Ratings in the review are computed from the stored analyses with the current `feedback.toml`, so changed thresholds apply at once.
+
+Saved SGF files carry the ratings for other programs: a KaTrain-style `C` comment (e.g. `[Kiai] W Q16: Mistake, 4.2 points lost. KataGo preferred R14. Score: B+3.1`), `V` (Black's score lead), and the private properties `KG` (grade) and `KL` (point loss). A comment already in the file is kept, and the Kiai part is replaced on the next save.
+
+## 8. Output event (Rust → UI)
 
 ```json
 { "type": "MoveRated", "moveNo": 42, "move": "Q16", "grade": "mistake",

@@ -1,12 +1,14 @@
 //! Kiai desktop app: Tauri commands and events around [`session::Session`].
 
 mod paths;
+mod review;
 mod session;
 mod setup;
 
 use coach::{Cue, FeedbackConfig, Grade, Preset};
 use engine::{EngineStatus, KataGo};
 use go_core::Point;
+use review::{ReviewState, Reviewer};
 use serde::Serialize;
 use session::{Event, EventSink, GameState, NewGame, Session, Timing};
 use setup::{Backend, EngineSettings, ModelSource};
@@ -206,6 +208,77 @@ fn read_sound(path: String) -> CmdResult<tauri::ipc::Response> {
 #[tauri::command]
 fn preview_cue(config: FeedbackConfig, grade: Grade) -> Cue {
     coach::resolve_preview(&config, grade)
+}
+
+// ------------------------------------------------------------- review
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenedFile {
+    review: ReviewState,
+    /// Number of games in the file (Kiai opens the first).
+    games: usize,
+}
+
+#[tauri::command]
+async fn review_current_game(reviewer: State<'_, Reviewer>, visits: u32) -> CmdResult<ReviewState> {
+    reviewer.open_current_game(visits).await.map_err(err)
+}
+
+#[tauri::command]
+async fn review_open(
+    reviewer: State<'_, Reviewer>,
+    path: String,
+    visits: u32,
+) -> CmdResult<OpenedFile> {
+    let (review, games) = reviewer.open_file(&path, visits).await.map_err(err)?;
+    Ok(OpenedFile { review, games })
+}
+
+#[tauri::command]
+async fn review_state(reviewer: State<'_, Reviewer>) -> CmdResult<Option<ReviewState>> {
+    Ok(reviewer.state().await.ok())
+}
+
+#[tauri::command]
+async fn review_goto(reviewer: State<'_, Reviewer>, node: usize) -> CmdResult<ReviewState> {
+    reviewer.goto(node).await.map_err(err)
+}
+
+#[tauri::command]
+async fn review_play(reviewer: State<'_, Reviewer>, x: u8, y: u8) -> CmdResult<ReviewState> {
+    reviewer
+        .play(go_core::Move::Play {
+            point: Point::new(x, y),
+        })
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn review_pass(reviewer: State<'_, Reviewer>) -> CmdResult<ReviewState> {
+    reviewer.play(go_core::Move::Pass).await.map_err(err)
+}
+
+#[tauri::command]
+async fn review_delete(reviewer: State<'_, Reviewer>, node: usize) -> CmdResult<ReviewState> {
+    reviewer.delete(node).await.map_err(err)
+}
+
+#[tauri::command]
+async fn review_promote(reviewer: State<'_, Reviewer>, node: usize) -> CmdResult<ReviewState> {
+    reviewer.promote(node).await.map_err(err)
+}
+
+#[tauri::command]
+async fn review_save(reviewer: State<'_, Reviewer>, path: String) -> CmdResult<ReviewState> {
+    reviewer.save(&path).await.map_err(err)
+}
+
+#[tauri::command]
+async fn review_close(reviewer: State<'_, Reviewer>) -> CmdResult<()> {
+    reviewer.close().await;
+    Ok(())
 }
 
 fn dirs(app: &AppHandle) -> paths::Dirs {
@@ -414,6 +487,7 @@ pub fn run() {
                 Timing::default(),
             );
             app.manage(session.clone());
+            app.manage(Reviewer::new(session.clone()));
             start_engine(handle, session);
             Ok(())
         })
@@ -435,6 +509,16 @@ pub fn run() {
             setup_info,
             download_model,
             apply_engine_settings,
+            review_current_game,
+            review_open,
+            review_state,
+            review_goto,
+            review_play,
+            review_pass,
+            review_delete,
+            review_promote,
+            review_save,
+            review_close,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kiai");
