@@ -1,0 +1,125 @@
+# Feedback model
+
+How one player move becomes feedback. All thresholds and signals are **configuration** (`feedback.toml`, editable in the settings UI). Nothing here is hard-coded.
+
+## 1. Inputs (from KataGo)
+
+- `before`: analysis of the position before the move (candidates with scoreLead, winrate, visits, prior)
+- `after`: analysis after the move (scoreLead and winrate from the player's perspective)
+
+## 2. Metrics
+
+- **Point loss** = `best.scoreLead − after.scoreLead` (player's perspective, clamped to ≥ 0). This is the primary metric.
+- **Winrate delta** = `after.winrate − before.winrate`.
+- **Urgency** = gap between the best and second-best candidate ≥ `urgent_gap` points. It is known *before* the player moves.
+- **Confidence** = `provisional` while search visits < `min_visits`, then `final`.
+
+## 3. Grades
+
+The grades come from configurable point-loss thresholds. Defaults are for 19×19. Smaller boards multiply the thresholds by `board_scale[size]`.
+
+| Grade | id | Default point loss |
+|---|---|---|
+| Brilliant | `brilliant` | best move **and** the position was urgent |
+| Excellent | `excellent` | < 0.5 |
+| Good | `good` | 0.5 – 1.5 |
+| Inaccuracy | `inaccuracy` | 1.5 – 3 |
+| Mistake | `mistake` | 3 – 6 |
+| Blunder | `blunder` | ≥ 6 |
+
+Optional adjustment: when the game is decided (|winrate − 0.5| > `decided_margin`), grades move one step toward "good" (`soften_when_decided = true`).
+
+## 4. Move signal (per grade)
+
+**Every grade can trigger its own signal.** The signal is not limited to urgent moves. Each grade has its own *cue*, made of channels that can be switched on and off separately:
+
+| Channel | Options |
+|---|---|
+| `sound` | `none`, built-in cue (`chime`, `click`, `thud`, `buzz`, `heartbeat`), or a path to a custom `.ogg/.wav` |
+| `volume` | 0.0 – 1.0 |
+| `pitch` | semitone offset, so one sample can sound "brighter" or "darker" per grade |
+| `repeat` | number of beats (e.g. 1 for inaccuracy, 2 for mistake, 3 for blunder) |
+| `visual` | `none`, `dot` (small colored marker on the stone), `ring`, `flash` (short board-edge glow) |
+| `color` | hex color |
+| `badge` | show a text badge in the side panel (`true/false`) |
+
+Global switches:
+
+- `mode`: `off` | `instant` | `delayed` (signal after the AI has replied) | `teaching` (instant + undo on grades ≥ `teaching_undo_from`)
+- `min_grade`: signals fire only for grades at or worse than this one. For example, `inaccuracy` means good moves stay silent. Set it to `brilliant` to hear everything.
+- `fire_on`: `final` (default, waits for the final analysis) or `provisional` (fires fast and does not fire again when the result is refined)
+- `max_wait_ms`: if the analysis is not final in time, fire with the provisional grade
+- `master_volume`, `mute`
+
+**Separate cue (optional): urgent position.** This one plays *before* the player moves when the position has one clearly best move (the SensAI idea). Toggle: `urgent_cue.enabled`.
+
+**Separate background (optional): heartbeat.** This is a continuous heartbeat whose bpm follows the winrate (`bpm = base_bpm × f(winrate)`). Toggle: `heartbeat.enabled`. It plays independently of the per-move cues, and the per-move cues play on top of it.
+
+## 5. Presets
+
+These are shipped in the app. The user can copy one and edit it.
+
+- **Silent**: mode `off`
+- **Minimal**: only `mistake` and `blunder`, sound only
+- **Coach** (default): all grades ≥ `inaccuracy`, dot + sound, rising intensity
+- **Full**: every grade incl. positive cues for `brilliant`/`excellent`
+- **Intuition**: no visuals, only sounds + heartbeat + urgent cue
+
+## 6. Example `feedback.toml`
+
+```toml
+preset = "custom"
+mode = "instant"
+min_grade = "inaccuracy"
+fire_on = "final"
+max_wait_ms = 1500
+master_volume = 0.8
+soften_when_decided = true
+decided_margin = 0.45
+urgent_gap = 3.0
+teaching_undo_from = "blunder"
+
+[thresholds]          # point loss, upper bounds, 19x19
+excellent  = 0.5
+good       = 1.5
+inaccuracy = 3.0
+mistake    = 6.0      # >= mistake upper bound => blunder
+
+[board_scale]
+9 = 0.5
+13 = 0.75
+19 = 1.0
+
+[cues]
+brilliant  = { sound = "chime", pitch = 7, volume = 0.6, repeat = 1, visual = "ring",  color = "#3fb6ff", badge = true }
+excellent  = { sound = "chime", pitch = 4, volume = 0.4, repeat = 1, visual = "dot",   color = "#2ecc71", badge = false }
+good       = { sound = "none",                                        visual = "dot",   color = "#a3d977", badge = false }
+inaccuracy = { sound = "click", volume = 0.5, repeat = 1,             visual = "dot",   color = "#f1c40f", badge = true }
+mistake    = { sound = "thud",  volume = 0.7, repeat = 2,             visual = "dot",   color = "#e67e22", badge = true }
+blunder    = { sound = "buzz",  volume = 0.9, repeat = 3,             visual = "flash", color = "#e74c3c", badge = true }
+
+[urgent_cue]
+enabled = false
+sound = "heartbeat"
+repeat = 2
+volume = 0.6
+
+[heartbeat]
+enabled = false
+base_bpm = 60
+min_bpm = 45
+max_bpm = 120
+```
+
+Validation: thresholds must increase, volumes must be in [0, 1], and unknown keys produce a warning (not a crash). An invalid file falls back to the default preset and shows a notice in the UI.
+
+## 7. Output event (Rust → UI)
+
+```json
+{ "type": "MoveRated", "moveNo": 42, "move": "Q16", "grade": "mistake",
+  "pointLoss": 4.2, "winrateDelta": -0.11, "best": "R14", "wasUrgent": false,
+  "confidence": "final", "cue": { "sound": "thud", "pitch": 0, "volume": 0.56,
+  "repeat": 2, "visual": "dot", "color": "#e67e22", "badge": true } }
+```
+
+The Rust side resolves the cue (config + preset + master volume), and the UI only plays it. This keeps the logic testable without audio.
