@@ -1,0 +1,19 @@
+import { describe, expect, it } from "vitest";
+import { columnLabels, gtpName, starPoints } from "./geometry";
+
+describe("geometry", () => {
+  it("has 5 star points on 9x9 and 13x13, 9 on 19x19", () => {
+    expect(starPoints(9)).toHaveLength(5);
+    expect(starPoints(13)).toHaveLength(5);
+    expect(starPoints(19)).toHaveLength(9);
+    expect(starPoints(19)).toContainEqual({ x: 3, y: 3 });
+    expect(starPoints(9)).toContainEqual({ x: 2, y: 6 });
+  });
+  it("skips I in column labels", () => {
+    expect(columnLabels(9).join("")).toBe("ABCDEFGHJ");
+  });
+  it("names points like GTP", () => {
+    expect(gtpName({ x: 3, y: 15 }, 19)).toBe("D4");
+    expect(gtpName({ x: 0, y: 0 }, 9)).toBe("A9");
+  });
+});

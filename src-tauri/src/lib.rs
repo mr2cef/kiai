@@ -147,6 +147,11 @@ fn load_feedback(app: &AppHandle) -> (FeedbackConfig, FeedbackLoad) {
 }
 
 fn set_engine_info(app: &AppHandle, info: EngineInfo) {
+    log::info!(
+        "engine status: {} {}",
+        info.status,
+        info.message.as_deref().unwrap_or("")
+    );
     *app.state::<EngineInfoState>().0.lock().unwrap() = Some(info.clone());
     let _ = app.emit(ENGINE_EVENT, info);
 }

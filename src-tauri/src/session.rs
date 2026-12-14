@@ -809,6 +809,75 @@ mod tests {
         assert!(!st.thinking);
     }
 
+    /// Full pipeline against real KataGo. Run with:
+    /// `cargo test -p kiai -- --ignored live_game`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn live_game_rates_moves_with_real_katago() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let dirs = crate::paths::Dirs {
+            exe_dir: None,
+            resource_dir: None,
+            data_dir: std::env::temp_dir().join("kiai-live-test"),
+        };
+        let cfg = crate::paths::katago_config(&dirs).expect("katago available");
+        assert!(cfg.binary.starts_with(&root) || cfg.binary.is_file());
+        let kg = engine::KataGo::spawn(&cfg).unwrap();
+        tokio::time::timeout(Duration::from_secs(600), kg.wait_ready())
+            .await
+            .unwrap()
+            .unwrap();
+        let rec = Arc::new(Recorder::default());
+        let s = Session::new(
+            rec.clone(),
+            FeedbackConfig {
+                min_grade: Grade::Brilliant,
+                ..FeedbackConfig::default()
+            },
+            Timing {
+                ai_delay: Duration::ZERO,
+            },
+        );
+        s.set_engine(Arc::new(kg)).await;
+        s.new_game(NewGame {
+            visits: 100,
+            ..NewGame::default()
+        })
+        .await
+        .unwrap();
+
+        // Tengen (E5) is a fine first move on 9x9; A1 later is a clear blunder.
+        s.play(p(4, 4)).await.unwrap();
+        for _ in 0..3000 {
+            if !s.state().await.unwrap().thinking {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let first = rec.rated()[0].clone();
+        assert!(first.rating.grade <= Grade::Good, "{first:?}");
+        assert_eq!(s.state().await.unwrap().move_number, 2);
+
+        let st = s.state().await.unwrap();
+        let corner = if st.stones[8][0].is_none() {
+            p(0, 8)
+        } else {
+            p(8, 0)
+        };
+        s.play(corner).await.unwrap();
+        for _ in 0..3000 {
+            if !s.state().await.unwrap().thinking {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let second = rec.rated()[1].clone();
+        eprintln!("first: {:?}\nsecond: {:?}", first.rating, second.rating);
+        assert!(second.rating.point_loss > 1.0, "{second:?}");
+        assert!(second.rating.grade >= Grade::Inaccuracy, "{second:?}");
+        assert!(rec.errors().is_empty(), "{:?}", rec.errors());
+    }
+
     #[tokio::test]
     async fn resign() {
         let (s, _) = session(fake(0.0), Mode::Instant).await;
