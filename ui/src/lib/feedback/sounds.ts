@@ -1,7 +1,7 @@
 // Synthesized cue sounds (Web Audio). No audio files needed.
 // The pure helpers are unit-tested; `playCue` needs a real AudioContext.
 
-import type { Cue } from "../types";
+import type { Cue, HeartbeatCue } from "../types";
 
 export type SoundName = "chime" | "click" | "thud" | "buzz" | "heartbeat";
 
@@ -169,4 +169,59 @@ export function playCue(cue: Cue): void {
   for (const t of beatTimes(cue.sound, cue.repeat)) {
     beat(ac, t0 + t, cue.sound, ratio, cue.volume);
   }
+}
+
+/** Fraction of the gap to the target bpm closed on each beat. */
+export const BPM_GLIDE = 0.25;
+
+/** The bpm of the next beat when gliding from `current` toward `target`. */
+export function glideBpm(current: number, target: number): number {
+  const next = current + (target - current) * BPM_GLIDE;
+  return Math.abs(target - next) < 0.5 ? target : next;
+}
+
+/** Seconds of audio scheduled ahead, and how often the scheduler runs (ms). */
+const LOOKAHEAD = 0.3;
+const TICK_MS = 100;
+
+let heart: {
+  target: HeartbeatCue;
+  bpm: number;
+  next: number;
+  timer: ReturnType<typeof setInterval>;
+} | null = null;
+
+function scheduleBeats() {
+  if (!heart) return;
+  const ac = audio();
+  // After a stall (hidden window), restart instead of playing a burst.
+  if (heart.next < ac.currentTime) heart.next = ac.currentTime + 0.05;
+  while (heart.next < ac.currentTime + LOOKAHEAD) {
+    beat(ac, heart.next, "heartbeat", 1, heart.target.volume);
+    heart.bpm = glideBpm(heart.bpm, heart.target.bpm);
+    heart.next += 60 / heart.bpm;
+  }
+}
+
+/**
+ * Starts, retunes or stops (`null`) the background heartbeat. Retuning
+ * glides to the new bpm, so there is no audible jump.
+ */
+export function setHeartbeat(cue: HeartbeatCue | null): void {
+  if (!cue) {
+    if (heart) clearInterval(heart.timer);
+    heart = null;
+    return;
+  }
+  if (heart) {
+    heart.target = cue;
+    return;
+  }
+  heart = {
+    target: cue,
+    bpm: cue.bpm,
+    next: audio().currentTime + 0.1,
+    timer: setInterval(scheduleBeats, TICK_MS),
+  };
+  scheduleBeats();
 }

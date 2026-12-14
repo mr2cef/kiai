@@ -40,5 +40,6 @@ volume = 0.6
 [heartbeat]
 enabled = false
 base_bpm = 60
+volume = 0.3
 min_bpm = 45
 max_bpm = 120

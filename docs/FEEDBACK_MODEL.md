@@ -55,7 +55,7 @@ The signal fires **at most once per move**. When it fired on a provisional resul
 
 **Separate cue (optional): urgent position.** This one plays *before* the player moves when the position has one clearly best move (the SensAI idea). Toggle: `urgent_cue.enabled`.
 
-**Separate background (optional): heartbeat.** This is a continuous heartbeat whose bpm follows the winrate (`bpm = base_bpm × f(winrate)`). Toggle: `heartbeat.enabled`. It plays independently of the per-move cues, and the per-move cues play on top of it.
+**Separate background (optional): heartbeat.** This is a continuous heartbeat whose bpm follows the winrate (`bpm = base_bpm × f(winrate)`). Toggle: `heartbeat.enabled`. It plays independently of the per-move cues, and the per-move cues play on top of it. The bpm glides toward a new target over a few beats instead of jumping.
 
 ## 5. Presets
 
@@ -111,6 +111,7 @@ enabled = false
 base_bpm = 60
 min_bpm = 45
 max_bpm = 120
+volume = 0.3
 ```
 
 Validation: thresholds must increase, volumes must be in [0, 1], and unknown keys produce a warning (not a crash). An invalid file falls back to the default preset and shows a notice in the UI.

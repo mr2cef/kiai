@@ -5,7 +5,7 @@
 //! result is checked against a generation counter so results that arrive
 //! after an undo or a new game are dropped.
 
-use coach::{Cue, FeedbackConfig, FireOn, Mode, MoveRating};
+use coach::{Cue, FeedbackConfig, FireOn, HeartbeatCue, Mode, MoveRating};
 use engine::{Engine, Query, Response};
 use go_core::{Color, Game, GameResult, Move, Point, from_gtp, to_gtp};
 use serde::{Deserialize, Serialize};
@@ -74,6 +74,11 @@ pub struct GameState {
     pub winrate: Option<f64>,
     /// Human's score lead after the last rated move.
     pub score_lead: Option<f64>,
+    /// The human's current position has one clearly best move (known once
+    /// the background analysis is done).
+    pub urgent: bool,
+    /// Background heartbeat loop; `None` = off.
+    pub heartbeat: Option<HeartbeatCue>,
 }
 
 /// Events sent to the UI.
@@ -83,6 +88,12 @@ pub enum Event {
     State(Box<GameState>),
     /// A human move was rated: play the cue.
     MoveRated(Box<RatedMove>),
+    /// The human's position is urgent: play the cue before they move.
+    #[serde(rename_all = "camelCase")]
+    Urgent {
+        move_number: usize,
+        cue: Cue,
+    },
     /// Something went wrong that the user should see.
     Error {
         message: String,
@@ -117,6 +128,16 @@ struct Inner {
     query_seq: u64,
     running_query: Option<String>,
     ratings: Vec<RatedMove>,
+    /// Background analysis of the position the human has to move in.
+    ponder: Option<Ponder>,
+}
+
+/// Background analysis of the human's position. Its result drives the
+/// urgent cue and is reused as the "before" analysis of the next rating.
+struct Ponder {
+    query_id: String,
+    /// Final result, once KataGo is done.
+    result: Option<Response>,
 }
 
 /// Timing knobs (shortened in tests).
@@ -161,6 +182,7 @@ impl Session {
                 query_seq: 0,
                 running_query: None,
                 ratings: Vec::new(),
+                ponder: None,
             })),
             engine: Arc::new(Mutex::new(None)),
             sink,
@@ -177,8 +199,16 @@ impl Session {
         self.inner.lock().await.feedback.clone()
     }
 
+    /// Replaces the feedback config and re-emits the state, so the
+    /// heartbeat and urgency follow the new settings at once.
     pub async fn set_feedback(&self, cfg: FeedbackConfig) {
-        self.inner.lock().await.feedback = cfg;
+        let mut inner = self.inner.lock().await;
+        inner.feedback = cfg;
+        let state = snapshot(&inner);
+        drop(inner);
+        if let Some(s) = state {
+            self.sink.emit(Event::State(Box::new(s)));
+        }
     }
 
     async fn engine(&self) -> Result<Arc<dyn Engine>, SessionError> {
@@ -214,6 +244,8 @@ impl Session {
         self.sink.emit(Event::State(Box::new(state.clone())));
         if ai_first {
             self.spawn_ai_turn(generation, None);
+        } else {
+            self.spawn_ponder(generation);
         }
         Ok(state)
     }
@@ -230,6 +262,7 @@ impl Session {
 
     async fn human_move(&self, mv: Move) -> Result<(), SessionError> {
         let generation;
+        let before;
         {
             let mut inner = self.inner.lock().await;
             let human = inner.opts.human;
@@ -251,6 +284,17 @@ impl Session {
                 Move::Pass => game.pass()?,
             }
             let over = game.is_over();
+            let n = game.move_count();
+            before = match inner.ponder.take() {
+                Some(Ponder {
+                    result: Some(r), ..
+                }) if r.turn_number + 1 == n => Some(r),
+                Some(p) => {
+                    self.terminate(&p.query_id).await;
+                    None
+                }
+                None => None,
+            };
             inner.generation += 1;
             inner.thinking = !over;
             let state = snapshot(&inner).expect("game");
@@ -260,7 +304,7 @@ impl Session {
             }
             generation = inner.generation;
         }
-        self.spawn_ai_turn(generation, Some(mv));
+        self.spawn_ai_turn(generation, Some((mv, before)));
         Ok(())
     }
 
@@ -290,6 +334,8 @@ impl Session {
         self.sink.emit(Event::State(Box::new(state.clone())));
         if ai_to_move {
             self.spawn_ai_turn(generation, None);
+        } else if state.result.is_none() {
+            self.spawn_ponder(generation);
         }
         Ok(state)
     }
@@ -313,10 +359,85 @@ impl Session {
 
     async fn cancel_running(&self, inner: &mut Inner) {
         if let Some(id) = inner.running_query.take() {
-            if let Ok(e) = self.engine().await {
-                e.terminate(&id);
+            self.terminate(&id).await;
+        }
+        if let Some(p) = inner.ponder.take() {
+            if p.result.is_none() {
+                self.terminate(&p.query_id).await;
             }
         }
+    }
+
+    async fn terminate(&self, id: &str) {
+        if let Ok(e) = self.engine().await {
+            e.terminate(id);
+        }
+    }
+
+    /// Analyses the human's position in the background (see [`Ponder`]).
+    fn spawn_ponder(&self, generation: u64) {
+        let this = self.clone();
+        tokio::spawn(async move {
+            if let Err(e) = this.ponder(generation).await {
+                // Not fatal: the next rating analyses both positions itself.
+                log::warn!("background analysis failed: {e}");
+            }
+        });
+    }
+
+    async fn ponder(&self, generation: u64) -> Result<(), SessionError> {
+        let engine = self.engine().await?;
+        let query = {
+            let mut inner = self.inner.lock().await;
+            if inner.generation != generation {
+                return Ok(());
+            }
+            inner.query_seq += 1;
+            let id = format!("p{}", inner.query_seq);
+            let game = inner.game.as_ref().ok_or(SessionError::NoGame)?;
+            if game.is_over() {
+                return Ok(());
+            }
+            let q = Query::for_game(id.clone(), game)
+                .turns(vec![game.move_count()])
+                .visits(inner.opts.visits);
+            inner.ponder = Some(Ponder {
+                query_id: id,
+                result: None,
+            });
+            q
+        };
+        let id = query.id.clone();
+        let result = engine::collect_final(
+            engine
+                .analyze(query)
+                .map_err(|e| SessionError::Engine(e.to_string()))?,
+        )
+        .await
+        .map_err(|e| SessionError::Engine(e.to_string()))?
+        .pop()
+        .ok_or_else(|| SessionError::Engine("KataGo returned no analysis".into()))?;
+
+        let mut inner = self.inner.lock().await;
+        if inner.generation != generation {
+            return Ok(());
+        }
+        let urgent = coach::is_urgent(&inner.feedback, &result);
+        let move_number = result.turn_number;
+        let Some(p) = inner.ponder.as_mut().filter(|p| p.query_id == id) else {
+            return Ok(());
+        };
+        p.result = Some(result);
+        let cue = urgent
+            .then(|| coach::resolve_urgent(&inner.feedback))
+            .flatten();
+        let state = snapshot(&inner).expect("game");
+        drop(inner);
+        if let Some(cue) = cue {
+            self.sink.emit(Event::Urgent { move_number, cue });
+        }
+        self.sink.emit(Event::State(Box::new(state)));
+        Ok(())
     }
 
     /// Stores `r` (replacing an earlier rating of the same move) and emits
@@ -348,7 +469,9 @@ impl Session {
         true
     }
 
-    fn spawn_ai_turn(&self, generation: u64, human_move: Option<Move>) {
+    /// `human_move` is the move to rate, with the background analysis of the
+    /// position before it if that was ready.
+    fn spawn_ai_turn(&self, generation: u64, human_move: Option<(Move, Option<Response>)>) {
         let this = self.clone();
         tokio::spawn(async move {
             if let Err(e) = this.ai_turn(generation, human_move).await {
@@ -371,8 +494,16 @@ impl Session {
     }
 
     /// Rates the human's last move (if any) and plays the AI's reply.
-    async fn ai_turn(&self, generation: u64, human_move: Option<Move>) -> Result<(), SessionError> {
+    async fn ai_turn(
+        &self,
+        generation: u64,
+        human_move: Option<(Move, Option<Response>)>,
+    ) -> Result<(), SessionError> {
         let engine = self.engine().await?;
+        let (human_move, mut before) = match human_move {
+            Some((mv, before)) => (Some(mv), before),
+            None => (None, None),
+        };
 
         // 1. Build the query while holding the lock, then release it.
         let (query, n, size, human, feedback) = {
@@ -385,7 +516,7 @@ impl Session {
             let game = inner.game.as_ref().ok_or(SessionError::NoGame)?;
             let n = game.move_count();
             let size = game.size();
-            let turns = if human_move.is_some() {
+            let turns = if human_move.is_some() && before.is_none() {
                 vec![n - 1, n]
             } else {
                 vec![n]
@@ -416,7 +547,6 @@ impl Session {
         let mut stream = engine
             .analyze(query)
             .map_err(|e| SessionError::Engine(e.to_string()))?;
-        let mut before: Option<Response> = None;
         let mut after: Option<Response> = None;
         let mut fired = false;
         let mut waited = false;
@@ -488,6 +618,7 @@ impl Session {
             drop(inner);
             self.sink.emit(Event::MoveRated(Box::new(r.clone())));
             self.sink.emit(Event::State(Box::new(state)));
+            self.spawn_ponder(generation);
             return Ok(());
         }
 
@@ -546,6 +677,7 @@ impl Session {
                 self.sink.emit(Event::MoveRated(Box::new(r)));
             }
         }
+        self.spawn_ponder(generation);
         Ok(())
     }
 }
@@ -584,6 +716,19 @@ fn snapshot(inner: &Inner) -> Option<GameState> {
         None => (None, false),
     };
     let last_rating = inner.ratings.last().map(|r| &r.rating);
+    let human_turn = !game.is_over() && game.to_move() == inner.opts.human;
+    let urgent = human_turn
+        && inner
+            .ponder
+            .as_ref()
+            .and_then(|p| p.result.as_ref())
+            .is_some_and(|r| coach::is_urgent(&inner.feedback, r));
+    let winrate = last_rating.map(|r| r.winrate_after);
+    let heartbeat = if game.is_over() {
+        None
+    } else {
+        coach::resolve_heartbeat(&inner.feedback, winrate.unwrap_or(0.5))
+    };
     Some(GameState {
         size: game.size(),
         komi: game.komi(),
@@ -598,8 +743,10 @@ fn snapshot(inner: &Inner) -> Option<GameState> {
         result: game.result(),
         thinking: inner.thinking,
         ratings: inner.ratings.clone(),
-        winrate: last_rating.map(|r| r.winrate_after),
+        winrate,
         score_lead: last_rating.map(|r| r.score_lead_after),
+        urgent,
+        heartbeat,
     })
 }
 
@@ -651,6 +798,7 @@ mod tests {
                     Event::State(_) => "state",
                     Event::MoveRated(_) => "rated",
                     Event::Error { .. } => "error",
+                    Event::Urgent { .. } => "urgent",
                 })
                 .collect()
         }
@@ -826,8 +974,16 @@ mod tests {
         s.new_game(NewGame::default()).await.unwrap();
         s.play(p(4, 4)).await.unwrap();
         settle(&s).await;
-        let k = rec.kinds();
-        assert_eq!(k.last(), Some(&"rated"), "delayed: rating comes last {k:?}");
+        let events = rec.0.lock().unwrap();
+        let rated_at = events
+            .iter()
+            .position(|e| matches!(e, Event::MoveRated(_)))
+            .unwrap();
+        let ai_moved_at = events
+            .iter()
+            .position(|e| matches!(e, Event::State(st) if st.move_number == 2))
+            .unwrap();
+        assert!(ai_moved_at < rated_at, "delayed: rating after the AI move");
     }
 
     #[tokio::test]
@@ -929,6 +1085,131 @@ mod tests {
                 .iter()
                 .all(|q| q.report_during_search_every.is_none())
         );
+    }
+
+    /// Like [`fake`], but every position has one clearly best move: the
+    /// runner-up ("A1") is 10 points worse for the player to move.
+    fn urgent_fake() -> FakeEngine {
+        FakeEngine::new(|q: &Query| {
+            let mut out = answers(q, 0.0, false);
+            for r in &mut out {
+                let worse = if r.root_info.current_player == "B" {
+                    -10.0
+                } else {
+                    10.0
+                };
+                r.move_infos.push(MoveInfo {
+                    mv: "A1".into(),
+                    visits: 50,
+                    winrate: 0.3,
+                    score_lead: worse,
+                    prior: 0.1,
+                    order: 1,
+                    pv: vec![],
+                });
+            }
+            Ok(out)
+        })
+    }
+
+    fn urgents(rec: &Recorder) -> Vec<usize> {
+        rec.0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| match e {
+                Event::Urgent { move_number, .. } => Some(*move_number),
+                _ => None,
+            })
+            .collect()
+    }
+
+    async fn wait_for(cond: impl Fn() -> bool) {
+        for _ in 0..200 {
+            if cond() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        panic!("condition not met");
+    }
+
+    #[tokio::test]
+    async fn urgent_cue_plays_before_the_human_moves_when_enabled() {
+        let mut fb = FeedbackConfig::default();
+        fb.urgent_cue.enabled = true;
+        let (s, rec) = session_with(urgent_fake(), fb).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        wait_for(|| urgents(&rec) == [0]).await;
+        assert!(s.state().await.unwrap().urgent);
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        wait_for(|| urgents(&rec) == [0, 2]).await;
+    }
+
+    #[tokio::test]
+    async fn urgent_cue_is_silent_when_disabled() {
+        let (s, rec) = session(urgent_fake(), Mode::Instant).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        wait_for(|| rec.kinds().len() >= 2).await; // ponder state arrived
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(urgents(&rec).is_empty());
+        assert!(s.state().await.unwrap().urgent, "still shown in state");
+    }
+
+    #[tokio::test]
+    async fn background_analysis_is_reused_for_the_rating() {
+        let engine = fake(0.0);
+        let probe = engine.clone();
+        let (s, rec) = session(engine, Mode::Instant).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        wait_for(|| rec.kinds().len() >= 2).await;
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        let turns: Vec<_> = probe
+            .queries()
+            .iter()
+            .map(|q| q.analyze_turns.clone().unwrap())
+            .collect();
+        assert_eq!(turns[0], [0], "ponder on the empty board");
+        assert_eq!(turns[1], [1], "rating only analyses the new position");
+        assert_eq!(rec.rated()[0].rating.grade, Grade::Excellent);
+    }
+
+    #[tokio::test]
+    async fn moving_before_the_background_analysis_cancels_it() {
+        let engine = slow_fake(0.0, 0.0, Duration::from_millis(50));
+        let probe = engine.clone();
+        let (s, rec) = session(engine, Mode::Instant).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        wait_for(|| probe.queries().len() == 1).await;
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        assert_eq!(
+            probe.terminated(),
+            ["p1"],
+            "stale background analysis stopped"
+        );
+        assert_eq!(
+            probe.queries()[1].analyze_turns,
+            Some(vec![0, 1]),
+            "rating analyses both positions itself"
+        );
+        assert_eq!(rec.rated().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn heartbeat_bpm_in_state_when_enabled() {
+        let (s, _) = session(fake(0.0), Mode::Instant).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        assert_eq!(s.state().await.unwrap().heartbeat, None);
+        let mut fb = s.feedback().await;
+        fb.heartbeat.enabled = true;
+        s.set_feedback(fb.clone()).await;
+        let bpm = s.state().await.unwrap().heartbeat.unwrap().bpm;
+        assert_eq!(bpm, fb.heartbeat.base_bpm, "even game = base bpm");
     }
 
     #[tokio::test]

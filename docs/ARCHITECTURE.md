@@ -48,6 +48,7 @@ docs/
 - Send one JSON query per line on stdin and read JSON responses from stdout. Match them by `id`.
 - Per move we send a query with `analyzeTurns` for the position **before** and **after** the player's move. Fields used: `rootInfo.scoreLead`, `rootInfo.winrate`, `moveInfos[]` (move, visits, scoreLead, winrate, prior, order), and optionally `ownership`.
 - Use `reportDuringSearch` so feedback can appear fast (rough) and then refine.
+- **Pondering:** while the human thinks, the session analyses their position in the background. The result drives the urgent cue and is reused as the "before" analysis of the next rating, so a rating query usually only analyses one position. A move played before pondering finishes terminates it.
 - Cancel stale queries with `{"action":"terminate"}` when a new move arrives.
 - GPU backends: ship OpenCL (portable) by default. Allow users to swap in a CUDA/TensorRT/Metal build or use the Eigen (CPU) fallback.
 

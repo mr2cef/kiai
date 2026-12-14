@@ -60,11 +60,17 @@ export type GameState = {
   ratings: RatedMove[];
   winrate: number | null;
   scoreLead: number | null;
+  /** The human's position has one clearly best move. */
+  urgent: boolean;
+  heartbeat: HeartbeatCue | null;
 };
+
+export type HeartbeatCue = { bpm: number; volume: number };
 
 export type GameEvent =
   | ({ type: "state" } & GameState)
   | ({ type: "moveRated" } & RatedMove)
+  | { type: "urgent"; moveNumber: number; cue: Cue }
   | { type: "error"; message: string };
 
 export type EngineInfo = {
@@ -139,5 +145,6 @@ export type FeedbackConfig = {
     base_bpm: number;
     min_bpm: number;
     max_bpm: number;
+    volume: number;
   };
 };

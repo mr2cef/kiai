@@ -317,6 +317,17 @@
           />
         </span>
       </label>
+      <label
+        >Heartbeat volume
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step="0.05"
+          bind:value={draft.heartbeat.volume}
+          oninput={edited}
+        />
+      </label>
     </div>
 
     {#if error}<p class="error">{error}</p>{/if}

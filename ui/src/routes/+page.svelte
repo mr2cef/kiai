@@ -9,7 +9,11 @@
     formatLoss,
     formatPercent,
   } from "$lib/feedback/grades";
-  import { configureCustomSounds, playCue } from "$lib/feedback/sounds";
+  import {
+    configureCustomSounds,
+    playCue,
+    setHeartbeat,
+  } from "$lib/feedback/sounds";
   import type {
     AppInfo,
     Color,
@@ -76,6 +80,7 @@
     if (e.type === "state") {
       const { type: _, ...state } = e;
       game = state;
+      setHeartbeat(state.heartbeat);
     } else if (e.type === "moveRated") {
       const { type: _, ...rated } = e;
       lastRated = rated;
@@ -85,6 +90,8 @@
           flash = { color: rated.cue.color, key: (flash?.key ?? 0) + 1 };
         }
       }
+    } else if (e.type === "urgent") {
+      playCue(e.cue);
     } else if (e.type === "error") {
       showError(e.message);
     }
@@ -110,6 +117,7 @@
     window.addEventListener("keydown", keys);
     return () => {
       unlisten.forEach((u) => u.then((f) => f()));
+      setHeartbeat(null);
       window.removeEventListener("keydown", keys);
     };
   });
