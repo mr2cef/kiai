@@ -1,7 +1,7 @@
 //! Resolves the configured cue for a grade into what the UI plays.
 
 use crate::Grade;
-use crate::config::{FeedbackConfig, Mode, Sound, Visual};
+use crate::config::{FeedbackConfig, Mode, Visual};
 use serde::{Deserialize, Serialize};
 
 /// A fully resolved cue. The UI plays it as-is.
@@ -32,9 +32,8 @@ pub fn resolve(cfg: &FeedbackConfig, grade: Grade) -> Option<Cue> {
         spec.volume * cfg.master_volume
     };
     let sound = match &spec.sound {
-        Sound::None => None,
         _ if volume <= 0.0 || spec.repeat == 0 => None,
-        s => Some(s.to_string()),
+        s => s.resolved(),
     };
     Some(Cue {
         sound,
@@ -67,10 +66,7 @@ pub fn resolve_urgent(cfg: &FeedbackConfig) -> Option<Cue> {
     }
     let volume = u.volume * cfg.master_volume;
     Some(Cue {
-        sound: match &u.sound {
-            Sound::None => None,
-            s => Some(s.to_string()),
-        },
+        sound: u.sound.resolved(),
         pitch: u.pitch,
         volume,
         repeat: u.repeat,
@@ -86,9 +82,11 @@ pub fn should_undo(cfg: &FeedbackConfig, grade: Grade) -> bool {
 }
 
 /// The resolved heartbeat background loop.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HeartbeatCue {
+    /// Library sound name or file path of one beat.
+    pub sound: String,
     pub bpm: f32,
     /// Final volume (heartbeat volume × master volume).
     pub volume: f32,
@@ -99,7 +97,27 @@ pub struct HeartbeatCue {
 pub fn resolve_heartbeat(cfg: &FeedbackConfig, winrate: f64) -> Option<HeartbeatCue> {
     let bpm = heartbeat_bpm(cfg, winrate)?;
     let volume = cfg.heartbeat.volume * cfg.master_volume;
-    (!cfg.mute && volume > 0.0).then_some(HeartbeatCue { bpm, volume })
+    let sound = cfg.heartbeat.sound.resolved()?;
+    (!cfg.mute && volume > 0.0).then_some(HeartbeatCue { sound, bpm, volume })
+}
+
+/// The sound played when a stone is placed, or `None` when it is off or
+/// muted. Independent of `mode`: feedback can be off with the click on.
+pub fn resolve_stone(cfg: &FeedbackConfig) -> Option<Cue> {
+    let st = &cfg.stone;
+    let volume = st.volume * cfg.master_volume;
+    if !st.enabled || cfg.mute || volume <= 0.0 {
+        return None;
+    }
+    Some(Cue {
+        sound: Some(st.sound.resolved()?),
+        pitch: 0,
+        volume,
+        repeat: 1,
+        visual: Visual::None,
+        color: "#000000".into(),
+        badge: false,
+    })
 }
 
 /// Heartbeat speed for the player's winrate (0..1): `base_bpm` at 50 %,
@@ -140,8 +158,8 @@ mod tests {
             .collect();
         assert_eq!(cues.len(), 6);
         assert_eq!(cues[5].repeat, 3); // blunder
-        assert_eq!(cues[5].sound.as_deref(), Some("buzz"));
-        assert_eq!(cues[2].sound.as_deref(), Some("click")); // good
+        assert_eq!(cues[5].sound.as_deref(), Some("error_006"));
+        assert_eq!(cues[2].sound.as_deref(), Some("tick_001")); // good
     }
 
     #[test]
@@ -170,7 +188,7 @@ mod tests {
         let mut c = FeedbackConfig::preset(Preset::Silent);
         c.mute = true;
         let cue = resolve_preview(&c, Grade::Excellent);
-        assert_eq!(cue.sound.as_deref(), Some("chime"));
+        assert_eq!(cue.sound.as_deref(), Some("confirmation_001"));
         assert!(cue.volume > 0.0);
     }
 
@@ -186,12 +204,32 @@ mod tests {
     }
 
     #[test]
+    fn stone_sound_follows_its_switch_and_mute_not_mode() {
+        let mut c = FeedbackConfig::default();
+        let st = resolve_stone(&c).unwrap();
+        assert_eq!(st.sound.as_deref(), Some("impact_wood_light_002"));
+        assert!((st.volume - 0.5 * c.master_volume).abs() < 1e-6);
+        c.mode = Mode::Off;
+        assert!(resolve_stone(&c).is_some());
+        c.mute = true;
+        assert!(resolve_stone(&c).is_none());
+        assert!(resolve_stone(&FeedbackConfig::preset(crate::Preset::Silent)).is_none());
+    }
+
+    #[test]
+    fn heartbeat_carries_its_sound() {
+        let mut c = FeedbackConfig::default();
+        c.heartbeat.enabled = true;
+        assert_eq!(resolve_heartbeat(&c, 0.5).unwrap().sound, "heartbeat_deep");
+    }
+
+    #[test]
     fn urgent_cue_only_when_enabled() {
         assert_eq!(resolve_urgent(&FeedbackConfig::default()), None);
         let c = FeedbackConfig::preset(Preset::Intuition);
         assert_eq!(
             resolve_urgent(&c).unwrap().sound.as_deref(),
-            Some("heartbeat")
+            Some("heartbeat_deep")
         );
     }
 

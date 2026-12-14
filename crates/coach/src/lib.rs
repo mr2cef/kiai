@@ -13,10 +13,12 @@ pub mod rater;
 pub mod summary;
 
 pub use ai_styles::{AiStrength, Rank};
-pub use config::{FeedbackConfig, FireOn, Loaded, Mode, Preset};
+pub use config::{
+    FeedbackConfig, FireOn, Loaded, Mode, Preset, SOUND_ALIASES, SOUND_LIBRARY, library_sound,
+};
 pub use cue::{
-    Cue, HeartbeatCue, heartbeat_bpm, resolve, resolve_heartbeat, resolve_preview, resolve_urgent,
-    should_undo,
+    Cue, HeartbeatCue, heartbeat_bpm, resolve, resolve_heartbeat, resolve_preview, resolve_stone,
+    resolve_urgent, should_undo,
 };
 pub use rater::{Confidence, MoveRating, is_urgent, rate};
 

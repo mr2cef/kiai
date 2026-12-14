@@ -72,44 +72,114 @@ pub enum Visual {
     Flash,
 }
 
-/// Built-in synthesized sounds (played by the UI with Web Audio).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BuiltinSound {
-    Chime,
-    Click,
-    Thud,
-    Buzz,
-    Heartbeat,
+/// Recorded sounds shipped with the app (`ui/static/sounds/<name>.ogg`,
+/// all CC0, see `ui/static/sounds/CREDITS.md`).
+pub const SOUND_LIBRARY: &[&str] = &[
+    "bong_001",
+    "click_001",
+    "click_002",
+    "click_003",
+    "click_004",
+    "click_005",
+    "confirmation_001",
+    "confirmation_002",
+    "confirmation_003",
+    "confirmation_004",
+    "error_001",
+    "error_002",
+    "error_003",
+    "error_004",
+    "error_005",
+    "error_006",
+    "error_007",
+    "error_008",
+    "glass_001",
+    "glass_002",
+    "glass_003",
+    "glass_004",
+    "glass_005",
+    "glass_006",
+    "heartbeat_deep",
+    "heartbeat_light",
+    "impact_bell_heavy_000",
+    "impact_generic_light_000",
+    "impact_generic_light_001",
+    "impact_generic_light_002",
+    "impact_plank_medium_000",
+    "impact_plank_medium_001",
+    "impact_plank_medium_002",
+    "impact_plate_light_000",
+    "impact_punch_medium_000",
+    "impact_soft_heavy_000",
+    "impact_soft_heavy_001",
+    "impact_soft_heavy_002",
+    "impact_wood_heavy_000",
+    "impact_wood_heavy_001",
+    "impact_wood_heavy_002",
+    "impact_wood_light_000",
+    "impact_wood_light_001",
+    "impact_wood_light_002",
+    "impact_wood_light_003",
+    "impact_wood_light_004",
+    "impact_wood_medium_000",
+    "impact_wood_medium_001",
+    "impact_wood_medium_002",
+    "pluck_001",
+    "pluck_002",
+    "select_001",
+    "select_002",
+    "select_003",
+    "select_004",
+    "tick_001",
+    "tick_002",
+    "tick_004",
+];
+
+/// Short names for library sounds. Older configs use these names.
+pub const SOUND_ALIASES: &[(&str, &str)] = &[
+    ("chime", "confirmation_001"),
+    ("click", "tick_001"),
+    ("thud", "impact_wood_heavy_000"),
+    ("buzz", "error_006"),
+    ("heartbeat", "heartbeat_deep"),
+    ("stone", "impact_wood_light_002"),
+];
+
+/// The library sound a built-in name (alias or library name) stands for.
+pub fn library_sound(name: &str) -> Option<&'static str> {
+    SOUND_ALIASES
+        .iter()
+        .find(|(a, _)| *a == name)
+        .map(|(_, n)| *n)
+        .or_else(|| SOUND_LIBRARY.iter().find(|n| **n == name).copied())
 }
 
-impl BuiltinSound {
-    const ALL: [(BuiltinSound, &'static str); 5] = [
-        (BuiltinSound::Chime, "chime"),
-        (BuiltinSound::Click, "click"),
-        (BuiltinSound::Thud, "thud"),
-        (BuiltinSound::Buzz, "buzz"),
-        (BuiltinSound::Heartbeat, "heartbeat"),
-    ];
-
-    pub fn name(self) -> &'static str {
-        Self::ALL.iter().find(|(s, _)| *s == self).unwrap().1
-    }
-}
-
-/// `"none"`, a built-in sound name, or a path to an `.ogg`/`.wav` file.
+/// `"none"`, a built-in sound (library name or alias), or a path to an
+/// `.ogg`/`.wav` file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sound {
     None,
-    Builtin(BuiltinSound),
+    /// Kept as written (alias or library name), so a saved config reads the same.
+    Builtin(String),
     File(String),
+}
+
+impl Sound {
+    /// What the UI plays: a library sound name or a file path. `None` = silent.
+    pub fn resolved(&self) -> Option<String> {
+        match self {
+            Sound::None => None,
+            Sound::Builtin(b) => library_sound(b).map(str::to_string),
+            Sound::File(p) => Some(p.clone()),
+        }
+    }
 }
 
 impl fmt::Display for Sound {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Sound::None => f.write_str("none"),
-            Sound::Builtin(b) => f.write_str(b.name()),
+            Sound::Builtin(b) => f.write_str(b),
             Sound::File(p) => f.write_str(p),
         }
     }
@@ -127,15 +197,15 @@ impl<'de> Deserialize<'de> for Sound {
         if s == "none" {
             return Ok(Sound::None);
         }
-        if let Some((b, _)) = BuiltinSound::ALL.iter().find(|(_, n)| *n == s) {
-            return Ok(Sound::Builtin(*b));
+        if library_sound(&s).is_some() {
+            return Ok(Sound::Builtin(s));
         }
         let lower = s.to_ascii_lowercase();
         if lower.ends_with(".ogg") || lower.ends_with(".wav") {
             return Ok(Sound::File(s));
         }
         Err(serde::de::Error::custom(format!(
-            "unknown sound {s:?} (none, chime, click, thud, buzz, heartbeat, or a .ogg/.wav path)"
+            "unknown sound {s:?} (none, a built-in sound such as chime, click, thud, buzz, heartbeat, stone, or a .ogg/.wav path)"
         )))
     }
 }
@@ -195,9 +265,19 @@ pub struct UrgentCue {
     pub volume: f32,
 }
 
+/// Sound when a stone is placed (by either player).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoneSound {
+    pub enabled: bool,
+    pub sound: Sound,
+    /// 0.0 – 1.0, before `master_volume`.
+    pub volume: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Heartbeat {
     pub enabled: bool,
+    pub sound: Sound,
     pub base_bpm: f32,
     pub min_bpm: f32,
     pub max_bpm: f32,
@@ -228,6 +308,7 @@ pub struct FeedbackConfig {
     pub cues: Cues,
     pub urgent_cue: UrgentCue,
     pub heartbeat: Heartbeat,
+    pub stone: StoneSound,
 }
 
 /// Result of loading a user config.
@@ -367,6 +448,9 @@ impl FeedbackConfig {
         if !(0.0..=1.0).contains(&h.volume) {
             e.push("heartbeat: volume 0..1".into());
         }
+        if !(0.0..=1.0).contains(&self.stone.volume) {
+            e.push("stone: volume 0..1".into());
+        }
         e
     }
 }
@@ -429,9 +513,41 @@ mod tests {
         assert_eq!(c.mode, Mode::Instant);
         assert_eq!(c.min_grade, Grade::Inaccuracy);
         assert_eq!(c.cues.blunder.repeat, 3);
-        assert_eq!(c.cues.blunder.sound, Sound::Builtin(BuiltinSound::Buzz));
+        assert_eq!(c.cues.blunder.sound, Sound::Builtin("buzz".into()));
         assert_eq!(c.scale_for(9), 0.5);
         assert_eq!(c.scale_for(7), 1.0);
+    }
+
+    #[test]
+    fn every_alias_points_into_the_library_and_names_are_unique() {
+        for (alias, name) in SOUND_ALIASES {
+            assert!(SOUND_LIBRARY.contains(name), "{alias} -> {name}");
+            assert!(
+                !SOUND_LIBRARY.contains(alias),
+                "alias {alias} shadows a file"
+            );
+        }
+        let mut sorted = SOUND_LIBRARY.to_vec();
+        sorted.dedup();
+        assert_eq!(sorted.len(), SOUND_LIBRARY.len());
+    }
+
+    #[test]
+    fn sounds_accept_aliases_library_names_and_files() {
+        let parse = |s: &str| toml::from_str::<CueSpecSound>(&format!("sound = {s:?}"));
+        #[derive(Deserialize)]
+        struct CueSpecSound {
+            sound: Sound,
+        }
+        let a = parse("chime").unwrap().sound;
+        assert_eq!(a.resolved().as_deref(), Some("confirmation_001"));
+        assert_eq!(a.to_string(), "chime"); // saved as written
+        let l = parse("glass_003").unwrap().sound;
+        assert_eq!(l.resolved().as_deref(), Some("glass_003"));
+        let f = parse("/x/beep.WAV").unwrap().sound;
+        assert_eq!(f, Sound::File("/x/beep.WAV".into()));
+        assert_eq!(parse("none").unwrap().sound.resolved(), None);
+        assert!(parse("trumpet").is_err());
     }
 
     #[test]
@@ -440,7 +556,7 @@ mod tests {
         let m = FeedbackConfig::preset(Preset::Minimal);
         assert_eq!(m.min_grade, Grade::Mistake);
         assert_eq!(m.cues.mistake.visual, Visual::None);
-        assert_eq!(m.cues.mistake.sound, Sound::Builtin(BuiltinSound::Thud));
+        assert_eq!(m.cues.mistake.sound, Sound::Builtin("thud".into()));
         assert_eq!(
             FeedbackConfig::preset(Preset::Full).min_grade,
             Grade::Brilliant

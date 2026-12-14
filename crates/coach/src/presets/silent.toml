@@ -1,1 +1,4 @@
 mode = "off"
+
+[stone]
+enabled = false

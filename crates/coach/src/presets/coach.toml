@@ -1,5 +1,7 @@
 # Base preset "coach" (default). Every other preset is an overlay on this file.
 # Documentation: docs/FEEDBACK_MODEL.md
+# Sounds: "none", a built-in name (chime, click, thud, buzz, heartbeat, stone,
+# or any file name in ui/static/sounds without .ogg), or a path to .ogg/.wav.
 mode = "instant"
 min_grade = "inaccuracy"
 fire_on = "final"
@@ -39,7 +41,13 @@ volume = 0.6
 
 [heartbeat]
 enabled = false
+sound = "heartbeat"
 base_bpm = 60
 volume = 0.3
 min_bpm = 45
 max_bpm = 120
+
+[stone]               # sound when a stone is placed
+enabled = true
+sound = "stone"
+volume = 0.5
