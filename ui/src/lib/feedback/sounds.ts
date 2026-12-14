@@ -103,11 +103,64 @@ function beat(
   }
 }
 
-/** Plays a resolved cue. Custom sound files are not supported yet (WP 2.2). */
+/** Loads the bytes of a custom sound file (injected by the app, see api.ts). */
+type SoundLoader = (path: string) => Promise<ArrayBuffer>;
+let loader: SoundLoader | null = null;
+let onSoundError: (msg: string) => void = (m) => console.warn(m);
+const buffers = new Map<string, Promise<AudioBuffer>>();
+
+export function configureCustomSounds(
+  load: SoundLoader,
+  onError: (msg: string) => void,
+): void {
+  loader = load;
+  onSoundError = onError;
+  buffers.clear();
+}
+
+/** Seconds between repeated beats of a custom sound. */
+export function fileSpacing(duration: number): number {
+  return Math.min(Math.max(duration, 0.15), 0.8);
+}
+
+function decode(ac: AudioContext, path: string): Promise<AudioBuffer> {
+  let p = buffers.get(path);
+  if (!p) {
+    if (!loader) return Promise.reject(new Error("no sound loader"));
+    p = loader(path).then((bytes) => ac.decodeAudioData(bytes));
+    p.catch(() => buffers.delete(path));
+    buffers.set(path, p);
+  }
+  return p;
+}
+
+async function playFile(cue: Cue, path: string) {
+  const ac = audio();
+  try {
+    const buf = await decode(ac, path);
+    const t0 = ac.currentTime + 0.01;
+    const rate = semitoneRatio(cue.pitch);
+    const spacing = fileSpacing(buf.duration / rate);
+    for (let i = 0; i < cue.repeat; i++) {
+      const src = ac.createBufferSource();
+      const gain = ac.createGain();
+      src.buffer = buf;
+      src.playbackRate.value = rate;
+      gain.gain.value = cue.volume;
+      src.connect(gain).connect(ac.destination);
+      src.start(t0 + i * spacing);
+    }
+  } catch (e) {
+    onSoundError(`Could not play ${path}: ${e}. Using the built-in chime.`);
+    playCue({ ...cue, sound: "chime" });
+  }
+}
+
+/** Plays a resolved cue: a built-in synthesized sound or a custom file. */
 export function playCue(cue: Cue): void {
   if (!cue.sound || cue.volume <= 0 || cue.repeat <= 0) return;
   if (!isBuiltin(cue.sound)) {
-    console.warn(`custom sound files are not supported yet: ${cue.sound}`);
+    void playFile(cue, cue.sound);
     return;
   }
   const ac = audio();

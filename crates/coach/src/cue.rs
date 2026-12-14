@@ -47,6 +47,18 @@ pub fn resolve(cfg: &FeedbackConfig, grade: Grade) -> Option<Cue> {
     })
 }
 
+/// The cue for `grade` regardless of `mode` and `min_grade`, for the
+/// settings screen's preview button. Mute is ignored as well.
+pub fn resolve_preview(cfg: &FeedbackConfig, grade: Grade) -> Cue {
+    let preview = FeedbackConfig {
+        mode: Mode::Instant,
+        min_grade: Grade::Brilliant,
+        mute: false,
+        ..cfg.clone()
+    };
+    resolve(&preview, grade).expect("instant mode with min_grade brilliant resolves")
+}
+
 /// Cue played before the player moves when the position is urgent.
 pub fn resolve_urgent(cfg: &FeedbackConfig) -> Option<Cue> {
     let u = &cfg.urgent_cue;
@@ -134,6 +146,15 @@ mod tests {
         let c = FeedbackConfig::preset(Preset::Silent);
         assert!(Grade::ALL.iter().all(|g| resolve(&c, *g).is_none()));
         assert_eq!(heartbeat_bpm(&c, 0.5), None);
+    }
+
+    #[test]
+    fn preview_ignores_mode_min_grade_and_mute() {
+        let mut c = FeedbackConfig::preset(Preset::Silent);
+        c.mute = true;
+        let cue = resolve_preview(&c, Grade::Excellent);
+        assert_eq!(cue.sound.as_deref(), Some("chime"));
+        assert!(cue.volume > 0.0);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, onEngineInfo, onGameEvent } from "$lib/api";
+  import { api, onEngineInfo, onGameEvent, pickSoundFile } from "$lib/api";
+  import Settings from "$lib/settings/Settings.svelte";
   import Board from "$lib/board/Board.svelte";
   import {
     GRADE_COLOR,
@@ -8,11 +9,12 @@
     formatLoss,
     formatPercent,
   } from "$lib/feedback/grades";
-  import { playCue } from "$lib/feedback/sounds";
+  import { configureCustomSounds, playCue } from "$lib/feedback/sounds";
   import type {
     AppInfo,
     Color,
     EngineInfo,
+    FeedbackConfig,
     GameEvent,
     GameState,
     NewGame,
@@ -28,6 +30,8 @@
   let error = $state<string | null>(null);
   let flash = $state<{ color: string; key: number } | null>(null);
   let preset = $state<Preset>("coach");
+  let feedback = $state<FeedbackConfig | null>(null);
+  let settingsOpen = $state(false);
   let opts = $state<NewGame>({
     size: 9,
     komi: 7.5,
@@ -91,7 +95,11 @@
     api.appInfo().then((i) => (info = i), showError);
     api.engineInfo().then((i) => i && (engine = i), showError);
     api.gameState().then((g) => g && (game = g), showError);
-    api.feedbackConfig().then((c) => (preset = c.preset), showError);
+    api.feedbackConfig().then((c) => {
+      feedback = c;
+      preset = c.preset;
+    }, showError);
+    configureCustomSounds(api.readSound, showError);
 
     const keys = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "z") {
@@ -126,10 +134,17 @@
 
   async function changePreset() {
     try {
-      preset = (await api.setFeedbackPreset(preset)).preset;
+      feedback = await api.setFeedbackPreset(preset);
+      preset = feedback.preset;
     } catch (e) {
       showError(e);
     }
+  }
+
+  function settingsSaved(c: FeedbackConfig) {
+    feedback = c;
+    preset = c.preset;
+    settingsOpen = false;
   }
 
   function resultText(g: GameState): string {
@@ -305,8 +320,20 @@
       </select>
     </label>
 
+    <button onclick={() => (settingsOpen = true)} disabled={!feedback}
+      >⚙ Feedback settings</button
+    >
+
     {#if error}<p class="notice bad toast">{error}</p>{/if}
   </aside>
+  {#if settingsOpen && feedback}
+    <Settings
+      config={feedback}
+      onsaved={settingsSaved}
+      onclose={() => (settingsOpen = false)}
+      onpickfile={pickSoundFile}
+    />
+  {/if}
 </main>
 
 <style>

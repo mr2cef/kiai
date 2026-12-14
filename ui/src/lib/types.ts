@@ -87,9 +87,57 @@ export type NewGame = {
   visits: number;
 };
 
+export type CueSpec = {
+  sound: string;
+  pitch: number;
+  volume: number;
+  repeat: number;
+  visual: Visual;
+  color: string;
+  badge: boolean;
+};
+
+export const GRADES: Grade[] = [
+  "brilliant",
+  "excellent",
+  "good",
+  "inaccuracy",
+  "mistake",
+  "blunder",
+];
+
+/** Mirrors coach::FeedbackConfig (snake_case like feedback.toml). */
 export type FeedbackConfig = {
   preset: Preset;
   mode: Mode;
   min_grade: Grade;
-  [key: string]: unknown;
+  fire_on: "final" | "provisional";
+  max_wait_ms: number;
+  master_volume: number;
+  mute: boolean;
+  soften_when_decided: boolean;
+  decided_margin: number;
+  urgent_gap: number;
+  teaching_undo_from: Grade;
+  thresholds: {
+    excellent: number;
+    good: number;
+    inaccuracy: number;
+    mistake: number;
+  };
+  board_scale: Record<string, number>;
+  cues: Record<Grade, CueSpec>;
+  urgent_cue: {
+    enabled: boolean;
+    sound: string;
+    pitch: number;
+    repeat: number;
+    volume: number;
+  };
+  heartbeat: {
+    enabled: boolean;
+    base_bpm: number;
+    min_bpm: number;
+    max_bpm: number;
+  };
 };

@@ -3,7 +3,7 @@
 mod paths;
 mod session;
 
-use coach::{FeedbackConfig, Preset};
+use coach::{Cue, FeedbackConfig, Grade, Preset};
 use engine::{EngineStatus, KataGo};
 use go_core::Point;
 use serde::Serialize;
@@ -111,16 +111,60 @@ async fn feedback_config(session: State<'_, Session>) -> CmdResult<FeedbackConfi
     Ok(session.feedback().await)
 }
 
-/// Switches to a shipped preset for this session (not saved yet; the full
-/// settings screen with persistence is WP 2.1).
+/// A shipped preset (not applied; the settings screen loads it for editing).
+#[tauri::command]
+fn feedback_preset(preset: Preset) -> FeedbackConfig {
+    FeedbackConfig::preset(preset)
+}
+
+/// Validates, applies and saves the feedback config to `feedback.toml`.
+#[tauri::command]
+async fn save_feedback_config(
+    app: AppHandle,
+    session: State<'_, Session>,
+    config: FeedbackConfig,
+) -> CmdResult<FeedbackConfig> {
+    let errors = config.validate();
+    if !errors.is_empty() {
+        return Err(errors.join("; "));
+    }
+    let dir = app.path().app_config_dir().map_err(err)?;
+    std::fs::create_dir_all(&dir).map_err(err)?;
+    std::fs::write(dir.join("feedback.toml"), config.to_toml()).map_err(err)?;
+    session.set_feedback(config.clone()).await;
+    Ok(config)
+}
+
+/// Switches to a shipped preset and saves it.
 #[tauri::command]
 async fn set_feedback_preset(
+    app: AppHandle,
     session: State<'_, Session>,
     preset: Preset,
 ) -> CmdResult<FeedbackConfig> {
-    let cfg = FeedbackConfig::preset(preset);
-    session.set_feedback(cfg.clone()).await;
-    Ok(cfg)
+    save_feedback_config(app, session, FeedbackConfig::preset(preset)).await
+}
+
+/// Reads a custom cue sound (`.ogg`/`.wav`, at most 5 MB) for the UI to decode.
+#[tauri::command]
+fn read_sound(path: String) -> CmdResult<tauri::ipc::Response> {
+    const MAX: u64 = 5 * 1024 * 1024;
+    let lower = path.to_ascii_lowercase();
+    if !(lower.ends_with(".ogg") || lower.ends_with(".wav")) {
+        return Err("only .ogg and .wav files are supported".into());
+    }
+    let meta = std::fs::metadata(&path).map_err(|e| format!("{path}: {e}"))?;
+    if meta.len() > MAX {
+        return Err(format!("{path} is larger than 5 MB"));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Resolved cue for the preview button (uses the unsaved config being edited).
+#[tauri::command]
+fn preview_cue(config: FeedbackConfig, grade: Grade) -> Cue {
+    coach::resolve_preview(&config, grade)
 }
 
 fn load_feedback(app: &AppHandle) -> (FeedbackConfig, FeedbackLoad) {
@@ -232,6 +276,7 @@ fn start_engine(app: AppHandle, session: Session) {
 pub fn run() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(EngineInfoState::default())
         .setup(|app| {
             let handle = app.handle().clone();
@@ -257,6 +302,10 @@ pub fn run() {
             resign,
             feedback_config,
             set_feedback_preset,
+            feedback_preset,
+            save_feedback_config,
+            preview_cue,
+            read_sound,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kiai");

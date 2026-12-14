@@ -9,7 +9,7 @@ pub mod cue;
 pub mod rater;
 
 pub use config::{FeedbackConfig, Loaded, Mode, Preset};
-pub use cue::{Cue, heartbeat_bpm, resolve, resolve_urgent, should_undo};
+pub use cue::{Cue, heartbeat_bpm, resolve, resolve_preview, resolve_urgent, should_undo};
 pub use rater::{Confidence, MoveRating, is_urgent, rate};
 
 use serde::{Deserialize, Serialize};

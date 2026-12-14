@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { beatTimes, isBuiltin, semitoneRatio } from "./sounds";
+import { beatTimes, fileSpacing, isBuiltin, semitoneRatio } from "./sounds";
 
 describe("sounds", () => {
   it("converts semitones to ratios", () => {
@@ -15,5 +15,10 @@ describe("sounds", () => {
   it("knows built-in sounds", () => {
     expect(isBuiltin("chime")).toBe(true);
     expect(isBuiltin("sounds/x.ogg")).toBe(false);
+  });
+  it("clamps custom sound spacing", () => {
+    expect(fileSpacing(0.05)).toBe(0.15);
+    expect(fileSpacing(0.4)).toBe(0.4);
+    expect(fileSpacing(3)).toBe(0.8);
   });
 });
