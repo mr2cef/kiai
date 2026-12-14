@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { api, onEngineInfo, onGameEvent, pickSoundFile } from "$lib/api";
   import Settings from "$lib/settings/Settings.svelte";
+  import Setup from "$lib/setup/Setup.svelte";
   import Board from "$lib/board/Board.svelte";
   import {
     GRADE_COLOR,
@@ -25,6 +26,7 @@
     Point,
     Preset,
     RatedMove,
+    SetupInfo,
   } from "$lib/types";
 
   let info = $state<AppInfo | null>(null);
@@ -36,6 +38,12 @@
   let preset = $state<Preset>("coach");
   let feedback = $state<FeedbackConfig | null>(null);
   let settingsOpen = $state(false);
+  let setup = $state<SetupInfo | null>(null);
+  let setupOpen = $state(false);
+  /** The wizard cannot be dismissed on first start or without a model. */
+  let setupRequired = $derived(
+    !!setup && (setup.firstStart || engine?.status === "setup"),
+  );
   let opts = $state<NewGame>({
     size: 9,
     komi: 7.5,
@@ -72,6 +80,24 @@
   );
   let history = $derived(game ? [...game.ratings].reverse() : []);
 
+  async function openSetup() {
+    try {
+      setup = await api.setupInfo();
+      setupOpen = true;
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  async function setupDone() {
+    setupOpen = false;
+    try {
+      setup = await api.setupInfo();
+    } catch (e) {
+      showError(e);
+    }
+  }
+
   function showError(e: unknown) {
     error = String(e);
     setTimeout(() => {
@@ -104,6 +130,7 @@
     const unlisten = [onGameEvent(handle), onEngineInfo((i) => (engine = i))];
     api.appInfo().then((i) => (info = i), showError);
     api.engineInfo().then((i) => i && (engine = i), showError);
+    api.setupInfo().then((s) => (setup = s), showError);
     api.gameState().then((g) => g && (game = g), showError);
     api.feedbackConfig().then((c) => {
       feedback = c;
@@ -209,7 +236,9 @@
           ? "KataGo ready"
           : engine?.status === "error"
             ? "KataGo error"
-            : "KataGo starting…"}
+            : engine?.status === "setup"
+              ? "KataGo needs setup"
+              : "KataGo starting…"}
       </span>
     </header>
 
@@ -347,9 +376,18 @@
     <button onclick={() => (settingsOpen = true)} disabled={!feedback}
       >⚙ Feedback settings</button
     >
+    <button onclick={openSetup}>⚙ Engine</button>
 
     {#if error}<p class="notice bad toast">{error}</p>{/if}
   </aside>
+  {#if setup && (setupRequired || setupOpen)}
+    <Setup
+      info={setup}
+      {engine}
+      ondone={setupDone}
+      onclose={setupRequired ? null : () => (setupOpen = false)}
+    />
+  {/if}
   {#if settingsOpen && feedback}
     <Settings
       config={feedback}

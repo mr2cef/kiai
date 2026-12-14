@@ -6,6 +6,7 @@
     ],
     "resources": {
       "../katago/models/*.bin.gz": "models/",
+      "../katago/cpu/*": "katago-cpu/",
       "resources/licenses/*": "licenses/"
     }
   }

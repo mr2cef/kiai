@@ -4,6 +4,9 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type {
   AppInfo,
   Cue,
+  DownloadProgress,
+  EngineSettings,
+  SetupInfo,
   Grade,
   EngineInfo,
   FeedbackConfig,
@@ -33,7 +36,17 @@ export const api = {
   readSound: (path: string) => invoke<ArrayBuffer>("read_sound", { path }),
   previewCue: (config: FeedbackConfig, grade: Grade) =>
     invoke<Cue>("preview_cue", { config, grade }),
+  setupInfo: () => invoke<SetupInfo>("setup_info"),
+  downloadModel: () => invoke<void>("download_model"),
+  applyEngineSettings: (settings: EngineSettings) =>
+    invoke<void>("apply_engine_settings", { settings }),
 };
+
+export function onDownloadProgress(
+  cb: (p: DownloadProgress) => void,
+): Promise<UnlistenFn> {
+  return listen<DownloadProgress>("kiai://download", (e) => cb(e.payload));
+}
 
 export function onGameEvent(cb: (e: GameEvent) => void): Promise<UnlistenFn> {
   return listen<GameEvent>("kiai://event", (e) => cb(e.payload));

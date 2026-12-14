@@ -72,6 +72,7 @@ Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 4
 KataGo is C++ with GPU backends, so it cannot reasonably be linked into the Rust binary. The deliverable is therefore:
 
 - **Installer bundles** (AppImage / .deb, .msi, .dmg) that contain the app binary and the KataGo sidecar.
-- The neural net is bundled as a resource for now (b18, ~98 MB, Linux .deb ≈ 135 MB). WP 2.8 switches to a download on first start.
+- The neural net is bundled as a resource (b18, ~98 MB). Without one (e.g. macOS/Homebrew), the first-start wizard downloads it, verified against the SHA-256 pin in `scripts/katago.lock` (ADR 0002).
+- Linux and Windows installers ship two KataGo builds: OpenCL (sidecar) and Eigen/CPU (resource `katago-cpu/`). The wizard (and "⚙ Engine") picks one, saved in `engine.toml`; switching restarts KataGo.
 
 From the user's point of view this is "one download, double-click, play".

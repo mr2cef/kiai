@@ -4,8 +4,9 @@
 #   src-tauri/binaries/katago-<target-triple>   (Tauri sidecar naming)
 #   katago/<backend>/                            (full extracted release)
 #   katago/models/<net>.bin.gz
+#   katago/cpu/katago                            (--cpu: CPU build for the backend choice)
 #
-# Usage: scripts/fetch-katago.sh [--backend opencl|eigen|eigenavx2|cuda] [--model b18] [--no-model] [--no-binary]
+# Usage: scripts/fetch-katago.sh [--backend opencl|eigen|eigenavx2|cuda] [--model b18] [--no-model] [--no-binary] [--cpu]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,6 +15,7 @@ BACKEND="opencl"
 MODEL="b18"
 WITH_MODEL=1
 WITH_BINARY=1
+WITH_CPU=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -21,7 +23,8 @@ while [[ $# -gt 0 ]]; do
     --model) MODEL="$2"; shift 2 ;;
     --no-model) WITH_MODEL=0; shift ;;
     --no-binary) WITH_BINARY=0; shift ;;
-    -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
+    --cpu) WITH_CPU=1; shift ;;
+    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -90,6 +93,16 @@ else
   echo "ok: $BIN_DIR/katago-$TRIPLE ($BACKEND)"
 fi
 
+if [[ "$WITH_CPU" == 1 ]]; then
+  [[ "$OS" == "linux" ]] || die "--cpu: no official CPU build for $OS"
+  read -r SHA URL < <(lock_entry "linux-eigen")
+  ZIP="$KG_DIR/downloads/$(basename "$URL")"
+  fetch "$URL" "$SHA" "$ZIP"
+  rm -rf "${KG_DIR:?}/eigen" "${KG_DIR:?}/cpu" && mkdir -p "$KG_DIR/eigen" "$KG_DIR/cpu"
+  unzip -q "$ZIP" -d "$KG_DIR/eigen"
+  install -m 755 "$KG_DIR/eigen/katago" "$KG_DIR/cpu/katago"
+  echo "ok: $KG_DIR/cpu/katago (eigen)"
+fi
 if [[ "$WITH_MODEL" == 1 ]]; then
   read -r SHA URL < <(lock_entry "model-$MODEL")
   fetch "$URL" "$SHA" "$KG_DIR/models/$(basename "$URL")"

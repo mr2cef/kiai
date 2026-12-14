@@ -30,6 +30,9 @@ engine.workspace = true
 coach.workspace = true
 env_logger = "0.11"
 tauri-plugin-dialog = "2"
+toml.workspace = true
+reqwest.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util", "net"] }

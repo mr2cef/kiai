@@ -17,14 +17,14 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - [x] 1.15 Release builds
 
 ## M2: Coaching and configurable signals
-- [ ] 2.1 Settings UI for per-grade cues + preview
-- [ ] 2.2 Custom sound files
-- [ ] 2.3 Modes off / delayed / teaching
-- [ ] 2.4 Provisional/final firing
-- [ ] 2.5 Urgent cue
-- [ ] 2.6 Heartbeat background
-- [ ] 2.7 Rank-adjustable AI
-- [ ] 2.8 First-start model wizard
+- [x] 2.1 Settings UI for per-grade cues + preview
+- [x] 2.2 Custom sound files
+- [x] 2.3 Modes off / delayed / teaching
+- [x] 2.4 Provisional/final firing
+- [x] 2.5 Urgent cue
+- [x] 2.6 Heartbeat background
+- [x] 2.7 Rank-adjustable AI (20k–9d + full strength)
+- [x] 2.8 First-start wizard: GPU/CPU backend, model download
 
 ## M3: Review
 - [ ] 3.1 SGF · 3.2 Graph · 3.3 Summary · 3.4 Ownership overlay

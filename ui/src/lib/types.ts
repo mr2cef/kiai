@@ -73,10 +73,28 @@ export type GameEvent =
   | { type: "urgent"; moveNumber: number; cue: Cue }
   | { type: "error"; message: string };
 
+export type Backend = "gpu" | "cpu";
+
 export type EngineInfo = {
-  status: "starting" | "ready" | "error";
+  /** `setup`: no neural net installed, run the setup wizard. */
+  status: "starting" | "ready" | "error" | "setup";
   message: string | null;
+  backend: Backend;
 };
+
+export type SetupInfo = {
+  /** No engine settings saved yet. */
+  firstStart: boolean;
+  modelInstalled: boolean;
+  backend: Backend;
+  /** Backends whose KataGo build is installed. */
+  backends: Backend[];
+  model: { url: string; sha256: string };
+};
+
+export type EngineSettings = { backend: Backend };
+
+export type DownloadProgress = { received: number; total: number | null };
 
 export type AppInfo = {
   name: string;

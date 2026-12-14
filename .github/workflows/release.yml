@@ -44,11 +44,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Fetch KataGo + model (Linux)
         if: runner.os == 'Linux'
-        run: scripts/fetch-katago.sh --backend opencl
+        run: scripts/fetch-katago.sh --backend opencl --cpu
       - name: Fetch KataGo + model (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: scripts/fetch-katago.ps1 -Backend opencl
+        run: scripts/fetch-katago.ps1 -Backend opencl -Cpu
       - name: Fetch model (macOS)
         if: runner.os == 'macOS'
         run: scripts/fetch-katago.sh --no-binary

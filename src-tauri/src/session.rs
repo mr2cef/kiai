@@ -1377,7 +1377,8 @@ mod tests {
             resource_dir: None,
             data_dir: std::env::temp_dir().join("kiai-live-test"),
         };
-        let cfg = crate::paths::katago_config(&dirs).expect("katago available");
+        let cfg = crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu)
+            .expect("katago available");
         assert!(cfg.binary.starts_with(&root) || cfg.binary.is_file());
         let kg = engine::KataGo::spawn(&cfg).unwrap();
         tokio::time::timeout(Duration::from_secs(600), kg.wait_ready())
@@ -1447,7 +1448,10 @@ mod tests {
             resource_dir: None,
             data_dir: std::env::temp_dir().join("kiai-live-test"),
         };
-        let kg = engine::KataGo::spawn(&crate::paths::katago_config(&dirs).unwrap()).unwrap();
+        let kg = engine::KataGo::spawn(
+            &crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu).unwrap(),
+        )
+        .unwrap();
         kg.wait_ready().await.unwrap();
         const GAMES: u64 = 4;
         const MOVES: usize = 40;

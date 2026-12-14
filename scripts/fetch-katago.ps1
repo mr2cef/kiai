@@ -3,12 +3,14 @@
 #   src-tauri\binaries\katago-<target-triple>.exe   (Tauri sidecar naming)
 #   katago\<backend>\                                (full release incl. DLLs)
 #   katago\models\<net>.bin.gz
+#   katago\cpu\katago.exe + DLLs               (-Cpu: CPU build for the backend choice)
 #
-# Usage: scripts\fetch-katago.ps1 [-Backend opencl|eigen|eigenavx2|cuda] [-Model b18] [-NoModel]
+# Usage: scripts\fetch-katago.ps1 [-Backend opencl|eigen|eigenavx2|cuda] [-Model b18] [-NoModel] [-Cpu]
 param(
   [ValidateSet("opencl", "eigen", "eigenavx2", "cuda")] [string]$Backend = "opencl",
   [string]$Model = "b18",
-  [switch]$NoModel
+  [switch]$NoModel,
+  [switch]$Cpu
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
@@ -54,7 +56,20 @@ if (Test-Path $target) { Remove-Item -Recurse -Force $target }
 Expand-Archive -Path $zip -DestinationPath $target
 Copy-Item (Join-Path $target "katago.exe") (Join-Path $BinDir "katago-$Triple.exe") -Force
 Write-Host "ok: $BinDir\katago-$Triple.exe ($Backend)"
-Write-Host "note: the DLLs next to katago.exe in $target are needed at runtime (wired up in WP 1.5)."
+
+if ($Cpu) {
+  $c = Get-LockEntry "windows-eigen"
+  $czip = Join-Path "$KgDir\downloads" (Split-Path -Leaf $c.Url)
+  Get-Verified $c.Url $c.Sha $czip
+  $eigen = Join-Path $KgDir "eigen"
+  $cpuDir = Join-Path $KgDir "cpu"
+  foreach ($d in $eigen, $cpuDir) { if (Test-Path $d) { Remove-Item -Recurse -Force $d } }
+  Expand-Archive -Path $czip -DestinationPath $eigen
+  New-Item -ItemType Directory -Force -Path $cpuDir | Out-Null
+  Copy-Item (Join-Path $eigen "katago.exe") $cpuDir
+  Copy-Item (Join-Path $eigen "*.dll") $cpuDir
+  Write-Host "ok: $cpuDir\katago.exe (eigen)"
+}
 
 if (-not $NoModel) {
   $m = Get-LockEntry "model-$Model"
