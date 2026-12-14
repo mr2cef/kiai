@@ -102,6 +102,8 @@ pub enum Event {
         move_number: usize,
         cue: Cue,
     },
+    /// The review changed (navigation, new analysis, new variation).
+    Review(Box<crate::review::ReviewState>),
     /// Something went wrong that the user should see.
     Error {
         message: String,
@@ -226,7 +228,17 @@ impl Session {
         }
     }
 
-    async fn engine(&self) -> Result<Arc<dyn Engine>, SessionError> {
+    /// The game in progress and its options (for the review).
+    pub async fn game(&self) -> Option<(Game, NewGame)> {
+        let inner = self.inner.lock().await;
+        Some((inner.game.clone()?, inner.opts.clone()))
+    }
+
+    pub(crate) fn sink(&self) -> Arc<dyn EventSink> {
+        self.sink.clone()
+    }
+
+    pub(crate) async fn engine(&self) -> Result<Arc<dyn Engine>, SessionError> {
         self.engine
             .lock()
             .await
@@ -838,6 +850,7 @@ mod tests {
                     Event::MoveRated(_) => "rated",
                     Event::Error { .. } => "error",
                     Event::Urgent { .. } => "urgent",
+                    Event::Review(_) => "review",
                 })
                 .collect()
         }
