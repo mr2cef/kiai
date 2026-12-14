@@ -1,41 +1,23 @@
-// Synthesized cue sounds (Web Audio). No audio files needed.
-// The pure helpers are unit-tested; `playCue` needs a real AudioContext.
+// Cue playback (Web Audio). Built-in sounds are CC0 recordings shipped in
+// `static/sounds/<name>.ogg`; Rust resolves aliases like "chime" to those
+// names. Anything with a path separator or extension is a user file.
+// The pure helpers are unit-tested; playback needs a real AudioContext.
 
 import type { Cue, HeartbeatCue } from "../types";
 
-export type SoundName = "chime" | "click" | "thud" | "buzz" | "heartbeat";
+/** A library sound name (no path, no extension) rather than a user file. */
+export function isBuiltin(name: string): boolean {
+  return /^[a-z0-9_]+$/.test(name);
+}
 
-type Voice = {
-  /** Base frequency in Hz (before pitch shift). */
-  freq: number;
-  wave: OscillatorType;
-  /** Seconds a single beat lasts. */
-  length: number;
-  /** Seconds between beats when repeated. */
-  spacing: number;
-};
-
-export const VOICES: Record<SoundName, Voice> = {
-  chime: { freq: 880, wave: "sine", length: 0.6, spacing: 0.22 },
-  click: { freq: 1200, wave: "triangle", length: 0.05, spacing: 0.14 },
-  thud: { freq: 110, wave: "sine", length: 0.25, spacing: 0.3 },
-  buzz: { freq: 150, wave: "sawtooth", length: 0.22, spacing: 0.28 },
-  heartbeat: { freq: 60, wave: "sine", length: 0.12, spacing: 0.6 },
-};
-
-export function isBuiltin(name: string): name is SoundName {
-  return name in VOICES;
+/** URL of a library sound. */
+export function builtinUrl(name: string): string {
+  return `/sounds/${name}.ogg`;
 }
 
 /** Frequency ratio for a semitone offset. */
 export function semitoneRatio(semitones: number): number {
   return Math.pow(2, semitones / 12);
-}
-
-/** Start times (seconds, relative) of each beat of a cue. */
-export function beatTimes(sound: SoundName, repeat: number): number[] {
-  const v = VOICES[sound];
-  return Array.from({ length: Math.max(0, repeat) }, (_, i) => i * v.spacing);
 }
 
 let ctx: AudioContext | null = null;
@@ -63,63 +45,6 @@ function audio(): AudioContext {
   return ctx;
 }
 
-function tone(
-  ac: AudioContext,
-  at: number,
-  freq: number,
-  wave: OscillatorType,
-  length: number,
-  volume: number,
-  glideTo?: number,
-) {
-  const osc = ac.createOscillator();
-  const gain = ac.createGain();
-  osc.type = wave;
-  osc.frequency.setValueAtTime(freq, at);
-  if (glideTo) osc.frequency.exponentialRampToValueAtTime(glideTo, at + length);
-  gain.gain.setValueAtTime(0.0001, at);
-  gain.gain.exponentialRampToValueAtTime(Math.max(volume, 0.0002), at + 0.005);
-  gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
-  let out: AudioNode = gain;
-  if (wave === "sawtooth") {
-    const lp = ac.createBiquadFilter();
-    lp.type = "lowpass";
-    lp.frequency.value = 1200;
-    gain.connect(lp);
-    out = lp;
-  }
-  osc.connect(gain);
-  out.connect(ac.destination);
-  osc.start(at);
-  osc.stop(at + length + 0.02);
-}
-
-function beat(
-  ac: AudioContext,
-  at: number,
-  name: SoundName,
-  ratio: number,
-  vol: number,
-) {
-  const v = VOICES[name];
-  const f = v.freq * ratio;
-  switch (name) {
-    case "chime":
-      tone(ac, at, f, "sine", v.length, vol);
-      tone(ac, at, f * 2, "sine", v.length * 0.6, vol * 0.25);
-      break;
-    case "thud":
-      tone(ac, at, f, "sine", v.length, vol, f * 0.6);
-      break;
-    case "heartbeat":
-      tone(ac, at, f, "sine", v.length, vol, f * 0.7);
-      tone(ac, at + 0.18, f * 0.9, "sine", v.length, vol * 0.7, f * 0.6);
-      break;
-    default:
-      tone(ac, at, f, v.wave, v.length, vol);
-  }
-}
-
 /** Loads the bytes of a custom sound file (injected by the app, see api.ts). */
 type SoundLoader = (path: string) => Promise<ArrayBuffer>;
 let loader: SoundLoader | null = null;
@@ -132,19 +57,31 @@ export function configureCustomSounds(
 ): void {
   loader = load;
   onSoundError = onError;
-  buffers.clear();
+  for (const k of buffers.keys()) if (!isBuiltin(k)) buffers.delete(k);
 }
 
-/** Seconds between repeated beats of a custom sound. */
+/** Fallback when a user file cannot be played. */
+const FALLBACK = "confirmation_001";
+
+/** Seconds between repeated beats of a sound. */
 export function fileSpacing(duration: number): number {
   return Math.min(Math.max(duration, 0.15), 0.8);
+}
+
+async function fetchBuiltin(name: string): Promise<ArrayBuffer> {
+  const r = await fetch(builtinUrl(name));
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.arrayBuffer();
 }
 
 function decode(ac: AudioContext, path: string): Promise<AudioBuffer> {
   let p = buffers.get(path);
   if (!p) {
-    if (!loader) return Promise.reject(new Error("no sound loader"));
-    p = loader(path).then((bytes) => ac.decodeAudioData(bytes));
+    let bytes: Promise<ArrayBuffer>;
+    if (isBuiltin(path)) bytes = fetchBuiltin(path);
+    else if (loader) bytes = loader(path);
+    else return Promise.reject(new Error("no sound loader"));
+    p = bytes.then((b) => ac.decodeAudioData(b));
     p.catch(() => buffers.delete(path));
     buffers.set(path, p);
   }
@@ -168,24 +105,24 @@ async function playFile(cue: Cue, path: string) {
       src.start(t0 + i * spacing);
     }
   } catch (e) {
-    onSoundError(`Could not play ${path}: ${e}. Using the built-in chime.`);
-    playCue({ ...cue, sound: "chime" });
+    if (isBuiltin(path)) {
+      onSoundError(`Could not play the built-in sound ${path}: ${e}.`);
+      return;
+    }
+    onSoundError(`Could not play ${path}: ${e}. Using a built-in sound.`);
+    void playFile({ ...cue, sound: FALLBACK }, FALLBACK);
   }
 }
 
-/** Plays a resolved cue: a built-in synthesized sound or a custom file. */
+/** Plays a resolved cue: a built-in recording or a custom file. */
 export function playCue(cue: Cue): void {
   if (!cue.sound || cue.volume <= 0 || cue.repeat <= 0) return;
-  if (!isBuiltin(cue.sound)) {
-    void playFile(cue, cue.sound);
-    return;
-  }
-  const ac = audio();
-  const t0 = ac.currentTime + 0.01;
-  const ratio = semitoneRatio(cue.pitch);
-  for (const t of beatTimes(cue.sound, cue.repeat)) {
-    beat(ac, t0 + t, cue.sound, ratio, cue.volume);
-  }
+  void playFile(cue, cue.sound);
+}
+
+/** Decodes a sound ahead of time so the first play has no delay. */
+export function preload(name: string): void {
+  void decode(audio(), name).catch(() => {});
 }
 
 /** Fraction of the gap to the target bpm closed on each beat. */
@@ -206,7 +143,18 @@ let heart: {
   bpm: number;
   next: number;
   timer: ReturnType<typeof setInterval>;
+  /** Decoded beat; `null` until loaded. */
+  buffer: AudioBuffer | null;
 } | null = null;
+
+function loadBeat(sound: string) {
+  decode(audio(), sound).then(
+    (b) => {
+      if (heart && heart.target.sound === sound) heart.buffer = b;
+    },
+    (e) => onSoundError(`Could not play the heartbeat ${sound}: ${e}.`),
+  );
+}
 
 function scheduleBeats() {
   if (!heart) return;
@@ -214,7 +162,14 @@ function scheduleBeats() {
   // After a stall (hidden window), restart instead of playing a burst.
   if (heart.next < ac.currentTime) heart.next = ac.currentTime + 0.05;
   while (heart.next < ac.currentTime + LOOKAHEAD) {
-    beat(ac, heart.next, "heartbeat", 1, heart.target.volume);
+    if (heart.buffer) {
+      const src = ac.createBufferSource();
+      const gain = ac.createGain();
+      src.buffer = heart.buffer;
+      gain.gain.value = heart.target.volume;
+      src.connect(gain).connect(ac.destination);
+      src.start(heart.next);
+    }
     heart.bpm = glideBpm(heart.bpm, heart.target.bpm);
     heart.next += 60 / heart.bpm;
   }
@@ -231,7 +186,12 @@ export function setHeartbeat(cue: HeartbeatCue | null): void {
     return;
   }
   if (heart) {
+    const changed = heart.target.sound !== cue.sound;
     heart.target = cue;
+    if (changed) {
+      heart.buffer = null;
+      loadBeat(cue.sound);
+    }
     return;
   }
   heart = {
@@ -239,6 +199,8 @@ export function setHeartbeat(cue: HeartbeatCue | null): void {
     bpm: cue.bpm,
     next: audio().currentTime + 0.1,
     timer: setInterval(scheduleBeats, TICK_MS),
+    buffer: null,
   };
+  loadBeat(cue.sound);
   scheduleBeats();
 }

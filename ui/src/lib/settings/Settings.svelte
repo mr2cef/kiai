@@ -2,6 +2,7 @@
   import { api } from "../api";
   import { GRADE_LABEL } from "../feedback/grades";
   import { playCue } from "../feedback/sounds";
+  import SoundSelect from "./SoundSelect.svelte";
   import {
     GRADES,
     type FeedbackConfig,
@@ -14,9 +15,13 @@
     config: FeedbackConfig;
     onsaved: (c: FeedbackConfig) => void;
     onclose: () => void;
-    onpickfile: (grade: Grade) => Promise<string | null>;
+    onpickfile: () => Promise<string | null>;
+    /** Built-in sound names and their short-name aliases (from AppInfo). */
+    sounds: string[];
+    aliases: Record<string, string>;
   };
-  let { config, onsaved, onclose, onpickfile }: Props = $props();
+  let { config, onsaved, onclose, onpickfile, sounds, aliases }: Props =
+    $props();
 
   // Edit a deep copy; nothing changes until "Save".
   // svelte-ignore state_referenced_locally
@@ -38,7 +43,6 @@
     { id: "teaching", label: "Teaching: take back bad moves" },
     { id: "off", label: "Off: no feedback" },
   ];
-  const SOUNDS = ["none", "chime", "click", "thud", "buzz", "heartbeat"];
   const VISUALS = ["none", "dot", "ring", "flash"] as const;
 
   /** Any manual edit turns the config into a custom one. */
@@ -64,14 +68,6 @@
     }
   }
 
-  async function pickFile(g: Grade) {
-    const path = await onpickfile(g);
-    if (path) {
-      draft.cues[g].sound = path;
-      edited();
-    }
-  }
-
   async function save() {
     saving = true;
     error = null;
@@ -83,9 +79,6 @@
       saving = false;
     }
   }
-
-  const isFile = (s: string) => !SOUNDS.includes(s);
-  const fileName = (s: string) => s.split(/[\\/]/).pop();
 </script>
 
 <div
@@ -182,22 +175,17 @@
           >
             <td style:color={c.color}>{GRADE_LABEL[g]}</td>
             <td>
-              <select
-                value={isFile(c.sound) ? "__file" : c.sound}
-                onchange={(e) => {
-                  const v = e.currentTarget.value;
-                  if (v === "__file") pickFile(g);
-                  else {
-                    c.sound = v;
-                    edited();
-                  }
+              <SoundSelect
+                value={c.sound}
+                {sounds}
+                {aliases}
+                volume={c.volume}
+                {onpickfile}
+                onchange={(v) => {
+                  c.sound = v;
+                  edited();
                 }}
-              >
-                {#each SOUNDS as s (s)}<option value={s}>{s}</option>{/each}
-                <option value="__file"
-                  >{isFile(c.sound) ? fileName(c.sound) : "file…"}</option
-                >
-              </select>
+              />
             </td>
             <td
               ><input
@@ -288,6 +276,34 @@
         />
       </label>
       <label
+        >Urgent-move sound
+        <SoundSelect
+          value={draft.urgent_cue.sound}
+          {sounds}
+          {aliases}
+          volume={draft.urgent_cue.volume}
+          {onpickfile}
+          onchange={(v) => {
+            draft.urgent_cue.sound = v;
+            edited();
+          }}
+        />
+      </label>
+      <label
+        >Heartbeat sound
+        <SoundSelect
+          value={draft.heartbeat.sound}
+          {sounds}
+          {aliases}
+          volume={draft.heartbeat.volume}
+          {onpickfile}
+          onchange={(v) => {
+            draft.heartbeat.sound = v;
+            edited();
+          }}
+        />
+      </label>
+      <label
         >Urgent gap (points)
         <input
           type="number"
@@ -325,6 +341,43 @@
           max="1"
           step="0.05"
           bind:value={draft.heartbeat.volume}
+          oninput={edited}
+        />
+      </label>
+    </div>
+
+    <h3>Stones</h3>
+    <div class="grid2">
+      <label
+        >Sound when a stone is placed
+        <input
+          type="checkbox"
+          bind:checked={draft.stone.enabled}
+          onchange={edited}
+        />
+      </label>
+      <label
+        >Stone sound
+        <SoundSelect
+          value={draft.stone.sound}
+          {sounds}
+          {aliases}
+          volume={draft.stone.volume}
+          {onpickfile}
+          onchange={(v) => {
+            draft.stone.sound = v;
+            edited();
+          }}
+        />
+      </label>
+      <label
+        >Stone volume
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step="0.05"
+          bind:value={draft.stone.volume}
           oninput={edited}
         />
       </label>

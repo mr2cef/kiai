@@ -63,9 +63,11 @@ export type GameState = {
   /** The human's position has one clearly best move. */
   urgent: boolean;
   heartbeat: HeartbeatCue | null;
+  /** Played when moveNumber grows (not on a pass). */
+  stoneSound: Cue | null;
 };
 
-export type HeartbeatCue = { bpm: number; volume: number };
+export type HeartbeatCue = { sound: string; bpm: number; volume: number };
 
 export type GameEvent =
   | ({ type: "state" } & GameState)
@@ -172,6 +174,9 @@ export type AppInfo = {
   version: string;
   boardSizes: number[];
   aiLevels: string[];
+  /** Built-in sounds: short names (chime, click …) first, then all files. */
+  sounds: string[];
+  soundAliases: Record<string, string>;
   feedbackErrors: string[];
   feedbackWarnings: string[];
 };
@@ -238,9 +243,11 @@ export type FeedbackConfig = {
   };
   heartbeat: {
     enabled: boolean;
+    sound: string;
     base_bpm: number;
     min_bpm: number;
     max_bpm: number;
     volume: number;
   };
+  stone: { enabled: boolean; sound: string; volume: number };
 };

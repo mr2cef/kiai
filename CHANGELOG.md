@@ -26,3 +26,5 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - M3: handicap games (2–9 stones) against the AI.
 - M3: review: whole-game analysis of both players, score graph, next/previous mistake, summary (accuracy, grades, biggest mistakes), territory overlay, KataGo's suggested move.
 - M3: variations in the review: try moves, make main line, delete; ratings saved to SGF as comments.
+- Sounds: 58 CC0 recordings replace the synthesized cues; every cue, the heartbeat and the new stone-placement sound can use any of them (settings list with ▶ preview).
+- Fix: the feedback settings dialog crashed on open. Audio device errors are shown; Linux packages depend on the GStreamer good plugins.

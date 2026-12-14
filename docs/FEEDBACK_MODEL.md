@@ -35,7 +35,7 @@ Optional adjustment: when the game is decided (|winrate − 0.5| > `decided_marg
 
 | Channel | Options |
 |---|---|
-| `sound` | `none`, built-in cue (`chime`, `click`, `thud`, `buzz`, `heartbeat`), or a path to a custom `.ogg/.wav` |
+| `sound` | `none`, a built-in sound, or a path to a custom `.ogg/.wav` (see "Sounds" below) |
 | `volume` | 0.0 – 1.0 |
 | `pitch` | semitone offset, so one sample can sound "brighter" or "darker" per grade |
 | `repeat` | number of beats (e.g. 1 for inaccuracy, 2 for mistake, 3 for blunder) |
@@ -52,6 +52,10 @@ Global switches:
 
 The signal fires **at most once per move**. When it fired on a provisional result, the final result only updates the stored rating (history, graph) silently and keeps the cue that was played. `fire_on` and `max_wait_ms` only apply in `instant` mode: `delayed` fires after the AI's reply anyway, and `teaching` waits for the final result before deciding whether to take the move back.
 - `master_volume`, `mute`
+
+**Sounds.** The built-in sounds are 58 CC0 recordings in `ui/static/sounds/` (Kenney Interface and Impact Sounds, two heartbeats; credits in `CREDITS.md` there). A config can name any of them without `.ogg` (e.g. `glass_003`, `impact_wood_light_001`) or use a short name: `chime` → `confirmation_001`, `click` → `tick_001`, `thud` → `impact_wood_heavy_000`, `buzz` → `error_006`, `heartbeat` → `heartbeat_deep`, `stone` → `impact_wood_light_002`. A saved config keeps the name as written. `pitch` changes the playback rate. The settings screen lists every sound with a ▶ button.
+
+**Stone sound (optional).** `[stone]` plays a sound each time a stone is placed, by either player. It ignores `mode`, so the click can stay on with feedback off; `mute` and the Silent preset turn it off.
 
 **Separate cue (optional): urgent position.** This one plays *before* the player moves when the position has one clearly best move (the SensAI idea). Toggle: `urgent_cue.enabled`.
 
@@ -108,10 +112,16 @@ volume = 0.6
 
 [heartbeat]
 enabled = false
+sound = "heartbeat"
 base_bpm = 60
 min_bpm = 45
 max_bpm = 120
 volume = 0.3
+
+[stone]
+enabled = true
+sound = "stone"
+volume = 0.5
 ```
 
 Validation: thresholds must increase, volumes must be in [0, 1], and unknown keys produce a warning (not a crash). An invalid file falls back to the default preset and shows a notice in the UI.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  beatTimes,
+  builtinUrl,
   fileSpacing,
   glideBpm,
   isBuiltin,
@@ -14,13 +14,11 @@ describe("sounds", () => {
     expect(semitoneRatio(-12)).toBeCloseTo(0.5);
     expect(semitoneRatio(7)).toBeCloseTo(1.4983, 3);
   });
-  it("spaces repeated beats", () => {
-    expect(beatTimes("buzz", 3)).toEqual([0, 0.28, 0.56]);
-    expect(beatTimes("click", 0)).toEqual([]);
-  });
-  it("knows built-in sounds", () => {
-    expect(isBuiltin("chime")).toBe(true);
+  it("tells library sounds from user files", () => {
+    expect(isBuiltin("impact_wood_light_002")).toBe(true);
     expect(isBuiltin("sounds/x.ogg")).toBe(false);
+    expect(isBuiltin("C:\\x\\y.wav")).toBe(false);
+    expect(builtinUrl("tick_001")).toBe("/sounds/tick_001.ogg");
   });
   it("clamps custom sound spacing", () => {
     expect(fileSpacing(0.05)).toBe(0.15);

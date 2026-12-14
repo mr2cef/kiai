@@ -21,6 +21,7 @@
     configureCustomSounds,
     onAudioError,
     playCue,
+    preload,
     setHeartbeat,
   } from "$lib/feedback/sounds";
   import type {
@@ -123,8 +124,17 @@
   function handle(e: GameEvent) {
     if (e.type === "state") {
       const { type: _, ...state } = e;
+      const before = game?.moveNumber ?? 0;
       game = state;
       setHeartbeat(state.heartbeat);
+      if (state.stoneSound?.sound) preload(state.stoneSound.sound);
+      if (
+        state.stoneSound &&
+        state.moveNumber > before &&
+        state.lastMove &&
+        !state.lastWasPass
+      )
+        playCue(state.stoneSound);
     } else if (e.type === "moveRated") {
       const { type: _, ...rated } = e;
       lastRated = rated;
@@ -476,6 +486,8 @@
       onsaved={settingsSaved}
       onclose={() => (settingsOpen = false)}
       onpickfile={pickSoundFile}
+      sounds={info?.sounds ?? []}
+      aliases={info?.soundAliases ?? {}}
     />
   {/if}
 </main>

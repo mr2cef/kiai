@@ -83,6 +83,10 @@ struct AppInfo {
     board_sizes: [u8; 3],
     /// Selectable AI ranks, weakest first ("20k" … "9d").
     ai_levels: Vec<String>,
+    /// Built-in sounds: short names first, then every library file.
+    sounds: Vec<&'static str>,
+    /// Short name → library file, e.g. "chime" → "confirmation_001".
+    sound_aliases: std::collections::BTreeMap<&'static str, &'static str>,
     /// Problems with the user's feedback.toml (it fell back to defaults).
     feedback_errors: Vec<String>,
     feedback_warnings: Vec<String>,
@@ -109,6 +113,12 @@ fn app_info(load: State<'_, FeedbackLoad>) -> AppInfo {
             .into_iter()
             .map(String::from)
             .collect(),
+        sounds: coach::SOUND_ALIASES
+            .iter()
+            .map(|(a, _)| *a)
+            .chain(coach::SOUND_LIBRARY.iter().copied())
+            .collect(),
+        sound_aliases: coach::SOUND_ALIASES.iter().copied().collect(),
         feedback_errors: load.errors.clone(),
         feedback_warnings: load.warnings.clone(),
     }

@@ -87,6 +87,8 @@ pub struct GameState {
     pub urgent: bool,
     /// Background heartbeat loop; `None` = off.
     pub heartbeat: Option<HeartbeatCue>,
+    /// Played by the UI when `move_number` grows and the move was not a pass.
+    pub stone_sound: Option<Cue>,
 }
 
 /// Events sent to the UI.
@@ -798,6 +800,7 @@ fn snapshot(inner: &Inner) -> Option<GameState> {
         score_lead: last_rating.map(|r| r.score_lead_after),
         urgent,
         heartbeat,
+        stone_sound: coach::resolve_stone(&inner.feedback),
     })
 }
 
@@ -1006,7 +1009,7 @@ mod tests {
         assert_eq!(r.rating.grade, Grade::Blunder);
         let cue = r.cue.as_ref().unwrap();
         assert_eq!(cue.repeat, 3);
-        assert_eq!(cue.sound.as_deref(), Some("buzz"));
+        assert_eq!(cue.sound.as_deref(), Some("error_006"));
     }
 
     #[tokio::test]
