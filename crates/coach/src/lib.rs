@@ -1,6 +1,16 @@
 //! Move rating and feedback cues, see `docs/FEEDBACK_MODEL.md`.
 //!
-//! Implemented in WP 1.8–1.10.
+//! - [`config`]: `feedback.toml`, presets, validation
+//! - [`rater`]: KataGo analysis → [`MoveRating`]
+//! - [`cue`]: grade + config → [`Cue`] for the UI
+
+pub mod config;
+pub mod cue;
+pub mod rater;
+
+pub use config::{FeedbackConfig, Loaded, Mode, Preset};
+pub use cue::{Cue, heartbeat_bpm, resolve, resolve_urgent, should_undo};
+pub use rater::{Confidence, MoveRating, is_urgent, rate};
 
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +24,35 @@ pub enum Grade {
     Inaccuracy,
     Mistake,
     Blunder,
+}
+
+impl Grade {
+    pub const ALL: [Grade; 6] = [
+        Grade::Brilliant,
+        Grade::Excellent,
+        Grade::Good,
+        Grade::Inaccuracy,
+        Grade::Mistake,
+        Grade::Blunder,
+    ];
+
+    /// Lowercase id as used in `feedback.toml`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Grade::Brilliant => "brilliant",
+            Grade::Excellent => "excellent",
+            Grade::Good => "good",
+            Grade::Inaccuracy => "inaccuracy",
+            Grade::Mistake => "mistake",
+            Grade::Blunder => "blunder",
+        }
+    }
+
+    /// One step better (saturates at `Brilliant`).
+    pub fn better(self) -> Grade {
+        let i = Grade::ALL.iter().position(|g| *g == self).unwrap();
+        Grade::ALL[i.saturating_sub(1)]
+    }
 }
 
 #[cfg(test)]
@@ -32,5 +71,12 @@ mod tests {
             serde_json::to_string(&Grade::Blunder).unwrap(),
             "\"blunder\""
         );
+        assert_eq!(Grade::Mistake.name(), "mistake");
+    }
+
+    #[test]
+    fn better() {
+        assert_eq!(Grade::Blunder.better(), Grade::Mistake);
+        assert_eq!(Grade::Brilliant.better(), Grade::Brilliant);
     }
 }

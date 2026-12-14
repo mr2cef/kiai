@@ -9,10 +9,10 @@ How one player move becomes feedback. All thresholds and signals are **configura
 
 ## 2. Metrics
 
-- **Point loss** = `best.scoreLead − after.scoreLead` (player's perspective, clamped to ≥ 0). This is the primary metric.
+- **Point loss** = `before.rootInfo.scoreLead − after.rootInfo.scoreLead` (player's perspective, clamped to ≥ 0). This is the primary metric, the same approach KaTrain uses. If the player chose KataGo's top move, the loss is 0, because any difference is search noise.
 - **Winrate delta** = `after.winrate − before.winrate`.
-- **Urgency** = gap between the best and second-best candidate ≥ `urgent_gap` points. It is known *before* the player moves.
-- **Confidence** = `provisional` while search visits < `min_visits`, then `final`.
+- **Urgency** = gap between the best and second-best candidate ≥ `urgent_gap` points. Only candidates with ≥ 3 visits count. It is known *before* the player moves.
+- **Confidence** = `provisional` while either analysis is a partial result or has < 20 root visits, then `final`.
 
 ## 3. Grades
 
