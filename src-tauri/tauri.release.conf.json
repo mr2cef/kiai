@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "externalBin": [
+      "binaries/katago"
+    ],
+    "resources": {
+      "../katago/models/*.bin.gz": "models/",
+      "resources/licenses/*": "licenses/"
+    }
+  }
+}

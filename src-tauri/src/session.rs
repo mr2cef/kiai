@@ -1,0 +1,893 @@
+//! A game against KataGo with live per-move feedback.
+//!
+//! Framework-independent: events go to an [`EventSink`] (Tauri in the app,
+//! a Vec in tests). Locks are never held across engine awaits; every engine
+//! result is checked against a generation counter so results that arrive
+//! after an undo or a new game are dropped.
+
+use coach::{Cue, FeedbackConfig, Mode, MoveRating};
+use engine::{Engine, Query, Response, collect_final};
+use go_core::{Color, Game, GameResult, Move, Point, from_gtp, to_gtp};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::Mutex;
+
+/// Options for a new game.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NewGame {
+    pub size: u8,
+    pub komi: f32,
+    /// Color the human plays.
+    pub human: Color,
+    /// KataGo visits per analysis = AI strength and analysis quality.
+    pub visits: u32,
+}
+
+impl Default for NewGame {
+    fn default() -> Self {
+        NewGame {
+            size: 9,
+            komi: 7.0,
+            human: Color::Black,
+            visits: 200,
+        }
+    }
+}
+
+/// A rated human move, as shown in the UI.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RatedMove {
+    /// 1-based move number.
+    pub move_number: usize,
+    pub point: Option<Point>,
+    pub rating: MoveRating,
+    /// `None` when the grade is below `min_grade` or feedback is off.
+    pub cue: Option<Cue>,
+    /// Teaching mode took the move back.
+    pub undone: bool,
+}
+
+/// Full game state for rendering.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameState {
+    pub size: u8,
+    pub komi: f32,
+    /// `stones[y][x]`
+    pub stones: Vec<Vec<Option<Color>>>,
+    pub to_move: Color,
+    pub human: Color,
+    pub move_number: usize,
+    pub last_move: Option<Point>,
+    pub last_was_pass: bool,
+    pub captures_black: usize,
+    pub captures_white: usize,
+    pub result: Option<GameResult>,
+    /// KataGo is thinking (rating and/or AI move).
+    pub thinking: bool,
+    /// Ratings of the human's moves still on the board, oldest first.
+    pub ratings: Vec<RatedMove>,
+    /// Human's winrate after the last rated move.
+    pub winrate: Option<f64>,
+    /// Human's score lead after the last rated move.
+    pub score_lead: Option<f64>,
+}
+
+/// Events sent to the UI.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Event {
+    State(Box<GameState>),
+    /// A human move was rated: play the cue.
+    MoveRated(Box<RatedMove>),
+    /// Something went wrong that the user should see.
+    Error {
+        message: String,
+    },
+}
+
+pub trait EventSink: Send + Sync + 'static {
+    fn emit(&self, event: Event);
+}
+
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum SessionError {
+    #[error("no game in progress")]
+    NoGame,
+    #[error("it is not your turn")]
+    NotYourTurn,
+    #[error("KataGo is still thinking")]
+    Busy,
+    #[error(transparent)]
+    Game(#[from] go_core::GameError),
+    #[error("{0}")]
+    Engine(String),
+}
+
+struct Inner {
+    game: Option<Game>,
+    opts: NewGame,
+    feedback: FeedbackConfig,
+    /// Bumped by every action that invalidates running analyses.
+    generation: u64,
+    thinking: bool,
+    query_seq: u64,
+    running_query: Option<String>,
+    ratings: Vec<RatedMove>,
+}
+
+/// Timing knobs (shortened in tests).
+#[derive(Debug, Clone, Copy)]
+pub struct Timing {
+    /// Minimum pause before the AI's stone appears, so the move feels deliberate.
+    pub ai_delay: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Timing {
+            ai_delay: Duration::from_millis(350),
+        }
+    }
+}
+
+/// AI resigns when its winrate drops below this after `RESIGN_MIN_MOVES`.
+const RESIGN_WINRATE: f64 = 0.02;
+const RESIGN_MIN_MOVES: usize = 30;
+
+#[derive(Clone)]
+pub struct Session {
+    inner: Arc<Mutex<Inner>>,
+    engine: Arc<Mutex<Option<Arc<dyn Engine>>>>,
+    sink: Arc<dyn EventSink>,
+    timing: Timing,
+}
+
+impl Session {
+    pub fn new(sink: Arc<dyn EventSink>, feedback: FeedbackConfig, timing: Timing) -> Self {
+        Session {
+            inner: Arc::new(Mutex::new(Inner {
+                game: None,
+                opts: NewGame::default(),
+                feedback,
+                generation: 0,
+                thinking: false,
+                query_seq: 0,
+                running_query: None,
+                ratings: Vec::new(),
+            })),
+            engine: Arc::new(Mutex::new(None)),
+            sink,
+            timing,
+        }
+    }
+
+    /// Installs (or replaces) the analysis engine.
+    pub async fn set_engine(&self, engine: Arc<dyn Engine>) {
+        *self.engine.lock().await = Some(engine);
+    }
+
+    pub async fn feedback(&self) -> FeedbackConfig {
+        self.inner.lock().await.feedback.clone()
+    }
+
+    pub async fn set_feedback(&self, cfg: FeedbackConfig) {
+        self.inner.lock().await.feedback = cfg;
+    }
+
+    async fn engine(&self) -> Result<Arc<dyn Engine>, SessionError> {
+        self.engine
+            .lock()
+            .await
+            .clone()
+            .ok_or_else(|| SessionError::Engine("KataGo is not available".into()))
+    }
+
+    /// Current state (also emitted after every change).
+    pub async fn state(&self) -> Result<GameState, SessionError> {
+        let inner = self.inner.lock().await;
+        snapshot(&inner).ok_or(SessionError::NoGame)
+    }
+
+    pub async fn new_game(&self, opts: NewGame) -> Result<GameState, SessionError> {
+        let game = Game::new(opts.size, opts.komi)?;
+        let ai_first;
+        let generation;
+        let state = {
+            let mut inner = self.inner.lock().await;
+            self.cancel_running(&mut inner).await;
+            inner.generation += 1;
+            generation = inner.generation;
+            inner.game = Some(game);
+            inner.opts = opts.clone();
+            inner.ratings.clear();
+            ai_first = opts.human == Color::White;
+            inner.thinking = ai_first;
+            snapshot(&inner).expect("game set")
+        };
+        self.sink.emit(Event::State(Box::new(state.clone())));
+        if ai_first {
+            self.spawn_ai_turn(generation, None);
+        }
+        Ok(state)
+    }
+
+    /// The human plays a stone.
+    pub async fn play(&self, p: Point) -> Result<(), SessionError> {
+        self.human_move(Move::Play { point: p }).await
+    }
+
+    /// The human passes.
+    pub async fn pass(&self) -> Result<(), SessionError> {
+        self.human_move(Move::Pass).await
+    }
+
+    async fn human_move(&self, mv: Move) -> Result<(), SessionError> {
+        let generation;
+        {
+            let mut inner = self.inner.lock().await;
+            let human = inner.opts.human;
+            let thinking = inner.thinking;
+            let game = inner.game.as_mut().ok_or(SessionError::NoGame)?;
+            if game.is_over() {
+                return Err(go_core::GameError::GameOver.into());
+            }
+            if game.to_move() != human {
+                return Err(SessionError::NotYourTurn);
+            }
+            if thinking {
+                return Err(SessionError::Busy);
+            }
+            match mv {
+                Move::Play { point } => {
+                    game.play(point)?;
+                }
+                Move::Pass => game.pass()?,
+            }
+            let over = game.is_over();
+            inner.generation += 1;
+            inner.thinking = !over;
+            let state = snapshot(&inner).expect("game");
+            self.sink.emit(Event::State(Box::new(state)));
+            if over {
+                return Ok(());
+            }
+            generation = inner.generation;
+        }
+        self.spawn_ai_turn(generation, Some(mv));
+        Ok(())
+    }
+
+    /// Takes back the human's last move and the AI's reply to it. Undoes
+    /// only the resignation if the game ended by resignation.
+    pub async fn undo(&self) -> Result<GameState, SessionError> {
+        let mut inner = self.inner.lock().await;
+        self.cancel_running(&mut inner).await;
+        inner.generation += 1;
+        let generation = inner.generation;
+        let human = inner.opts.human;
+        let game = inner.game.as_mut().ok_or(SessionError::NoGame)?;
+        if matches!(game.result(), Some(GameResult::Resign { .. })) {
+            game.undo();
+        } else {
+            while matches!(game.last_move(), Some((c, _)) if c != human) {
+                game.undo();
+            }
+            game.undo();
+        }
+        let n = game.move_count();
+        let ai_to_move = !game.is_over() && game.to_move() != human;
+        inner.thinking = ai_to_move;
+        inner.ratings.retain(|r| r.move_number <= n);
+        let state = snapshot(&inner).expect("game");
+        drop(inner);
+        self.sink.emit(Event::State(Box::new(state.clone())));
+        if ai_to_move {
+            self.spawn_ai_turn(generation, None);
+        }
+        Ok(state)
+    }
+
+    pub async fn resign(&self) -> Result<GameState, SessionError> {
+        let mut inner = self.inner.lock().await;
+        self.cancel_running(&mut inner).await;
+        inner.generation += 1;
+        inner.thinking = false;
+        let human = inner.opts.human;
+        inner
+            .game
+            .as_mut()
+            .ok_or(SessionError::NoGame)?
+            .resign(human)?;
+        let state = snapshot(&inner).expect("game");
+        drop(inner);
+        self.sink.emit(Event::State(Box::new(state.clone())));
+        Ok(state)
+    }
+
+    async fn cancel_running(&self, inner: &mut Inner) {
+        if let Some(id) = inner.running_query.take() {
+            if let Ok(e) = self.engine().await {
+                e.terminate(&id);
+            }
+        }
+    }
+
+    fn spawn_ai_turn(&self, generation: u64, human_move: Option<Move>) {
+        let this = self.clone();
+        tokio::spawn(async move {
+            if let Err(e) = this.ai_turn(generation, human_move).await {
+                let mut inner = this.inner.lock().await;
+                if inner.generation != generation {
+                    return; // superseded (undo / new game): stale error
+                }
+                inner.thinking = false;
+                inner.running_query = None;
+                let state = snapshot(&inner);
+                drop(inner);
+                this.sink.emit(Event::Error {
+                    message: e.to_string(),
+                });
+                if let Some(s) = state {
+                    this.sink.emit(Event::State(Box::new(s)));
+                }
+            }
+        });
+    }
+
+    /// Rates the human's last move (if any) and plays the AI's reply.
+    async fn ai_turn(&self, generation: u64, human_move: Option<Move>) -> Result<(), SessionError> {
+        let engine = self.engine().await?;
+
+        // 1. Build the query while holding the lock, then release it.
+        let (query, n, size, human, feedback) = {
+            let mut inner = self.inner.lock().await;
+            if inner.generation != generation {
+                return Ok(());
+            }
+            inner.query_seq += 1;
+            let id = format!("q{}", inner.query_seq);
+            let game = inner.game.as_ref().ok_or(SessionError::NoGame)?;
+            let n = game.move_count();
+            let size = game.size();
+            let turns = if human_move.is_some() {
+                vec![n - 1, n]
+            } else {
+                vec![n]
+            };
+            let q = Query::for_game(id.clone(), game)
+                .turns(turns)
+                .visits(inner.opts.visits);
+            inner.running_query = Some(id);
+            (q, n, size, inner.opts.human, inner.feedback.clone())
+        };
+
+        // 2. Ask KataGo (no lock held).
+        let started = tokio::time::Instant::now();
+        let results = collect_final(
+            engine
+                .analyze(query)
+                .map_err(|e| SessionError::Engine(e.to_string()))?,
+        )
+        .await
+        .map_err(|e| SessionError::Engine(e.to_string()))?;
+        let after: &Response = results
+            .last()
+            .ok_or_else(|| SessionError::Engine("KataGo returned no analysis".into()))?;
+
+        // 3. Rate the human move.
+        let mut rated = None;
+        if let Some(mv) = human_move {
+            let before = results
+                .first()
+                .filter(|r| r.turn_number + 1 == n)
+                .ok_or_else(|| SessionError::Engine("missing analysis before move".into()))?;
+            let (gtp, point) = match mv {
+                Move::Play { point } => (to_gtp(point, size), Some(point)),
+                Move::Pass => ("pass".to_string(), None),
+            };
+            let rating = coach::rate(&feedback, size, human, &gtp, before, after);
+            let cue = coach::resolve(&feedback, rating.grade);
+            let undo = coach::should_undo(&feedback, rating.grade);
+            rated = Some(RatedMove {
+                move_number: n,
+                point,
+                rating,
+                cue,
+                undone: undo,
+            });
+        }
+
+        // 4. Teaching mode: take the move back, no AI reply.
+        if let Some(r) = rated.as_ref().filter(|r| r.undone) {
+            let mut inner = self.inner.lock().await;
+            if inner.generation != generation {
+                return Ok(());
+            }
+            if let Some(g) = inner.game.as_mut() {
+                g.undo();
+            }
+            inner.thinking = false;
+            inner.running_query = None;
+            let state = snapshot(&inner).expect("game");
+            drop(inner);
+            self.sink.emit(Event::MoveRated(Box::new(r.clone())));
+            self.sink.emit(Event::State(Box::new(state)));
+            return Ok(());
+        }
+
+        // 5. Instant feedback before the AI answers.
+        let delayed = feedback.mode == Mode::Delayed;
+        if let Some(r) = rated.as_ref() {
+            let mut inner = self.inner.lock().await;
+            if inner.generation != generation {
+                return Ok(());
+            }
+            inner.ratings.push(r.clone());
+            let state = snapshot(&inner).expect("game");
+            drop(inner);
+            if !delayed {
+                self.sink.emit(Event::MoveRated(Box::new(r.clone())));
+            }
+            self.sink.emit(Event::State(Box::new(state)));
+        }
+
+        // 6. AI reply = KataGo's best move in the position after the human move.
+        let ai_choice = after.best().map(|m| m.mv.clone());
+        let ai_winrate = match human {
+            // `after` is Black-perspective; AI is the opponent.
+            Color::Black => 1.0 - after.root_info.winrate,
+            Color::White => after.root_info.winrate,
+        };
+        let elapsed = started.elapsed();
+        if elapsed < self.timing.ai_delay {
+            tokio::time::sleep(self.timing.ai_delay - elapsed).await;
+        }
+
+        let mut inner = self.inner.lock().await;
+        if inner.generation != generation {
+            return Ok(());
+        }
+        inner.running_query = None;
+        let game = inner.game.as_mut().ok_or(SessionError::NoGame)?;
+        if game.move_count() >= RESIGN_MIN_MOVES && ai_winrate < RESIGN_WINRATE {
+            game.resign(human.opponent())?;
+        } else {
+            match ai_choice.as_deref().map(|m| from_gtp(m, size)) {
+                Some(Ok(Some(p))) => {
+                    if game.play(p).is_err() {
+                        // Should not happen (same rules as KataGo); pass instead
+                        // of getting stuck.
+                        log::warn!("KataGo suggested illegal move {ai_choice:?}");
+                        game.pass()?;
+                    }
+                }
+                _ => game.pass()?,
+            }
+        }
+        inner.thinking = false;
+        let state = snapshot(&inner).expect("game");
+        drop(inner);
+        self.sink.emit(Event::State(Box::new(state)));
+        if delayed {
+            if let Some(r) = rated {
+                self.sink.emit(Event::MoveRated(Box::new(r)));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn snapshot(inner: &Inner) -> Option<GameState> {
+    let game = inner.game.as_ref()?;
+    let (last_move, last_was_pass) = match game.last_move() {
+        Some((_, Move::Play { point })) => (Some(point), false),
+        Some((_, Move::Pass)) => (None, true),
+        None => (None, false),
+    };
+    let last_rating = inner.ratings.last().map(|r| &r.rating);
+    Some(GameState {
+        size: game.size(),
+        komi: game.komi(),
+        stones: game.board().rows(),
+        to_move: game.to_move(),
+        human: inner.opts.human,
+        move_number: game.move_count(),
+        last_move,
+        last_was_pass,
+        captures_black: game.captures_by(Color::Black),
+        captures_white: game.captures_by(Color::White),
+        result: game.result(),
+        thinking: inner.thinking,
+        ratings: inner.ratings.clone(),
+        winrate: last_rating.map(|r| r.winrate_after),
+        score_lead: last_rating.map(|r| r.score_lead_after),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use coach::Grade;
+    use engine::{EngineError, FakeEngine, MoveInfo, RootInfo};
+    use std::sync::Mutex as StdMutex;
+
+    #[derive(Default)]
+    struct Recorder(StdMutex<Vec<Event>>);
+
+    impl EventSink for Recorder {
+        fn emit(&self, event: Event) {
+            self.0.lock().unwrap().push(event);
+        }
+    }
+
+    impl Recorder {
+        fn rated(&self) -> Vec<RatedMove> {
+            self.0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter_map(|e| match e {
+                    Event::MoveRated(r) => Some((**r).clone()),
+                    _ => None,
+                })
+                .collect()
+        }
+        fn errors(&self) -> Vec<String> {
+            self.0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter_map(|e| match e {
+                    Event::Error { message } => Some(message.clone()),
+                    _ => None,
+                })
+                .collect()
+        }
+        fn kinds(&self) -> Vec<&'static str> {
+            self.0
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|e| match e {
+                    Event::State(_) => "state",
+                    Event::MoveRated(_) => "rated",
+                    Event::Error { .. } => "error",
+                })
+                .collect()
+        }
+    }
+
+    fn resp(turn: usize, to_move: &str, black_lead: f64, best: &str) -> Response {
+        Response {
+            id: String::new(),
+            turn_number: turn,
+            is_during_search: false,
+            move_infos: vec![MoveInfo {
+                mv: best.into(),
+                visits: 100,
+                winrate: 0.5,
+                score_lead: black_lead,
+                prior: 0.5,
+                order: 0,
+                pv: vec![],
+            }],
+            root_info: RootInfo {
+                winrate: 0.5,
+                score_lead: black_lead,
+                visits: 100,
+                current_player: to_move.into(),
+            },
+            policy: None,
+            ownership: None,
+        }
+    }
+
+    /// Fake KataGo: the best move is always "E5" (or "D4" if E5 is taken),
+    /// and any human move other than E5/D4 loses `loss` points.
+    fn fake(loss: f64) -> FakeEngine {
+        FakeEngine::new(move |q: &Query| {
+            let turns = q.analyze_turns.clone().unwrap_or_default();
+            let played: Vec<&str> = q.moves.iter().map(|m| m[1].as_str()).collect();
+            let best_for = |t: usize| {
+                if played[..t].contains(&"E5") {
+                    "D4"
+                } else {
+                    "E5"
+                }
+            };
+            Ok(turns
+                .iter()
+                .map(|&t| {
+                    let to_move = if t % 2 == 0 { "B" } else { "W" };
+                    let lead = if t == 0 {
+                        0.0
+                    } else {
+                        let last = played[t - 1];
+                        if last == "E5" || last == "D4" {
+                            0.0
+                        } else if t % 2 == 1 {
+                            -loss
+                        } else {
+                            loss
+                        }
+                    };
+                    resp(t, to_move, lead, best_for(t))
+                })
+                .collect())
+        })
+    }
+
+    async fn session(engine: FakeEngine, mode: Mode) -> (Session, Arc<Recorder>) {
+        let rec = Arc::new(Recorder::default());
+        let fb = FeedbackConfig {
+            mode,
+            min_grade: Grade::Brilliant,
+            ..FeedbackConfig::default()
+        };
+        let s = Session::new(
+            rec.clone(),
+            fb,
+            Timing {
+                ai_delay: Duration::ZERO,
+            },
+        );
+        s.set_engine(Arc::new(engine)).await;
+        (s, rec)
+    }
+
+    async fn settle(s: &Session) {
+        for _ in 0..200 {
+            if !s.state().await.unwrap().thinking {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        panic!("session still thinking");
+    }
+
+    fn p(x: u8, y: u8) -> Point {
+        Point::new(x, y)
+    }
+
+    #[tokio::test]
+    async fn good_move_is_rated_and_ai_replies() {
+        let (s, rec) = session(fake(0.0), Mode::Instant).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        s.play(p(4, 4)).await.unwrap(); // E5 on 9x9
+        settle(&s).await;
+        let st = s.state().await.unwrap();
+        assert_eq!(st.move_number, 2);
+        assert_eq!(st.stones[5][3], Some(Color::White), "AI played D4");
+        let rated = rec.rated();
+        assert_eq!(rated.len(), 1);
+        assert_eq!(rated[0].rating.grade, Grade::Excellent);
+        assert_eq!(rated[0].move_number, 1);
+        assert_eq!(st.ratings.len(), 1);
+        assert!(rec.errors().is_empty());
+    }
+
+    #[tokio::test]
+    async fn blunder_gets_blunder_cue() {
+        let (s, rec) = session(fake(10.0), Mode::Instant).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        s.play(p(0, 0)).await.unwrap();
+        settle(&s).await;
+        let r = &rec.rated()[0];
+        assert_eq!(r.rating.grade, Grade::Blunder);
+        let cue = r.cue.as_ref().unwrap();
+        assert_eq!(cue.repeat, 3);
+        assert_eq!(cue.sound.as_deref(), Some("buzz"));
+    }
+
+    #[tokio::test]
+    async fn instant_rates_before_ai_move_delayed_after() {
+        let (s, rec) = session(fake(0.0), Mode::Instant).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        let k = rec.kinds();
+        let rated_at = k.iter().position(|e| *e == "rated").unwrap();
+        assert!(
+            rated_at < k.len() - 1,
+            "instant: rating before final state {k:?}"
+        );
+
+        let (s, rec) = session(fake(0.0), Mode::Delayed).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        let k = rec.kinds();
+        assert_eq!(k.last(), Some(&"rated"), "delayed: rating comes last {k:?}");
+    }
+
+    #[tokio::test]
+    async fn teaching_mode_takes_back_blunders() {
+        let (s, rec) = session(fake(10.0), Mode::Teaching).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        s.play(p(0, 0)).await.unwrap();
+        settle(&s).await;
+        let st = s.state().await.unwrap();
+        assert_eq!(st.move_number, 0, "move was taken back, AI did not reply");
+        assert_eq!(st.stones[0][0], None);
+        assert!(rec.rated()[0].undone);
+        // A good move is kept.
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        assert_eq!(s.state().await.unwrap().move_number, 2);
+    }
+
+    #[tokio::test]
+    async fn off_mode_has_no_cue() {
+        let (s, rec) = session(fake(10.0), Mode::Off).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        s.play(p(0, 0)).await.unwrap();
+        settle(&s).await;
+        assert!(rec.rated()[0].cue.is_none());
+    }
+
+    #[tokio::test]
+    async fn rejects_moves_out_of_turn_and_illegal_moves() {
+        let (s, _) = session(fake(0.0), Mode::Instant).await;
+        assert_eq!(s.play(p(0, 0)).await, Err(SessionError::NoGame));
+        s.new_game(NewGame::default()).await.unwrap();
+        s.play(p(4, 4)).await.unwrap();
+        // AI may still be thinking -> Busy or NotYourTurn.
+        let r = s.play(p(1, 1)).await;
+        assert!(
+            matches!(r, Err(SessionError::Busy | SessionError::NotYourTurn)),
+            "{r:?}"
+        );
+        settle(&s).await;
+        assert!(matches!(
+            s.play(p(4, 4)).await,
+            Err(SessionError::Game(go_core::GameError::Illegal(_)))
+        ));
+    }
+
+    #[tokio::test]
+    async fn ai_moves_first_when_human_is_white() {
+        let (s, rec) = session(fake(0.0), Mode::Instant).await;
+        s.new_game(NewGame {
+            human: Color::White,
+            ..NewGame::default()
+        })
+        .await
+        .unwrap();
+        settle(&s).await;
+        let st = s.state().await.unwrap();
+        assert_eq!(st.move_number, 1);
+        assert_eq!(st.stones[4][4], Some(Color::Black));
+        assert_eq!(st.to_move, Color::White);
+        assert!(rec.rated().is_empty());
+    }
+
+    #[tokio::test]
+    async fn undo_returns_to_human_turn_and_drops_rating() {
+        let (s, _) = session(fake(0.0), Mode::Instant).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        let st = s.undo().await.unwrap();
+        assert_eq!(st.move_number, 0);
+        assert!(st.ratings.is_empty());
+        assert_eq!(st.to_move, Color::Black);
+    }
+
+    #[tokio::test]
+    async fn engine_errors_are_reported_and_unblock() {
+        let engine = FakeEngine::new(|_| Err(EngineError::Died));
+        let (s, rec) = session(engine, Mode::Instant).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        assert_eq!(rec.errors().len(), 1);
+        assert!(!s.state().await.unwrap().thinking);
+    }
+
+    #[tokio::test]
+    async fn pass_pass_ends_game() {
+        // Fake AI always passes.
+        let engine = FakeEngine::new(|q: &Query| {
+            Ok(q.analyze_turns
+                .clone()
+                .unwrap()
+                .iter()
+                .map(|&t| resp(t, if t % 2 == 0 { "B" } else { "W" }, 0.0, "pass"))
+                .collect())
+        });
+        let (s, _) = session(engine, Mode::Instant).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await; // AI passed
+        s.pass().await.unwrap();
+        let st = s.state().await.unwrap();
+        assert!(st.result.is_some());
+        assert!(!st.thinking);
+    }
+
+    /// Full pipeline against real KataGo. Run with:
+    /// `cargo test -p kiai -- --ignored live_game`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn live_game_rates_moves_with_real_katago() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let dirs = crate::paths::Dirs {
+            exe_dir: None,
+            resource_dir: None,
+            data_dir: std::env::temp_dir().join("kiai-live-test"),
+        };
+        let cfg = crate::paths::katago_config(&dirs).expect("katago available");
+        assert!(cfg.binary.starts_with(&root) || cfg.binary.is_file());
+        let kg = engine::KataGo::spawn(&cfg).unwrap();
+        tokio::time::timeout(Duration::from_secs(600), kg.wait_ready())
+            .await
+            .unwrap()
+            .unwrap();
+        let rec = Arc::new(Recorder::default());
+        let s = Session::new(
+            rec.clone(),
+            FeedbackConfig {
+                min_grade: Grade::Brilliant,
+                ..FeedbackConfig::default()
+            },
+            Timing {
+                ai_delay: Duration::ZERO,
+            },
+        );
+        s.set_engine(Arc::new(kg)).await;
+        s.new_game(NewGame {
+            visits: 100,
+            ..NewGame::default()
+        })
+        .await
+        .unwrap();
+
+        // Tengen (E5) is a fine first move on 9x9; A1 later is a clear blunder.
+        s.play(p(4, 4)).await.unwrap();
+        for _ in 0..3000 {
+            if !s.state().await.unwrap().thinking {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let first = rec.rated()[0].clone();
+        assert!(first.rating.grade <= Grade::Good, "{first:?}");
+        assert_eq!(s.state().await.unwrap().move_number, 2);
+
+        let st = s.state().await.unwrap();
+        let corner = if st.stones[8][0].is_none() {
+            p(0, 8)
+        } else {
+            p(8, 0)
+        };
+        s.play(corner).await.unwrap();
+        for _ in 0..3000 {
+            if !s.state().await.unwrap().thinking {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let second = rec.rated()[1].clone();
+        eprintln!("first: {:?}\nsecond: {:?}", first.rating, second.rating);
+        assert!(second.rating.point_loss > 1.0, "{second:?}");
+        assert!(second.rating.grade >= Grade::Inaccuracy, "{second:?}");
+        assert!(rec.errors().is_empty(), "{:?}", rec.errors());
+    }
+
+    #[tokio::test]
+    async fn resign() {
+        let (s, _) = session(fake(0.0), Mode::Instant).await;
+        s.new_game(NewGame::default()).await.unwrap();
+        let st = s.resign().await.unwrap();
+        assert_eq!(
+            st.result,
+            Some(GameResult::Resign {
+                winner: Color::White
+            })
+        );
+    }
+}

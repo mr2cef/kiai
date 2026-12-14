@@ -5,7 +5,7 @@
 #   katago/<backend>/                            (full extracted release)
 #   katago/models/<net>.bin.gz
 #
-# Usage: scripts/fetch-katago.sh [--backend opencl|eigen|eigenavx2|cuda] [--model b18] [--no-model]
+# Usage: scripts/fetch-katago.sh [--backend opencl|eigen|eigenavx2|cuda] [--model b18] [--no-model] [--no-binary]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -13,12 +13,14 @@ LOCK="$ROOT/scripts/katago.lock"
 BACKEND="opencl"
 MODEL="b18"
 WITH_MODEL=1
+WITH_BINARY=1
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --backend) BACKEND="$2"; shift 2 ;;
     --model) MODEL="$2"; shift 2 ;;
     --no-model) WITH_MODEL=0; shift ;;
+    --no-binary) WITH_BINARY=0; shift ;;
     -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -70,7 +72,9 @@ case "$(uname -s)" in
   *) die "unsupported OS $(uname -s); on Windows use scripts/fetch-katago.ps1" ;;
 esac
 
-if [[ "$OS" == "macos" ]]; then
+if [[ "$WITH_BINARY" == 0 ]]; then
+  echo "skipping KataGo binary (--no-binary)"
+elif [[ "$OS" == "macos" ]]; then
   # No official macOS binaries: use Homebrew's build (Metal/OpenCL).
   command -v brew >/dev/null || die "install Homebrew, then: brew install katago"
   brew list katago >/dev/null 2>&1 || die "run: brew install katago"
