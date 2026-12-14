@@ -65,7 +65,7 @@ Guiding principles:
 | 2.4 | S | `fire_on` provisional/final + `max_wait_ms` timeout | The signal never fires twice for one move |
 | 2.5 | S | Urgent-move cue (before the player moves) | Toggle works. It is not played when off |
 | 2.6 | M | Heartbeat background with bpm from winrate, smooth transitions | No audio glitches. Toggle works |
-| 2.7 | M | Rank-adjustable AI: policy sampling, KaTrain-style "pick" (kyu and dan ranks: 20k … 4d) | The strength levels differ measurably in self-play (point loss per move) |
+| 2.7 | M | Rank-adjustable AI: policy sampling, KaTrain-style "pick": every rank 20k … 9d plus full strength | The strength levels differ measurably in self-play (point loss per move) |
 | 2.8 | S | First-start wizard: download the model with a progress bar, pick a backend (OpenCL/CPU) | Fresh install without a model → wizard → playable |
 
 ## M3: Review (≈ 2 weeks)

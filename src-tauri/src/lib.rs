@@ -68,7 +68,10 @@ fn app_info(load: State<'_, FeedbackLoad>) -> AppInfo {
         name: "Kiai",
         version: env!("CARGO_PKG_VERSION"),
         board_sizes: go_core::SUPPORTED_SIZES,
-        ai_levels: coach::ai_styles::LEVELS.map(String::from).to_vec(),
+        ai_levels: coach::ai_styles::levels()
+            .into_iter()
+            .map(String::from)
+            .collect(),
         feedback_errors: load.errors.clone(),
         feedback_warnings: load.warnings.clone(),
     }

@@ -7,9 +7,9 @@
 //! levels answer ataris and similar forcing moves.
 //!
 //! `n = legal moves × pick_fraction(rank)`; see the table in
-//! `docs/ARCHITECTURE.md` ("AI opponent"). Around 4 dan the AI looks at
-//! every legal move, i.e. it plays the policy net's favourite without
-//! search. Stronger than that is [`AiStrength::Full`].
+//! `docs/ARCHITECTURE.md` ("AI opponent"). At 9 dan the AI looks at every
+//! legal move, i.e. it plays the policy net's favourite without search.
+//! Stronger than that is [`AiStrength::Full`] (search on top).
 
 use go_core::{Move, Point};
 use serde::{Deserialize, Serialize};
@@ -72,16 +72,17 @@ impl From<Rank> for String {
     }
 }
 
-/// The selectable levels, weakest first.
-pub const LEVELS: [Rank; 7] = [
-    Rank::Kyu(20),
-    Rank::Kyu(15),
-    Rank::Kyu(10),
-    Rank::Kyu(5),
-    Rank::Kyu(1),
-    Rank::Dan(2),
-    Rank::Dan(4),
-];
+/// Weakest selectable rank.
+pub const WEAKEST_KYU: u8 = 20;
+
+/// The selectable ranks, weakest first: 20k … 1k, 1d … 9d.
+pub fn levels() -> Vec<Rank> {
+    (1..=WEAKEST_KYU)
+        .rev()
+        .map(Rank::Kyu)
+        .chain((1..=9).map(Rank::Dan))
+        .collect()
+}
 
 /// Policy share at which the top move is always played.
 pub const OVERRIDE_POLICY: f64 = 0.8;
@@ -104,10 +105,18 @@ impl AiStrength {
     }
 }
 
-/// Fraction of the legal moves the AI looks at: 0.6 at 1k, halving every
-/// 5 ranks weaker (≈ 0.04 at 20k), doubling every 5 stronger (1.0 ≈ 4d).
+/// Fraction of the legal moves the AI looks at.
+///
+/// - Kyu: 0.6 at 1k, halving every 5 ranks weaker (≈ 0.04 at 20k).
+/// - Dan: rising linearly from 0.6 at 1k to 1.0 at 9d, so every dan rank
+///   differs and 9d is the pure policy.
 pub fn pick_fraction(rank: Rank) -> f64 {
-    (0.6 * 2f64.powf(-(rank.kyu_scale() - 1.0) / 5.0)).min(1.0)
+    let r = rank.kyu_scale(); // 1k = 1, 9d = -8
+    if r >= 1.0 {
+        0.6 * 2f64.powf(-(r - 1.0) / 5.0)
+    } else {
+        (0.6 + 0.4 * (1.0 - r) / 9.0).min(1.0)
+    }
 }
 
 /// Small deterministic PRNG (SplitMix64), so tests are reproducible and no
@@ -202,10 +211,11 @@ mod tests {
         assert!((pick_fraction(Rank::Kyu(1)) - 0.6).abs() < 1e-9);
         assert!((pick_fraction(Rank::Kyu(6)) - 0.3).abs() < 1e-9);
         assert!(pick_fraction(Rank::Kyu(20)) < 0.05);
-        assert!(pick_fraction(Rank::Dan(1)) > pick_fraction(Rank::Kyu(1)));
-        assert!(pick_fraction(Rank::Dan(2)) < 1.0);
-        assert_eq!(pick_fraction(Rank::Dan(4)), 1.0);
-        assert_eq!(pick_fraction(Rank::Dan(9)), 1.0);
+        assert!((pick_fraction(Rank::Dan(9)) - 1.0).abs() < 1e-9);
+        let all: Vec<f64> = levels().into_iter().map(pick_fraction).collect();
+        for w in all.windows(2) {
+            assert!(w[0] < w[1], "every rank is distinct and stronger: {all:?}");
+        }
     }
 
     #[test]
@@ -232,7 +242,8 @@ mod tests {
     #[test]
     fn stronger_levels_pick_better_moves_on_average() {
         let policy = ranked_policy();
-        let avg: Vec<f64> = LEVELS
+        let ranks: Vec<Rank> = levels().into_iter().step_by(4).collect(); // 20k 16k … 
+        let avg: Vec<f64> = ranks
             .iter()
             .map(|&rank| {
                 let mut rng = Rng::new(42);
@@ -242,14 +253,9 @@ mod tests {
                 total as f64 / 2000.0
             })
             .collect();
-        // The last level (4d) and 2d may both see (almost) every move.
         for w in avg.windows(2) {
-            assert!(
-                w[0] >= w[1],
-                "weaker level must not pick better moves: {avg:?}"
-            );
+            assert!(w[0] > w[1], "{ranks:?} must get stronger: {avg:?}");
         }
-        assert!(avg[0] > avg[4] && avg[4] > avg[6], "{avg:?}");
     }
 
     #[test]

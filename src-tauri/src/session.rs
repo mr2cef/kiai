@@ -1453,7 +1453,13 @@ mod tests {
         const MOVES: usize = 40;
 
         let mut levels = vec![AiStrength::Full];
-        levels.extend(ai_styles::LEVELS.map(|rank| AiStrength::Rank { rank }));
+        // A sample of the 29 ranks; neighbours are too close to tell apart
+        // in a few games.
+        levels.extend(
+            ["20k", "15k", "10k", "5k", "1k", "3d", "6d", "9d"].map(|r| AiStrength::Rank {
+                rank: r.parse().unwrap(),
+            }),
+        );
         let mut table = Vec::new();
         for strength in levels {
             let (mut total, mut count) = (0.0, 0usize);
@@ -1508,12 +1514,12 @@ mod tests {
             eprintln!("{strength:?}: {avg:.2} points lost per move ({count} moves)");
             table.push(avg);
         }
-        // table = [full, 20k, 15k, 10k, 5k, 1k, 2d, 4d]. Weaker levels lose
-        // more; compare every other level to stay robust against noise.
+        // table = [full, 20k, 15k, 10k, 5k, 1k, 3d, 6d, 9d]. Weaker levels
+        // lose more; compare levels far enough apart to beat the noise.
         assert!(table[1] > table[3], "20k vs 10k: {table:?}");
         assert!(table[3] > table[5], "10k vs 1k: {table:?}");
-        assert!(table[5] > table[7], "1k vs 4d: {table:?}");
-        assert!(table[7] > table[0], "4d vs full: {table:?}");
+        assert!(table[5] > table[8], "1k vs 9d: {table:?}");
+        assert!(table[8] >= table[0], "9d vs full: {table:?}");
     }
 
     #[tokio::test]

@@ -55,14 +55,17 @@ docs/
 ## AI opponent
 
 - **Full strength:** play the top `moveInfos` entry after search.
-- **Rank levels** (`coach::ai_styles`, KaTrain-style "pick"): the AI looks at `n` random legal moves and plays the one the policy net (`includePolicy: true`) likes best. `n = legal moves × 0.6 × 2^(-(r − 1)/5)`, where `r` is the rank on one scale (1k = 1, 1d = 0, 2d = −1 …). A move with policy ≥ 0.8 is always played, and pass is played when it is the policy's top move.
-- Levels: 20k, 15k, 10k, 5k, 1k, 2d, 4d. At about 4d the AI sees every move, so it plays the raw policy without search. The rank labels are rough; they are not calibrated against human players.
+- **Rank levels** (`coach::ai_styles`, KaTrain-style "pick"): the AI looks at `n` random legal moves and plays the one the policy net (`includePolicy: true`) likes best. A move with policy ≥ 0.8 is always played, and pass is played when it is the policy's top move.
+- Every rank from 20k to 9d is selectable (29 levels), plus full strength. `n = legal moves × pick_fraction(rank)`:
+  - kyu: `0.6 × 2^(-(k − 1)/5)`, i.e. 0.6 at 1k, halving every 5 ranks (≈ 0.04 at 20k)
+  - dan: linear from 0.6 (1k) to 1.0 (9d). 9d sees every move, so it plays the raw policy without search. Only "full strength" adds search.
+- The rank labels are rough. They are not calibrated against human players.
 
-Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 40 moves per level, point loss judged at 100 visits). Neighbouring levels can swap places between runs, because 4 games are noisy:
+Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 40 moves per sampled level, point loss judged at 100 visits). The kyu range separates clearly. Below about 1 point per move (1k and stronger), 4 games on 9×9 are too noisy to order the dan ranks; a 19×19 calibration with more games is open work.
 
-| Level | 20k | 15k | 10k | 5k | 1k | 2d | 4d | Full |
-|---|---|---|---|---|---|---|---|---|
-| Points lost per move | 7.5 | 2.8–4.1 | 3.0–3.6 | 1.2–1.7 | 0.6–0.7 | 0.33 | 0.03 | 0.03–0.16 |
+| Level | 20k | 15k | 10k | 5k | 1k | 3d | 6d | 9d | Full |
+|---|---|---|---|---|---|---|---|---|---|
+| Points lost per move | 6.7 | 3.6 | 2.6 | 2.0 | 0.4 | 0.16 | 0.42 | 0.03 | 0.02 |
 
 ## The "single binary" question
 
