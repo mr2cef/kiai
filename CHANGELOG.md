@@ -3,6 +3,8 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-15
 ### Added
 - Project docs: README, architecture, feedback model, roadmap, ADR 0001.
 - Development plan; configurable per-grade move signals in feedback model.
@@ -28,3 +30,6 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - M3: variations in the review: try moves, make main line, delete; ratings saved to SGF as comments.
 - Sounds: 58 CC0 recordings replace the synthesized cues; every cue, the heartbeat and the new stone-placement sound can use any of them (settings list with ▶ preview).
 - Fix: the feedback settings dialog crashed on open. Audio device errors are shown; Linux packages depend on the GStreamer good plugins.
+
+[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/mr2cef/kiai/releases/tag/v0.1.0
