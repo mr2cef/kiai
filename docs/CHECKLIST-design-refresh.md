@@ -6,6 +6,28 @@ is merged.
 
 Start: `pnpm tauri dev` (after `pnpm install` and `scripts/fetch-katago.sh`).
 
+## Sounds: verdict 2026-12-16
+
+**All sounds are bad, Kaya and Kosmos alike.** The synthesized approach
+(`scripts/synth-sounds.py`, numpy modal/FM synthesis) does not reach the
+quality we want. Do not tweak the generator further. Pick a new approach:
+
+- [ ] Decide the direction:
+  - **Real recordings**: a real stone on a real board, bells, bowls. Either
+    record them yourself or download CC0 files (Freesound with the CC0
+    filter, needs a login). Check the license of every file before committing.
+  - **A professional royalty-free pack** whose license allows shipping it
+    inside an app. Check that it may be redistributed in an open-source repo.
+  - **Fewer sounds**: maybe only a good stone sound and one or two quiet cues.
+    Everything else visual only.
+- [ ] Then replace the files and keep the names (`stone_kaya`, `rin`, … or
+      the `cosmos_*` twins). Presets and the `sound_set` switch keep working.
+- [ ] Drop whatever is not used: the synth script, a whole set, the
+      `sound_set` switch. Update ADR 0004.
+
+The items below were the plan for checking the Kosmos set. They are
+obsolete until there are new sounds.
+
 ## Kosmos sound set
 
 Switch: side panel, bottom, **Kaya | Kosmos** (or Settings → Sound).
@@ -31,7 +53,7 @@ with libvorbis), commit the `.ogg`.
 
 ## Kaya sound set
 
-- [ ] Still "fad"? Keep it as the default, or make Kosmos the default?
+- [x] Judged: bad (see the verdict above).
 
 ## End of game (dead stones)
 
