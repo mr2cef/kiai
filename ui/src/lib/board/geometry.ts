@@ -40,3 +40,22 @@ export function stoneAngle(x: number, y: number): number {
   const h = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
   return Math.round((h - Math.floor(h)) * 180);
 }
+
+/** Largest offset of a stone from its intersection, in grid units. */
+export const MAX_JITTER = 0.035;
+
+/**
+ * Stable small offset for the stone at x, y, so stones sit slightly
+ * irregularly like on a real board. The same point always gets the same
+ * offset; `MAX_JITTER` bounds each axis.
+ */
+export function stoneJitter(x: number, y: number): { dx: number; dy: number } {
+  const h = (a: number, b: number) => {
+    const v = Math.sin(x * a + y * b) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  return {
+    dx: (h(39.346, 11.135) * 2 - 1) * MAX_JITTER,
+    dy: (h(73.156, 52.235) * 2 - 1) * MAX_JITTER,
+  };
+}

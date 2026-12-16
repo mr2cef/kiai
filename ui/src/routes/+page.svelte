@@ -266,6 +266,7 @@
   }
 
   function status(g: GameState): string {
+    if (g.counting) return "KataGo is counting";
     if (g.result) return resultText(g);
     if (g.thinking) return "KataGo is thinking";
     if (g.toMove === g.human)
@@ -308,6 +309,8 @@
           {ghost}
           {flash}
           onplay={play}
+          ko={game.ko}
+          ownership={game.ownership}
         />
       {:else}
         <Board
@@ -398,7 +401,7 @@
         {/if}
 
         <section class="status" class:over={!!game.result}>
-          {#if game.thinking}<span class="pulse"></span>{/if}
+          {#if game.thinking || game.counting}<span class="pulse"></span>{/if}
           {status(game)}
           <span class="faint num move">Move {game.moveNumber}</span>
         </section>

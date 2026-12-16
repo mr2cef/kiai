@@ -1,7 +1,12 @@
 <script lang="ts">
   import type { Color, Point, RatedMove } from "../types";
   import { GRADE_COLOR } from "../feedback/grades";
-  import { columnLabels, starPoints, stoneAngle } from "./geometry";
+  import {
+    columnLabels,
+    starPoints,
+    stoneAngle,
+    stoneJitter,
+  } from "./geometry";
 
   type Props = {
     size: number;
@@ -23,6 +28,8 @@
     marks?: { point: Point; color: string }[];
     /** Dims the board (e.g. behind the welcome screen). */
     dim?: boolean;
+    /** Points the player may not take because of ko (marked, not playable). */
+    ko?: Point[];
   };
 
   let {
@@ -38,7 +45,10 @@
     hint = null,
     marks = [],
     dim = false,
+    ko = [],
   }: Props = $props();
+
+  const isKo = (p: Point) => ko.some((k) => k.x === p.x && k.y === p.y);
 
   // Unique ids for the SVG defs of this board instance.
   const uid = $props.id();
@@ -103,7 +113,7 @@
 
   function click(e: PointerEvent) {
     const p = toPoint(e);
-    if (p && ghost && stones[p.y][p.x] == null) onplay(p);
+    if (p && ghost && stones[p.y][p.x] == null && !isKo(p)) onplay(p);
   }
 </script>
 
@@ -273,9 +283,10 @@
       {#each stones as row, y (y)}
         {#each row as c, x (x)}
           {#if c}
+            {@const j = stoneJitter(x, y)}
             <circle
-              cx={x + 0.07}
-              cy={y + 0.1}
+              cx={x + j.dx + 0.07}
+              cy={y + j.dy + 0.1}
               r={R}
               fill="#2a1a08"
               opacity="0.55"
@@ -288,7 +299,11 @@
     {#each stones as row, y (y)}
       {#each row as c, x (x)}
         {#if c}
-          <g class="stone">
+          {@const j = stoneJitter(x, y)}
+          <g
+            class="stone"
+            transform={`translate(${j.dx.toFixed(3)} ${j.dy.toFixed(3)})`}
+          >
             <circle cx={x} cy={y} r={R} fill={url(c)} />
             {#if c === "white"}
               <circle
@@ -390,7 +405,18 @@
       />
     {/if}
 
-    {#if ghost && hover && stones[hover.y][hover.x] == null}
+    {#each ko as p (`k${p.x},${p.y}`)}
+      <rect
+        x={p.x - 0.17}
+        y={p.y - 0.17}
+        width="0.34"
+        height="0.34"
+        class="ko"
+        pointer-events="none"
+      />
+    {/each}
+
+    {#if ghost && hover && stones[hover.y][hover.x] == null && !isKo(hover)}
       <circle
         cx={hover.x}
         cy={hover.y}
@@ -491,6 +517,12 @@
     fill: #2a1c0c;
     text-anchor: middle;
     pointer-events: none;
+  }
+  .ko {
+    fill: none;
+    stroke: #3a250e;
+    stroke-width: 0.045;
+    opacity: 0.75;
   }
   .dot {
     stroke: rgba(0, 0, 0, 0.35);

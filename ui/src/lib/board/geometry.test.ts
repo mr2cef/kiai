@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { columnLabels, gtpName, starPoints, stoneAngle } from "./geometry";
+import {
+  MAX_JITTER,
+  columnLabels,
+  gtpName,
+  starPoints,
+  stoneAngle,
+  stoneJitter,
+} from "./geometry";
 
 describe("geometry", () => {
   it("has 5 star points on 9x9 and 13x13, 9 on 19x19", () => {
@@ -22,6 +29,14 @@ describe("geometry", () => {
       const a = stoneAngle(i, 2 * i);
       expect(a).toBeGreaterThanOrEqual(0);
       expect(a).toBeLessThanOrEqual(180);
+    }
+  });
+  it("offsets each stone a little, the same way every time", () => {
+    expect(stoneJitter(5, 7)).toEqual(stoneJitter(5, 7));
+    for (let i = 0; i < 50; i++) {
+      const { dx, dy } = stoneJitter(i, 3 * i + 1);
+      expect(Math.abs(dx)).toBeLessThanOrEqual(MAX_JITTER);
+      expect(Math.abs(dy)).toBeLessThanOrEqual(MAX_JITTER);
     }
   });
 });
