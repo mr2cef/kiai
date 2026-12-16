@@ -3,7 +3,11 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- A game that ends by two passes is now counted with dead stones removed: KataGo's ownership of the final position decides which stones are dead, and the board shows territory and dead stones. Before, dead stones counted as alive.
+
 ### Changed
+- Ko points are marked on the board and cannot be clicked; stones sit slightly off their intersection like on a real board; animations respect "reduce motion".
 - New "ink & kaya" design: dark warm surfaces, bundled Inter and Cormorant Garamond typefaces, 気合 logo, kaya board with wood grain, slate and clamshell stones with shadows and a placement animation, muted grade colours (ADR 0004).
 - Play screen: player rows with the side to move, win-chance bar, grade card, quiet move list; "New game" is a dialog with segmented choices and a strength slider (20k … 9d, full).
 - Review, feedback settings and the engine wizard redesigned in the same style.

@@ -65,6 +65,14 @@ export type GameState = {
   heartbeat: HeartbeatCue | null;
   /** Played when moveNumber grows (not on a pass). */
   stoneSound: Cue | null;
+  /** Empty points the human may not play because of ko. */
+  ko: Point[];
+  /** KataGo is counting a game that ended by two passes. */
+  counting: boolean;
+  /** After the count: row-major, +1 = Black owns, −1 = White owns. */
+  ownership: number[] | null;
+  /** After the count: stones judged dead. */
+  dead: Point[];
 };
 
 export type HeartbeatCue = { sound: string; bpm: number; volume: number };

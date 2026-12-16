@@ -292,16 +292,7 @@ impl Game {
             captured: 0,
         });
         if previous_was_pass {
-            let score = self.score_area();
-            let lead = score.black_lead();
-            self.result = Some(GameResult::Score {
-                winner: match lead {
-                    l if l > 0.0 => Some(Color::Black),
-                    l if l < 0.0 => Some(Color::White),
-                    _ => None,
-                },
-                margin: lead.abs(),
-            });
+            self.result = Some(score_result(self.score_area()));
         }
         Ok(())
     }
@@ -335,36 +326,31 @@ impl Game {
     }
 
     /// Tromp-Taylor area score: stones plus empty regions that touch only one
-    /// color. Dead stones are *not* removed (KataGo's ownership handles that
-    /// at a higher level).
+    /// color. Dead stones count as alive; see [`Game::score_area_without`].
     pub fn score_area(&self) -> Score {
-        let b = self.board();
-        let size = b.size() as usize;
-        let mut black = 0usize;
-        let mut white = 0usize;
-        let mut visited = vec![false; size * size];
-        for (p, c) in b.points() {
-            match c {
-                Some(Color::Black) => black += 1,
-                Some(Color::White) => white += 1,
-                None => {
-                    let i = p.y as usize * size + p.x as usize;
-                    if visited[i] {
-                        continue;
-                    }
-                    let (region, touches_b, touches_w) = empty_region(b, p, &mut visited);
-                    match (touches_b, touches_w) {
-                        (true, false) => black += region,
-                        (false, true) => white += region,
-                        _ => {}
-                    }
-                }
+        score_board(self.board(), self.komi)
+    }
+
+    /// Area score after removing `dead` stones from the board. Points that
+    /// hold no stone are ignored.
+    pub fn score_area_without(&self, dead: &[Point]) -> Score {
+        let mut b = self.board().clone();
+        for &p in dead {
+            if b.contains(p) {
+                b.set(p, None);
             }
         }
-        Score {
-            black: black as f32,
-            white: white as f32 + self.komi,
+        score_board(&b, self.komi)
+    }
+
+    /// Recounts a game that ended by two passes with `dead` stones removed
+    /// and returns the new result. Does nothing after a resignation or
+    /// before the game is over.
+    pub fn rescore(&mut self, dead: &[Point]) -> Option<GameResult> {
+        if let Some(GameResult::Score { .. }) = self.result {
+            self.result = Some(score_result(self.score_area_without(dead)));
         }
+        self.result
     }
 
     fn try_place(&self, p: Point) -> Result<(Board, Placement), GameError> {
@@ -381,6 +367,49 @@ impl Game {
             return Err(IllegalMove::Ko.into());
         }
         Ok((board, placement))
+    }
+}
+
+/// Tromp-Taylor area score of `b`, komi added for White.
+fn score_board(b: &Board, komi: f32) -> Score {
+    let size = b.size() as usize;
+    let mut black = 0usize;
+    let mut white = 0usize;
+    let mut visited = vec![false; size * size];
+    for (p, c) in b.points() {
+        match c {
+            Some(Color::Black) => black += 1,
+            Some(Color::White) => white += 1,
+            None => {
+                let i = p.y as usize * size + p.x as usize;
+                if visited[i] {
+                    continue;
+                }
+                let (region, touches_b, touches_w) = empty_region(b, p, &mut visited);
+                match (touches_b, touches_w) {
+                    (true, false) => black += region,
+                    (false, true) => white += region,
+                    _ => {}
+                }
+            }
+        }
+    }
+    Score {
+        black: black as f32,
+        white: white as f32 + komi,
+    }
+}
+
+/// Winner and margin of an area score.
+fn score_result(score: Score) -> GameResult {
+    let lead = score.black_lead();
+    GameResult::Score {
+        winner: match lead {
+            l if l > 0.0 => Some(Color::Black),
+            l if l < 0.0 => Some(Color::White),
+            _ => None,
+        },
+        margin: lead.abs(),
     }
 }
 
@@ -515,6 +544,43 @@ mod tests {
         // Undo the last pass reopens the game.
         g.undo();
         assert!(!g.is_over());
+    }
+
+    #[test]
+    fn dead_stones_are_removed_when_rescoring() {
+        let mut g = Game::new(9, 6.5).unwrap();
+        let mut moves = Vec::new();
+        for row in 1..=9 {
+            moves.push(format!("E{row}"));
+            moves.push(format!("F{row}"));
+        }
+        // Black passes, White plays a lone stone inside Black's area.
+        moves.push("pass".into());
+        moves.push("B2".into());
+        moves.push("pass".into());
+        let moves: Vec<&str> = moves.iter().map(String::as_str).collect();
+        play_all(&mut g, &moves);
+        g.pass().unwrap();
+        // Counted as alive, W B2 makes A-D neutral: Black only scores column E.
+        assert_eq!(g.score_area().black, 9.0);
+        let dead = [pt("B2", 9)];
+        assert_eq!(g.score_area_without(&dead).black, 45.0);
+        assert_eq!(
+            g.rescore(&dead),
+            Some(GameResult::Score {
+                winner: Some(Color::Black),
+                margin: 2.5
+            })
+        );
+    }
+
+    #[test]
+    fn rescore_keeps_a_resignation() {
+        let mut g = Game::new(9, 7.0).unwrap();
+        assert_eq!(g.rescore(&[]), None);
+        g.resign(Color::Black).unwrap();
+        let r = g.result();
+        assert_eq!(g.rescore(&[pt("A1", 9)]), r);
     }
 
     #[test]

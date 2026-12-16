@@ -56,6 +56,10 @@ docs/
 - Cancel stale queries with `{"action":"terminate"}` when a new move arrives.
 - GPU backends: ship OpenCL (portable) by default. Allow users to swap in a CUDA/TensorRT/Metal build or use the Eigen (CPU) fallback.
 
+## End of game
+
+Two passes end the game. The session then asks KataGo for the ownership of the final position (`includeOwnership`, at least 400 visits). Stones on points owned by the other color with ownership ≥ 0.5 are dead; `Game::rescore` (pure, in `go_core`) recounts the area score without them. While this runs, `GameState.counting` is set; afterwards `ownership` and `dead` let the board show territory. If KataGo fails, the plain area score (dead stones counted as alive) stays.
+
 ## AI opponent
 
 - **Full strength:** play the top `moveInfos` entry after search.

@@ -8,7 +8,7 @@
 use coach::ai_styles::{self, AiStrength};
 use coach::{Cue, FeedbackConfig, FireOn, HeartbeatCue, Mode, MoveRating};
 use engine::{Engine, Query, Response};
-use go_core::{Color, Game, GameResult, Move, Point, from_gtp, to_gtp};
+use go_core::{Board, Color, Game, GameResult, IllegalMove, Move, Point, from_gtp, to_gtp};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
@@ -89,6 +89,14 @@ pub struct GameState {
     pub heartbeat: Option<HeartbeatCue>,
     /// Played by the UI when `move_number` grows and the move was not a pass.
     pub stone_sound: Option<Cue>,
+    /// Empty points the human may not play because of ko.
+    pub ko: Vec<Point>,
+    /// KataGo is counting a game that ended by two passes.
+    pub counting: bool,
+    /// After the count: ownership per point (row-major, +1 = Black).
+    pub ownership: Option<Vec<f64>>,
+    /// After the count: stones KataGo judged dead (removed for the score).
+    pub dead: Vec<Point>,
 }
 
 /// Events sent to the UI.
@@ -144,6 +152,17 @@ struct Inner {
     ponder: Option<Ponder>,
     /// Seeds the weakened AI's move sampling.
     rng: ai_styles::Rng,
+    /// Final count of a game that ended by two passes.
+    count: Option<Count>,
+}
+
+/// KataGo's count of a finished game.
+enum Count {
+    Running,
+    Done {
+        ownership: Vec<f64>,
+        dead: Vec<Point>,
+    },
 }
 
 /// Background analysis of the human's position. Its result drives the
@@ -173,6 +192,12 @@ impl Default for Timing {
 const RESIGN_WINRATE: f64 = 0.02;
 const RESIGN_MIN_MOVES: usize = 30;
 
+/// A stone counts as dead when KataGo gives its point to the opponent with
+/// at least this ownership.
+const DEAD_OWNERSHIP: f64 = 0.5;
+/// Visits for the final count (at least; the game's setting if higher).
+const COUNT_VISITS: u32 = 400;
+
 /// Seconds between partial results when the cue may fire early.
 const PARTIAL_REPORT_SECS: f64 = 0.1;
 
@@ -197,6 +222,7 @@ impl Session {
                 running_query: None,
                 ratings: Vec::new(),
                 ponder: None,
+                count: None,
                 rng: ai_styles::Rng::new(
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
@@ -266,6 +292,7 @@ impl Session {
             inner.game = Some(game);
             inner.opts = opts.clone();
             inner.ratings.clear();
+            inner.count = None;
             ai_first = game_to_move(&inner) != opts.human;
             inner.thinking = ai_first;
             snapshot(&inner).expect("game set")
@@ -326,12 +353,16 @@ impl Session {
             };
             inner.generation += 1;
             inner.thinking = !over;
+            if over {
+                inner.count = Some(Count::Running);
+            }
             let state = snapshot(&inner).expect("game");
             self.sink.emit(Event::State(Box::new(state)));
+            generation = inner.generation;
             if over {
+                self.spawn_count(generation);
                 return Ok(());
             }
-            generation = inner.generation;
         }
         self.spawn_ai_turn(generation, Some((mv, before)));
         Ok(())
@@ -357,6 +388,7 @@ impl Session {
         let n = game.move_count();
         let ai_to_move = !game.is_over() && game.to_move() != human;
         inner.thinking = ai_to_move;
+        inner.count = None;
         inner.ratings.retain(|r| r.move_number <= n);
         let state = snapshot(&inner).expect("game");
         drop(inner);
@@ -401,6 +433,75 @@ impl Session {
         if let Ok(e) = self.engine().await {
             e.terminate(id);
         }
+    }
+
+    /// Counts a game that ended by two passes: KataGo's ownership decides
+    /// which stones are dead, and `go_core` scores without them.
+    fn spawn_count(&self, generation: u64) {
+        let this = self.clone();
+        tokio::spawn(async move {
+            if let Err(e) = this.count(generation).await {
+                let mut inner = this.inner.lock().await;
+                if inner.generation != generation {
+                    return;
+                }
+                // Keep the plain area score (dead stones counted as alive).
+                inner.count = None;
+                let state = snapshot(&inner);
+                drop(inner);
+                this.sink.emit(Event::Error {
+                    message: format!("Could not count the game: {e}"),
+                });
+                if let Some(s) = state {
+                    this.sink.emit(Event::State(Box::new(s)));
+                }
+            }
+        });
+    }
+
+    async fn count(&self, generation: u64) -> Result<(), SessionError> {
+        let engine = self.engine().await?;
+        let query = {
+            let mut inner = self.inner.lock().await;
+            if inner.generation != generation {
+                return Ok(());
+            }
+            inner.query_seq += 1;
+            let id = format!("c{}", inner.query_seq);
+            let game = inner.game.as_ref().ok_or(SessionError::NoGame)?;
+            let mut q = Query::for_game(id.clone(), game)
+                .turns(vec![game.move_count()])
+                .visits(inner.opts.visits.max(COUNT_VISITS));
+            q.include_ownership = true;
+            inner.running_query = Some(id);
+            q
+        };
+        let result = engine::collect_final(
+            engine
+                .analyze(query)
+                .map_err(|e| SessionError::Engine(e.to_string()))?,
+        )
+        .await
+        .map_err(|e| SessionError::Engine(e.to_string()))?
+        .pop()
+        .ok_or_else(|| SessionError::Engine("KataGo returned no analysis".into()))?;
+        let ownership = result
+            .ownership
+            .ok_or_else(|| SessionError::Engine("KataGo returned no ownership".into()))?;
+
+        let mut inner = self.inner.lock().await;
+        if inner.generation != generation {
+            return Ok(());
+        }
+        inner.running_query = None;
+        let game = inner.game.as_mut().ok_or(SessionError::NoGame)?;
+        let dead = dead_stones(game.board(), &ownership);
+        game.rescore(&dead);
+        inner.count = Some(Count::Done { ownership, dead });
+        let state = snapshot(&inner).expect("game");
+        drop(inner);
+        self.sink.emit(Event::State(Box::new(state)));
+        Ok(())
     }
 
     /// Analyses the human's position in the background (see [`Ponder`]).
@@ -717,10 +818,17 @@ impl Session {
                 _ => game.pass()?,
             }
         }
+        let counted = matches!(game.result(), Some(GameResult::Score { .. }));
         inner.thinking = false;
+        if counted {
+            inner.count = Some(Count::Running);
+        }
         let state = snapshot(&inner).expect("game");
         drop(inner);
         self.sink.emit(Event::State(Box::new(state)));
+        if counted {
+            self.spawn_count(generation);
+        }
         if delayed {
             if let Some(r) = rated {
                 self.sink.emit(Event::MoveRated(Box::new(r)));
@@ -759,6 +867,38 @@ fn rate_move(
 
 fn game_to_move(inner: &Inner) -> Color {
     inner.game.as_ref().map_or(Color::Black, Game::to_move)
+}
+
+/// Stones on points that `ownership` (row-major, +1 = Black) gives to the
+/// other color.
+fn dead_stones(board: &Board, ownership: &[f64]) -> Vec<Point> {
+    let size = usize::from(board.size());
+    board
+        .points()
+        .filter_map(|(p, c)| {
+            let v = *ownership.get(usize::from(p.y) * size + usize::from(p.x))?;
+            match c? {
+                Color::Black if v <= -DEAD_OWNERSHIP => Some(p),
+                Color::White if v >= DEAD_OWNERSHIP => Some(p),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Empty points where `game`'s player to move may not play because of ko.
+fn ko_points(game: &Game) -> Vec<Point> {
+    game.board()
+        .points()
+        .filter(|(p, c)| {
+            c.is_none()
+                && matches!(
+                    game.check(*p),
+                    Err(go_core::GameError::Illegal(IllegalMove::Ko))
+                )
+        })
+        .map(|(p, _)| p)
+        .collect()
 }
 
 fn snapshot(inner: &Inner) -> Option<GameState> {
@@ -801,6 +941,20 @@ fn snapshot(inner: &Inner) -> Option<GameState> {
         urgent,
         heartbeat,
         stone_sound: coach::resolve_stone(&inner.feedback),
+        ko: if human_turn {
+            ko_points(game)
+        } else {
+            Vec::new()
+        },
+        counting: matches!(inner.count, Some(Count::Running)),
+        ownership: match &inner.count {
+            Some(Count::Done { ownership, .. }) => Some(ownership.clone()),
+            _ => None,
+        },
+        dead: match &inner.count {
+            Some(Count::Done { dead, .. }) => dead.clone(),
+            _ => Vec::new(),
+        },
     })
 }
 
@@ -970,7 +1124,8 @@ mod tests {
 
     async fn settle(s: &Session) {
         for _ in 0..200 {
-            if !s.state().await.unwrap().thinking {
+            let st = s.state().await.unwrap();
+            if !st.thinking && !st.counting {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(2)).await;
@@ -1413,6 +1568,78 @@ mod tests {
         let st = s.state().await.unwrap();
         assert!(st.result.is_some());
         assert!(!st.thinking);
+    }
+
+    #[tokio::test]
+    async fn passing_out_counts_with_dead_stones_removed() {
+        // AI always passes; the count's ownership gives every point to Black,
+        // so White's lone stone is dead.
+        let engine = FakeEngine::new(|q: &Query| {
+            Ok(q.analyze_turns
+                .clone()
+                .unwrap()
+                .iter()
+                .map(|&t| {
+                    let mut r = resp(t, if t % 2 == 0 { "B" } else { "W" }, 0.0, "pass");
+                    if q.include_ownership {
+                        r.ownership = Some(vec![1.0; 81]);
+                    }
+                    r
+                })
+                .collect())
+        });
+        let (s, rec) = session(engine, Mode::Instant).await;
+        s.new_game(NewGame {
+            human: Color::White,
+            ..NewGame::default()
+        })
+        .await
+        .unwrap();
+        settle(&s).await; // Black (AI) passed
+        s.play(p(1, 7)).await.unwrap();
+        settle(&s).await; // AI passed again
+        s.pass().await.unwrap();
+        settle(&s).await;
+        let st = s.state().await.unwrap();
+        assert_eq!(st.dead, vec![p(1, 7)]);
+        assert_eq!(st.ownership.as_ref().map(Vec::len), Some(81));
+        // Without the dead stone the board is empty: White wins by komi.
+        assert_eq!(
+            st.result,
+            Some(GameResult::Score {
+                winner: Some(Color::White),
+                margin: NewGame::default().komi
+            })
+        );
+        assert!(rec.errors().is_empty());
+        // Undo drops the count.
+        let st = s.undo().await.unwrap();
+        assert!(st.result.is_none() && st.ownership.is_none() && st.dead.is_empty());
+    }
+
+    #[test]
+    fn dead_stones_follow_the_opponents_ownership() {
+        let mut b = Board::new(9).unwrap();
+        b.set(p(0, 0), Some(Color::Black));
+        b.set(p(1, 0), Some(Color::White));
+        b.set(p(2, 0), Some(Color::White));
+        let mut own = vec![0.0; 81];
+        own[0] = -0.9; // black stone in White's area: dead
+        own[1] = 0.3; // white stone, unclear: alive
+        own[2] = 0.8; // white stone in Black's area: dead
+        assert_eq!(dead_stones(&b, &own), vec![p(0, 0), p(2, 0)]);
+    }
+
+    #[test]
+    fn ko_points_forbid_the_immediate_retake() {
+        let mut g = Game::new(9, 7.0).unwrap();
+        let gtp = |m: &str| from_gtp(m, 9).unwrap().unwrap();
+        for m in ["C5", "E6", "D6", "E4", "D4", "F5", "A1", "D5", "E5"] {
+            g.play(gtp(m)).unwrap();
+        }
+        assert_eq!(ko_points(&g), vec![gtp("D5")]);
+        g.play(gtp("J9")).unwrap();
+        assert!(ko_points(&g).is_empty());
     }
 
     /// Full pipeline against real KataGo. Run with:
