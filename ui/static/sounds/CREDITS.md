@@ -2,6 +2,10 @@
 
 All sounds in this folder are public domain (CC0 1.0). No attribution is required. We give it anyway.
 
+**Kiai's own set** (`stone_kaya`, `kaya_tick`, `rin`, `bowl_bright`, `koto`, `mokugyo`, `taiko`, `temple_bell`, `bowl_low`, `heartbeat_soft`) is synthesized by `scripts/synth-sounds.py` (modal synthesis, no samples) and dedicated to the public domain (CC0 1.0). Rerun the script to regenerate them.
+
+The other sounds are recordings:
+
 | Files                                                                                        | Source                                                                                                                  | License |
 | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------- |
 | `bong_*`, `click_*`, `confirmation_*`, `error_*`, `glass_*`, `pluck_*`, `select_*`, `tick_*` | Kenney, "Interface Sounds" (kenney.nl), via github.com/Calinou/kenney-interface-sounds                                  | CC0 1.0 |

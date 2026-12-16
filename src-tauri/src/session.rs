@@ -1008,8 +1008,8 @@ mod tests {
         let r = &rec.rated()[0];
         assert_eq!(r.rating.grade, Grade::Blunder);
         let cue = r.cue.as_ref().unwrap();
-        assert_eq!(cue.repeat, 3);
-        assert_eq!(cue.sound.as_deref(), Some("error_006"));
+        assert_eq!(cue.repeat, 1);
+        assert_eq!(cue.sound.as_deref(), Some("temple_bell"));
     }
 
     #[tokio::test]

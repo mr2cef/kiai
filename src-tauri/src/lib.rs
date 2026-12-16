@@ -85,7 +85,9 @@ struct AppInfo {
     ai_levels: Vec<String>,
     /// Built-in sounds: short names first, then every library file.
     sounds: Vec<&'static str>,
-    /// Short name → library file, e.g. "chime" → "confirmation_001".
+    /// Kiai's own sounds (shown first in pickers).
+    kiai_sounds: &'static [&'static str],
+    /// Short name → library file, e.g. "chime" → "rin".
     sound_aliases: std::collections::BTreeMap<&'static str, &'static str>,
     /// Problems with the user's feedback.toml (it fell back to defaults).
     feedback_errors: Vec<String>,
@@ -118,6 +120,7 @@ fn app_info(load: State<'_, FeedbackLoad>) -> AppInfo {
             .map(|(a, _)| *a)
             .chain(coach::SOUND_LIBRARY.iter().copied())
             .collect(),
+        kiai_sounds: coach::KIAI_SOUNDS,
         sound_aliases: coach::SOUND_ALIASES.iter().copied().collect(),
         feedback_errors: load.errors.clone(),
         feedback_warnings: load.warnings.clone(),

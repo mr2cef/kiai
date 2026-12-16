@@ -5,6 +5,7 @@ import {
   resolveSound,
   soundFamily,
   soundGroups,
+  soundLabel,
 } from "./soundList";
 
 const aliases = { chime: "confirmation_001", stone: "impact_wood_light_002" };
@@ -39,5 +40,14 @@ describe("sound list", () => {
     expect(isUserFile("none", sounds)).toBe(false);
     expect(isUserFile("chime", sounds)).toBe(false);
     expect(isUserFile("/home/a/b.ogg", sounds)).toBe(true);
+  });
+  it("puts Kiai's own sounds first, with readable labels", () => {
+    const g = soundGroups(["chime", "rin", "glass_001"], { chime: "rin" }, [
+      "rin",
+    ]);
+    expect(g.map((x) => x.label)).toEqual(["Kiai", "Short names", "Glass"]);
+    expect(soundLabel("rin", {})).toBe("Rin bell");
+    expect(soundLabel("chime", { chime: "rin" })).toBe("chime (Rin bell)");
+    expect(soundLabel("glass_001", {})).toBe("glass_001");
   });
 });

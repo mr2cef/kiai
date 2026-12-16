@@ -38,7 +38,7 @@ Optional adjustment: when the game is decided (|winrate − 0.5| > `decided_marg
 | `sound` | `none`, a built-in sound, or a path to a custom `.ogg/.wav` (see "Sounds" below) |
 | `volume` | 0.0 – 1.0 |
 | `pitch` | semitone offset, so one sample can sound "brighter" or "darker" per grade |
-| `repeat` | number of beats (e.g. 1 for inaccuracy, 2 for mistake, 3 for blunder) |
+| `repeat` | number of beats (e.g. 2 for a mistake: the taiko strikes twice) |
 | `visual` | `none`, `dot` (small colored marker on the stone), `ring`, `flash` (short board-edge glow) |
 | `color` | hex color |
 | `badge` | show a text badge in the side panel (`true/false`) |
@@ -53,7 +53,7 @@ Global switches:
 The signal fires **at most once per move**. When it fired on a provisional result, the final result only updates the stored rating (history, graph) silently and keeps the cue that was played. `fire_on` and `max_wait_ms` only apply in `instant` mode: `delayed` fires after the AI's reply anyway, and `teaching` waits for the final result before deciding whether to take the move back.
 - `master_volume`, `mute`
 
-**Sounds.** The built-in sounds are 58 CC0 recordings in `ui/static/sounds/` (Kenney Interface and Impact Sounds, two heartbeats; credits in `CREDITS.md` there). A config can name any of them without `.ogg` (e.g. `glass_003`, `impact_wood_light_001`) or use a short name: `chime` → `confirmation_001`, `click` → `tick_001`, `thud` → `impact_wood_heavy_000`, `buzz` → `error_006`, `heartbeat` → `heartbeat_deep`, `stone` → `impact_wood_light_002`. A saved config keeps the name as written. `pitch` changes the playback rate. The settings screen lists every sound with a ▶ button.
+**Sounds.** Kiai has its own sound set, synthesized by `scripts/synth-sounds.py` (ADR 0004): `stone_kaya`, `kaya_tick`, `rin`, `bowl_bright`, `koto`, `mokugyo`, `taiko`, `temple_bell`, `bowl_low`, `heartbeat_soft`. The library in `ui/static/sounds/` also holds 58 CC0 recordings (Kenney Interface and Impact Sounds, two heartbeats; credits in `CREDITS.md` there). A config can name any of them without `.ogg` (e.g. `rin`, `glass_003`) or use a short name: `chime` → `rin`, `click` → `mokugyo`, `thud` → `taiko`, `buzz` → `temple_bell`, `heartbeat` → `heartbeat_soft`, `stone` → `stone_kaya`. A saved config keeps the name as written. `pitch` changes the playback rate. The settings screen lists every sound with a listen button.
 
 **Stone sound (optional).** `[stone]` plays a sound each time a stone is placed, by either player. It ignores `mode`, so the click can stay on with feedback off; `mute` and the Silent preset turn it off.
 
@@ -97,22 +97,22 @@ mistake    = 6.0      # >= mistake upper bound => blunder
 19 = 1.0
 
 [cues]
-brilliant  = { sound = "chime", pitch = 7, volume = 0.6, repeat = 1, visual = "ring",  color = "#3fb6ff", badge = true }
-excellent  = { sound = "chime", pitch = 4, volume = 0.4, repeat = 1, visual = "dot",   color = "#2ecc71", badge = false }
-good       = { sound = "none",                                        visual = "dot",   color = "#a3d977", badge = false }
-inaccuracy = { sound = "click", volume = 0.5, repeat = 1,             visual = "dot",   color = "#f1c40f", badge = true }
-mistake    = { sound = "thud",  volume = 0.7, repeat = 2,             visual = "dot",   color = "#e67e22", badge = true }
-blunder    = { sound = "buzz",  volume = 0.9, repeat = 3,             visual = "flash", color = "#e74c3c", badge = true }
+brilliant  = { sound = "bowl_bright", volume = 0.6,  repeat = 1, visual = "ring",  color = "#7cc0e8", badge = true }
+excellent  = { sound = "rin",         volume = 0.4,  repeat = 1, visual = "dot",   color = "#86c79a", badge = false }
+good       = { sound = "none",                                   visual = "dot",   color = "#bccb8f", badge = false }
+inaccuracy = { sound = "mokugyo",     volume = 0.5,  repeat = 1, visual = "dot",   color = "#e3b55a", badge = true }
+mistake    = { sound = "taiko",       volume = 0.7,  repeat = 2, visual = "dot",   color = "#de8a4f", badge = true }
+blunder    = { sound = "temple_bell", volume = 0.85, repeat = 1, visual = "flash", color = "#d0503f", badge = true }
 
 [urgent_cue]
 enabled = false
-sound = "heartbeat"
-repeat = 2
-volume = 0.6
+sound = "bowl_low"
+repeat = 1
+volume = 0.5
 
 [heartbeat]
 enabled = false
-sound = "heartbeat"
+sound = "heartbeat_soft"
 base_bpm = 60
 min_bpm = 45
 max_bpm = 120
@@ -120,8 +120,8 @@ volume = 0.3
 
 [stone]
 enabled = true
-sound = "stone"
-volume = 0.5
+sound = "stone_kaya"
+volume = 0.6
 ```
 
 Validation: thresholds must increase, volumes must be in [0, 1], and unknown keys produce a warning (not a crash). An invalid file falls back to the default preset and shows a notice in the UI.
@@ -143,8 +143,8 @@ Saved SGF files carry the ratings for other programs: a KaTrain-style `C` commen
 ```json
 { "type": "MoveRated", "moveNo": 42, "move": "Q16", "grade": "mistake",
   "pointLoss": 4.2, "winrateDelta": -0.11, "best": "R14", "wasUrgent": false,
-  "confidence": "final", "cue": { "sound": "thud", "pitch": 0, "volume": 0.56,
-  "repeat": 2, "visual": "dot", "color": "#e67e22", "badge": true } }
+  "confidence": "final", "cue": { "sound": "taiko", "pitch": 0, "volume": 0.56,
+  "repeat": 2, "visual": "dot", "color": "#de8a4f", "badge": true } }
 ```
 
 The Rust side resolves the cue (config + preset + master volume), and the UI only plays it. This keeps the logic testable without audio.

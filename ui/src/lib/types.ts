@@ -176,6 +176,8 @@ export type AppInfo = {
   aiLevels: string[];
   /** Built-in sounds: short names (chime, click …) first, then all files. */
   sounds: string[];
+  /** Kiai's own synthesized sounds, shown first. */
+  kiaiSounds: string[];
   soundAliases: Record<string, string>;
   feedbackErrors: string[];
   feedbackWarnings: string[];

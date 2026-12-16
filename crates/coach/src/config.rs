@@ -72,9 +72,34 @@ pub enum Visual {
     Flash,
 }
 
-/// Recorded sounds shipped with the app (`ui/static/sounds/<name>.ogg`,
-/// all CC0, see `ui/static/sounds/CREDITS.md`).
+/// Kiai's own sounds, synthesized by `scripts/synth-sounds.py` (ADR 0004).
+/// They come first in pickers; the presets use them.
+pub const KIAI_SOUNDS: &[&str] = &[
+    "stone_kaya",
+    "kaya_tick",
+    "rin",
+    "bowl_bright",
+    "koto",
+    "mokugyo",
+    "taiko",
+    "temple_bell",
+    "bowl_low",
+    "heartbeat_soft",
+];
+
+/// Sounds shipped with the app (`ui/static/sounds/<name>.ogg`): Kiai's own
+/// set, then CC0 recordings (see `ui/static/sounds/CREDITS.md`).
 pub const SOUND_LIBRARY: &[&str] = &[
+    "stone_kaya",
+    "kaya_tick",
+    "rin",
+    "bowl_bright",
+    "koto",
+    "mokugyo",
+    "taiko",
+    "temple_bell",
+    "bowl_low",
+    "heartbeat_soft",
     "bong_001",
     "click_001",
     "click_002",
@@ -137,12 +162,12 @@ pub const SOUND_LIBRARY: &[&str] = &[
 
 /// Short names for library sounds. Older configs use these names.
 pub const SOUND_ALIASES: &[(&str, &str)] = &[
-    ("chime", "confirmation_001"),
-    ("click", "tick_001"),
-    ("thud", "impact_wood_heavy_000"),
-    ("buzz", "error_006"),
-    ("heartbeat", "heartbeat_deep"),
-    ("stone", "impact_wood_light_002"),
+    ("chime", "rin"),
+    ("click", "mokugyo"),
+    ("thud", "taiko"),
+    ("buzz", "temple_bell"),
+    ("heartbeat", "heartbeat_soft"),
+    ("stone", "stone_kaya"),
 ];
 
 /// The library sound a built-in name (alias or library name) stands for.
@@ -512,8 +537,8 @@ mod tests {
         let c = FeedbackConfig::default();
         assert_eq!(c.mode, Mode::Instant);
         assert_eq!(c.min_grade, Grade::Inaccuracy);
-        assert_eq!(c.cues.blunder.repeat, 3);
-        assert_eq!(c.cues.blunder.sound, Sound::Builtin("buzz".into()));
+        assert_eq!(c.cues.blunder.repeat, 1);
+        assert_eq!(c.cues.blunder.sound, Sound::Builtin("temple_bell".into()));
         assert_eq!(c.scale_for(9), 0.5);
         assert_eq!(c.scale_for(7), 1.0);
     }
@@ -528,8 +553,10 @@ mod tests {
             );
         }
         let mut sorted = SOUND_LIBRARY.to_vec();
+        sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), SOUND_LIBRARY.len());
+        assert_eq!(&SOUND_LIBRARY[..KIAI_SOUNDS.len()], KIAI_SOUNDS);
     }
 
     #[test]
@@ -540,7 +567,7 @@ mod tests {
             sound: Sound,
         }
         let a = parse("chime").unwrap().sound;
-        assert_eq!(a.resolved().as_deref(), Some("confirmation_001"));
+        assert_eq!(a.resolved().as_deref(), Some("rin"));
         assert_eq!(a.to_string(), "chime"); // saved as written
         let l = parse("glass_003").unwrap().sound;
         assert_eq!(l.resolved().as_deref(), Some("glass_003"));
@@ -556,7 +583,7 @@ mod tests {
         let m = FeedbackConfig::preset(Preset::Minimal);
         assert_eq!(m.min_grade, Grade::Mistake);
         assert_eq!(m.cues.mistake.visual, Visual::None);
-        assert_eq!(m.cues.mistake.sound, Sound::Builtin("thud".into()));
+        assert_eq!(m.cues.mistake.sound, Sound::Builtin("taiko".into()));
         assert_eq!(
             FeedbackConfig::preset(Preset::Full).min_grade,
             Grade::Brilliant
