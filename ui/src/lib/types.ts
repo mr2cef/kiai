@@ -186,6 +186,8 @@ export type AppInfo = {
   sounds: string[];
   /** Kiai's own synthesized sounds, shown first. */
   kiaiSounds: string[];
+  /** The Kosmos twins of `kiaiSounds`, same order. */
+  cosmosSounds: string[];
   soundAliases: Record<string, string>;
   feedbackErrors: string[];
   feedbackWarnings: string[];
@@ -224,8 +226,12 @@ export const GRADES: Grade[] = [
 ];
 
 /** Mirrors coach::FeedbackConfig (snake_case like feedback.toml). */
+export type SoundSet = "kaya" | "cosmos";
+
 export type FeedbackConfig = {
   preset: Preset;
+  /** Kiai's sound set; "cosmos" plays every Kiai sound as its twin. */
+  sound_set: SoundSet;
   mode: Mode;
   min_grade: Grade;
   fire_on: "final" | "provisional";

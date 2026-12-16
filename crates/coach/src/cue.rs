@@ -33,7 +33,7 @@ pub fn resolve(cfg: &FeedbackConfig, grade: Grade) -> Option<Cue> {
     };
     let sound = match &spec.sound {
         _ if volume <= 0.0 || spec.repeat == 0 => None,
-        s => s.resolved(),
+        s => s.resolved_in(cfg.sound_set),
     };
     Some(Cue {
         sound,
@@ -66,7 +66,7 @@ pub fn resolve_urgent(cfg: &FeedbackConfig) -> Option<Cue> {
     }
     let volume = u.volume * cfg.master_volume;
     Some(Cue {
-        sound: u.sound.resolved(),
+        sound: u.sound.resolved_in(cfg.sound_set),
         pitch: u.pitch,
         volume,
         repeat: u.repeat,
@@ -97,7 +97,7 @@ pub struct HeartbeatCue {
 pub fn resolve_heartbeat(cfg: &FeedbackConfig, winrate: f64) -> Option<HeartbeatCue> {
     let bpm = heartbeat_bpm(cfg, winrate)?;
     let volume = cfg.heartbeat.volume * cfg.master_volume;
-    let sound = cfg.heartbeat.sound.resolved()?;
+    let sound = cfg.heartbeat.sound.resolved_in(cfg.sound_set)?;
     (!cfg.mute && volume > 0.0).then_some(HeartbeatCue { sound, bpm, volume })
 }
 
@@ -110,7 +110,7 @@ pub fn resolve_stone(cfg: &FeedbackConfig) -> Option<Cue> {
         return None;
     }
     Some(Cue {
-        sound: Some(st.sound.resolved()?),
+        sound: Some(st.sound.resolved_in(cfg.sound_set)?),
         pitch: 0,
         volume,
         repeat: 1,
@@ -241,6 +241,33 @@ mod tests {
         assert_eq!(heartbeat_bpm(&c, 1.0), Some(45.0));
         assert!(heartbeat_bpm(&c, 0.3).unwrap() > 60.0);
         assert_eq!(heartbeat_bpm(&FeedbackConfig::default(), 0.5), None);
+    }
+
+    #[test]
+    fn cosmos_set_plays_the_twins_everywhere() {
+        let c = FeedbackConfig {
+            sound_set: crate::SoundSet::Cosmos,
+            heartbeat: crate::config::Heartbeat {
+                enabled: true,
+                ..FeedbackConfig::default().heartbeat
+            },
+            urgent_cue: crate::config::UrgentCue {
+                enabled: true,
+                ..FeedbackConfig::default().urgent_cue
+            },
+            ..FeedbackConfig::default()
+        };
+        let sound = |cue: Option<Cue>| cue.and_then(|c| c.sound);
+        assert_eq!(
+            sound(resolve(&c, Grade::Blunder)).as_deref(),
+            Some("cosmos_void")
+        );
+        assert_eq!(sound(resolve_urgent(&c)).as_deref(), Some("cosmos_swell"));
+        assert_eq!(sound(resolve_stone(&c)).as_deref(), Some("cosmos_stone"));
+        assert_eq!(
+            resolve_heartbeat(&c, 0.5).map(|h| h.sound).as_deref(),
+            Some("cosmos_heartbeat")
+        );
     }
 
     #[test]

@@ -87,6 +87,8 @@ struct AppInfo {
     sounds: Vec<&'static str>,
     /// Kiai's own sounds (shown first in pickers).
     kiai_sounds: &'static [&'static str],
+    /// Kiai's Kosmos set (the twins of `kiai_sounds`, same order).
+    cosmos_sounds: &'static [&'static str],
     /// Short name → library file, e.g. "chime" → "rin".
     sound_aliases: std::collections::BTreeMap<&'static str, &'static str>,
     /// Problems with the user's feedback.toml (it fell back to defaults).
@@ -121,6 +123,7 @@ fn app_info(load: State<'_, FeedbackLoad>) -> AppInfo {
             .chain(coach::SOUND_LIBRARY.iter().copied())
             .collect(),
         kiai_sounds: coach::KIAI_SOUNDS,
+        cosmos_sounds: coach::COSMOS_SOUNDS,
         sound_aliases: coach::SOUND_ALIASES.iter().copied().collect(),
         feedback_errors: load.errors.clone(),
         feedback_warnings: load.warnings.clone(),
@@ -198,7 +201,13 @@ async fn set_feedback_preset(
     session: State<'_, Session>,
     preset: Preset,
 ) -> CmdResult<FeedbackConfig> {
-    save_feedback_config(app, session, FeedbackConfig::preset(preset)).await
+    // The sound set is a taste, not part of a preset: keep it.
+    let sound_set = session.feedback().await.sound_set;
+    let config = FeedbackConfig {
+        sound_set,
+        ..FeedbackConfig::preset(preset)
+    };
+    save_feedback_config(app, session, config).await
 }
 
 /// Reads a custom cue sound (`.ogg`/`.wav`, at most 5 MB) for the UI to decode.

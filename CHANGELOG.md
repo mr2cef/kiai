@@ -3,6 +3,9 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- "Kosmos" sound set: stereo glass bells, gliding tones, deep pulses and a wide space, one twin for each Kiai sound. Pick it under Settings → Sound or with the Kaya/Kosmos switch in the side panel (`sound_set` in `feedback.toml`); every preset works with both sets.
+
 ### Fixed
 - A game that ends by two passes is now counted with dead stones removed: KataGo's ownership of the final position decides which stones are dead, and the board shows territory and dead stones. Before, dead stones counted as alive.
 

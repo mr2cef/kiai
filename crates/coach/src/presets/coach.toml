@@ -3,6 +3,9 @@
 # Sounds: "none", a built-in name (Kiai's own set: stone_kaya, kaya_tick, rin,
 # bowl_bright, koto, mokugyo, taiko, temple_bell, bowl_low, heartbeat_soft; the
 # short names chime, click, thud, buzz, heartbeat, stone; or any file name in ui/static/sounds without .ogg), or a path to .ogg/.wav.
+# Kiai's sound set: "kaya" (wood, bells) or "cosmos" (every Kiai sound above
+# plays as its cosmos_* twin).
+sound_set = "kaya"
 mode = "instant"
 min_grade = "inaccuracy"
 fire_on = "final"

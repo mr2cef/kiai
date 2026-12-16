@@ -3,6 +3,7 @@
   import { GRADE_LABEL } from "../feedback/grades";
   import { playCue } from "../feedback/sounds";
   import SoundSelect from "./SoundSelect.svelte";
+  import { SOUND_SETS } from "./soundList";
   import Icon from "../ui/Icon.svelte";
   import {
     GRADES,
@@ -20,6 +21,7 @@
     /** Built-in sound names and their short-name aliases (from AppInfo). */
     sounds: string[];
     kiaiSounds: string[];
+    cosmosSounds: string[];
     aliases: Record<string, string>;
   };
   let {
@@ -29,6 +31,7 @@
     onpickfile,
     sounds,
     kiaiSounds,
+    cosmosSounds,
     aliases,
   }: Props = $props();
 
@@ -62,7 +65,10 @@
   async function loadPreset(p: Preset) {
     if (p === "custom") return;
     try {
+      // The sound set is a taste, not part of a preset: keep it.
+      const soundSet = draft.sound_set;
       draft = await api.feedbackPreset(p);
+      draft.sound_set = soundSet;
     } catch (e) {
       error = String(e);
     }
@@ -177,6 +183,19 @@
       <section>
         <h3>Sound</h3>
         <div class="rows">
+          <div class="row">
+            <span>Sound set</span>
+            <span class="segmented" role="group" aria-label="Sound set">
+              {#each SOUND_SETS as set (set.id)}
+                <button
+                  type="button"
+                  aria-pressed={draft.sound_set === set.id}
+                  title={set.hint}
+                  onclick={() => (draft.sound_set = set.id)}>{set.label}</button
+                >
+              {/each}
+            </span>
+          </div>
           <label class="row"
             ><span>Master volume</span>
             <span class="ctl">
@@ -208,6 +227,8 @@
                 value={draft.stone.sound}
                 {sounds}
                 {kiaiSounds}
+                {cosmosSounds}
+                cosmos={draft.sound_set === "cosmos"}
                 {aliases}
                 volume={draft.stone.volume}
                 {onpickfile}
@@ -265,6 +286,8 @@
                   value={c.sound}
                   {sounds}
                   {kiaiSounds}
+                  {cosmosSounds}
+                  cosmos={draft.sound_set === "cosmos"}
                   {aliases}
                   volume={c.volume}
                   {onpickfile}
@@ -371,6 +394,8 @@
                 value={draft.urgent_cue.sound}
                 {sounds}
                 {kiaiSounds}
+                {cosmosSounds}
+                cosmos={draft.sound_set === "cosmos"}
                 {aliases}
                 volume={draft.urgent_cue.volume}
                 {onpickfile}
@@ -412,6 +437,8 @@
                 value={draft.heartbeat.sound}
                 {sounds}
                 {kiaiSounds}
+                {cosmosSounds}
+                cosmos={draft.sound_set === "cosmos"}
                 {aliases}
                 volume={draft.heartbeat.volume}
                 {onpickfile}

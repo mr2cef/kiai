@@ -87,8 +87,44 @@ pub const KIAI_SOUNDS: &[&str] = &[
     "heartbeat_soft",
 ];
 
+/// Kiai's "Kosmos" set: one twin per sound of [`KIAI_SOUNDS`], same order.
+pub const COSMOS_SOUNDS: &[&str] = &[
+    "cosmos_stone",
+    "cosmos_tick",
+    "cosmos_chime",
+    "cosmos_bloom",
+    "cosmos_harp",
+    "cosmos_drift",
+    "cosmos_pulse",
+    "cosmos_void",
+    "cosmos_swell",
+    "cosmos_heartbeat",
+];
+
+/// Which of Kiai's sound sets plays. With [`SoundSet::Cosmos`], every
+/// Kiai sound a config names plays as its Kosmos twin; other library
+/// sounds and user files stay as they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SoundSet {
+    #[default]
+    Kaya,
+    Cosmos,
+}
+
+/// The library sound `name` plays as in `set`.
+pub fn sound_in_set(name: &str, set: SoundSet) -> &str {
+    match set {
+        SoundSet::Kaya => name,
+        SoundSet::Cosmos => KIAI_SOUNDS
+            .iter()
+            .position(|k| *k == name)
+            .map_or(name, |i| COSMOS_SOUNDS[i]),
+    }
+}
+
 /// Sounds shipped with the app (`ui/static/sounds/<name>.ogg`): Kiai's own
-/// set, then CC0 recordings (see `ui/static/sounds/CREDITS.md`).
+/// sets, then CC0 recordings (see `ui/static/sounds/CREDITS.md`).
 pub const SOUND_LIBRARY: &[&str] = &[
     "stone_kaya",
     "kaya_tick",
@@ -100,6 +136,16 @@ pub const SOUND_LIBRARY: &[&str] = &[
     "temple_bell",
     "bowl_low",
     "heartbeat_soft",
+    "cosmos_stone",
+    "cosmos_tick",
+    "cosmos_chime",
+    "cosmos_bloom",
+    "cosmos_harp",
+    "cosmos_drift",
+    "cosmos_pulse",
+    "cosmos_void",
+    "cosmos_swell",
+    "cosmos_heartbeat",
     "bong_001",
     "click_001",
     "click_002",
@@ -192,9 +238,14 @@ pub enum Sound {
 impl Sound {
     /// What the UI plays: a library sound name or a file path. `None` = silent.
     pub fn resolved(&self) -> Option<String> {
+        self.resolved_in(SoundSet::Kaya)
+    }
+
+    /// Like [`Sound::resolved`], with Kiai's sounds taken from `set`.
+    pub fn resolved_in(&self, set: SoundSet) -> Option<String> {
         match self {
             Sound::None => None,
-            Sound::Builtin(b) => library_sound(b).map(str::to_string),
+            Sound::Builtin(b) => library_sound(b).map(|n| sound_in_set(n, set).to_string()),
             Sound::File(p) => Some(p.clone()),
         }
     }
@@ -315,6 +366,9 @@ pub struct Heartbeat {
 pub struct FeedbackConfig {
     #[serde(default)]
     pub preset: Preset,
+    /// Kiai's sound set: `kaya` (wood, bells) or `cosmos`.
+    #[serde(default)]
+    pub sound_set: SoundSet,
     pub mode: Mode,
     pub min_grade: Grade,
     pub fire_on: FireOn,
@@ -557,6 +611,33 @@ mod tests {
         sorted.dedup();
         assert_eq!(sorted.len(), SOUND_LIBRARY.len());
         assert_eq!(&SOUND_LIBRARY[..KIAI_SOUNDS.len()], KIAI_SOUNDS);
+        let n = KIAI_SOUNDS.len();
+        assert_eq!(COSMOS_SOUNDS.len(), n, "one twin per Kiai sound");
+        assert_eq!(&SOUND_LIBRARY[n..2 * n], COSMOS_SOUNDS);
+    }
+
+    #[test]
+    fn cosmos_set_swaps_kiai_sounds_for_their_twins() {
+        let rin = Sound::Builtin("chime".into());
+        assert_eq!(rin.resolved().as_deref(), Some("rin"));
+        assert_eq!(
+            rin.resolved_in(SoundSet::Cosmos).as_deref(),
+            Some("cosmos_chime")
+        );
+        let other = Sound::Builtin("glass_003".into());
+        assert_eq!(
+            other.resolved_in(SoundSet::Cosmos).as_deref(),
+            Some("glass_003")
+        );
+        let file = Sound::File("/x/y.ogg".into());
+        assert_eq!(
+            file.resolved_in(SoundSet::Cosmos).as_deref(),
+            Some("/x/y.ogg")
+        );
+        let c = FeedbackConfig::load("sound_set = \"cosmos\"\n");
+        assert!(c.errors.is_empty() && c.warnings.is_empty(), "{c:?}");
+        assert_eq!(c.config.sound_set, SoundSet::Cosmos);
+        assert_eq!(FeedbackConfig::default().sound_set, SoundSet::Kaya);
     }
 
     #[test]

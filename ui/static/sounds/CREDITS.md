@@ -2,7 +2,7 @@
 
 All sounds in this folder are public domain (CC0 1.0). No attribution is required. We give it anyway.
 
-**Kiai's own set** (`stone_kaya`, `kaya_tick`, `rin`, `bowl_bright`, `koto`, `mokugyo`, `taiko`, `temple_bell`, `bowl_low`, `heartbeat_soft`) is synthesized by `scripts/synth-sounds.py` (modal synthesis, no samples) and dedicated to the public domain (CC0 1.0). Rerun the script to regenerate them.
+**Kiai's own set** (`stone_kaya`, `kaya_tick`, `rin`, `bowl_bright`, `koto`, `mokugyo`, `taiko`, `temple_bell`, `bowl_low`, `heartbeat_soft`) is synthesized by `scripts/synth-sounds.py` (modal synthesis, no samples) and dedicated to the public domain (CC0 1.0). Rerun the script to regenerate them. The same goes for the **Kosmos set** (`cosmos_*`, stereo).
 
 The other sounds are recordings:
 

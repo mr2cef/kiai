@@ -41,7 +41,9 @@
     RatedMove,
     ReviewState,
     SetupInfo,
+    SoundSet,
   } from "$lib/types";
+  import { SOUND_SETS } from "$lib/settings/soundList";
 
   let info = $state<AppInfo | null>(null);
   let engine = $state<EngineInfo | null>(null);
@@ -241,6 +243,18 @@
     await api.undo().catch(showError);
   }
   const resign = () => api.resign().catch(showError);
+
+  async function changeSoundSet(set: SoundSet) {
+    if (!feedback || feedback.sound_set === set) return;
+    try {
+      feedback = await api.saveFeedbackConfig({
+        ...$state.snapshot(feedback),
+        sound_set: set,
+      });
+    } catch (e) {
+      showError(e);
+    }
+  }
 
   async function changePreset() {
     try {
@@ -546,6 +560,19 @@
           </select>
           {#if info}<span class="faint version">v{info.version}</span>{/if}
         </label>
+        <div class="preset">
+          <span class="eyebrow">Sound</span>
+          <div class="segmented" role="group" aria-label="Sound set">
+            {#each SOUND_SETS as set (set.id)}
+              <button
+                aria-pressed={feedback?.sound_set === set.id}
+                title={set.hint}
+                disabled={!feedback}
+                onclick={() => changeSoundSet(set.id)}>{set.label}</button
+              >
+            {/each}
+          </div>
+        </div>
       </footer>
     </aside>
   {/if}
@@ -598,6 +625,7 @@
       onpickfile={pickSoundFile}
       sounds={info?.sounds ?? []}
       kiaiSounds={info?.kiaiSounds ?? []}
+      cosmosSounds={info?.cosmosSounds ?? []}
       aliases={info?.soundAliases ?? {}}
     />
   {/if}
@@ -1011,6 +1039,10 @@
     padding-top: 0.25rem;
     padding-bottom: 0.25rem;
     font-size: 12.5px;
+  }
+  .preset .segmented button {
+    padding: 0.2rem 0.7rem;
+    font-size: 12px;
   }
   .version {
     margin-left: auto;

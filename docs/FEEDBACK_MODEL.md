@@ -53,7 +53,9 @@ Global switches:
 The signal fires **at most once per move**. When it fired on a provisional result, the final result only updates the stored rating (history, graph) silently and keeps the cue that was played. `fire_on` and `max_wait_ms` only apply in `instant` mode: `delayed` fires after the AI's reply anyway, and `teaching` waits for the final result before deciding whether to take the move back.
 - `master_volume`, `mute`
 
-**Sounds.** Kiai has its own sound set, synthesized by `scripts/synth-sounds.py` (ADR 0004): `stone_kaya`, `kaya_tick`, `rin`, `bowl_bright`, `koto`, `mokugyo`, `taiko`, `temple_bell`, `bowl_low`, `heartbeat_soft`. The library in `ui/static/sounds/` also holds 58 CC0 recordings (Kenney Interface and Impact Sounds, two heartbeats; credits in `CREDITS.md` there). A config can name any of them without `.ogg` (e.g. `rin`, `glass_003`) or use a short name: `chime` → `rin`, `click` → `mokugyo`, `thud` → `taiko`, `buzz` → `temple_bell`, `heartbeat` → `heartbeat_soft`, `stone` → `stone_kaya`. A saved config keeps the name as written. `pitch` changes the playback rate. The settings screen lists every sound with a listen button.
+**Sounds.** Kiai has its own sound set, synthesized by `scripts/synth-sounds.py` (ADR 0004): `stone_kaya`, `kaya_tick`, `rin`, `bowl_bright`, `koto`, `mokugyo`, `taiko`, `temple_bell`, `bowl_low`, `heartbeat_soft`. The library in `ui/static/sounds/` also holds 58 CC0 recordings (Kenney Interface and Impact Sounds, two heartbeats; credits in `CREDITS.md` there). A config can name any of them without `.ogg` (e.g. `rin`, `glass_003`) or use a short name: `chime` → `rin`, `click` → `mokugyo`, `thud` → `taiko`, `buzz` → `temple_bell`, `heartbeat` → `heartbeat_soft`, `stone` → `stone_kaya`. A saved config keeps the name as written. `pitch` changes the playback rate.
+
+**Sound sets.** `sound_set` picks Kiai's set: `kaya` (default; wood, stone, bells) or `cosmos` (stereo glass bells, gliding tones, sub pulses, long space). With `cosmos`, every Kiai sound a cue names plays as its twin: `stone_kaya` → `cosmos_stone`, `kaya_tick` → `cosmos_tick`, `rin` → `cosmos_chime`, `bowl_bright` → `cosmos_bloom`, `koto` → `cosmos_harp`, `mokugyo` → `cosmos_drift`, `taiko` → `cosmos_pulse`, `temple_bell` → `cosmos_void`, `bowl_low` → `cosmos_swell`, `heartbeat_soft` → `cosmos_heartbeat`. Other library sounds and own files play unchanged. Rust does the swap when it resolves a cue, so every preset works with both sets. Switching the preset keeps the sound set. The settings screen lists every sound with a listen button.
 
 **Stone sound (optional).** `[stone]` plays a sound each time a stone is placed, by either player. It ignores `mode`, so the click can stay on with feedback off; `mute` and the Silent preset turn it off.
 
@@ -75,6 +77,7 @@ These are shipped in the app. The user can copy one and edit it.
 
 ```toml
 preset = "custom"
+sound_set = "kaya"    # or "cosmos"
 mode = "instant"
 min_grade = "inaccuracy"
 fire_on = "final"

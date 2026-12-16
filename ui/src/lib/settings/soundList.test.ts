@@ -50,4 +50,22 @@ describe("sound list", () => {
     expect(soundLabel("chime", { chime: "rin" })).toBe("chime (Rin bell)");
     expect(soundLabel("glass_001", {})).toBe("glass_001");
   });
+  it("lists the Kosmos set after Kiai's own and plays twins", () => {
+    const g = soundGroups(
+      ["chime", "rin", "cosmos_chime", "glass_001"],
+      { chime: "rin" },
+      ["rin"],
+      ["cosmos_chime"],
+    );
+    expect(g.map((x) => x.label)).toEqual([
+      "Kiai",
+      "Kiai · Kosmos",
+      "Short names",
+      "Glass",
+    ]);
+    const twins = { from: ["rin"], to: ["cosmos_chime"] };
+    expect(resolveSound("chime", { chime: "rin" }, twins)).toBe("cosmos_chime");
+    expect(resolveSound("glass_001", {}, twins)).toBe("glass_001");
+    expect(resolveSound("rin", {}, null)).toBe("rin");
+  });
 });

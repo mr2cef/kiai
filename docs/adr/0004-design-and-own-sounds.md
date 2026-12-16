@@ -16,6 +16,8 @@ After v0.1.0 the user found the UI plain and the recorded sounds (Kenney UI and 
 
 The stone sound gets a small random variation of rate (±3 %) and gain (±12 %) per stone so it does not sound mechanical. This is presentation in the player, not cue resolution.
 
+**Kosmos set (addendum).** The user found the kaya set too plain and asked for something "cosmic". A second set, `cosmos_*` (`coach::COSMOS_SOUNDS`), is synthesized by the same script: stereo, FM glass bells with a slowly fading-in octave halo, tones that glide, sub pulses with 2nd/3rd harmonics (audible on laptop speakers), and a wide space made of two decorrelated noise tails. Each sound is the twin of one kaya sound. The config key `sound_set` (`kaya` | `cosmos`) swaps them during cue resolution in Rust (`coach::sound_in_set`), so presets and user configs need no second copy. The settings screen and the main panel have a switch.
+
 ## Consequences
 
 - New UI dependencies: `@fontsource-variable/inter`, `@fontsource/cormorant-garamond` (fonts only, ~0.5 MB in the bundle).

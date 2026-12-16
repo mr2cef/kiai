@@ -15,6 +15,10 @@
     sounds: string[];
     /** Kiai's own sounds, listed first. */
     kiaiSounds?: string[];
+    /** The Kosmos set: twins of `kiaiSounds`, same order. */
+    cosmosSounds?: string[];
+    /** Listen plays Kiai sounds as their Kosmos twins. */
+    cosmos?: boolean;
     aliases: Record<string, string>;
     volume: number;
     onchange: (v: string) => void;
@@ -27,6 +31,8 @@
     value,
     sounds,
     kiaiSounds = [],
+    cosmosSounds = [],
+    cosmos = false,
     aliases,
     volume,
     onchange,
@@ -34,7 +40,7 @@
     listen = true,
   }: Props = $props();
 
-  let groups = $derived(soundGroups(sounds, aliases, kiaiSounds));
+  let groups = $derived(soundGroups(sounds, aliases, kiaiSounds, cosmosSounds));
   let file = $derived(isUserFile(value, sounds));
 
   async function change(v: string) {
@@ -46,7 +52,13 @@
   function play() {
     if (value === "none") return;
     playCue({
-      sound: file ? value : resolveSound(value, aliases),
+      sound: file
+        ? value
+        : resolveSound(
+            value,
+            aliases,
+            cosmos ? { from: kiaiSounds, to: cosmosSounds } : null,
+          ),
       pitch: 0,
       volume: Math.max(volume, 0.3),
       repeat: 1,

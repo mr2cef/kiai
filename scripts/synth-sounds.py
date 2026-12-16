@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Synthesizes Kiai's own sound set (ADR 0004) into ui/static/sounds/.
+"""Synthesizes Kiai's own sound sets (ADR 0004) into ui/static/sounds/.
 
-Modal synthesis: every sound is a sum of exponentially decaying partials
-(bowls, bells, wood, membranes), shaped by a mallet attack, placed in a
-small wooden room by a synthetic impulse response. Deterministic (fixed
-seed), so the output is reproducible. Needs numpy and ffmpeg (libvorbis).
+Kaya set: modal synthesis. Every sound is a sum of exponentially decaying
+partials (bowls, bells, wood, membranes), shaped by a mallet attack, placed
+in a small wooden room by a synthetic impulse response.
+
+Kosmos set (`cosmos_*`): stereo. FM glass bells, gliding tones, sub pulses
+and slow pads, placed in a wide, long "space" made of two decorrelated
+noise tails.
+
+Deterministic (fixed seed), so the output is reproducible. Needs numpy and
+ffmpeg (libvorbis).
 
     python3 scripts/synth-sounds.py [--out DIR] [--wav]
 """
@@ -99,9 +105,11 @@ def trim(x, floor_db=-70):
 
 
 def normalize(x, loud_db=-15.0, peak_db=-1.0):
-    """Level by the loudest 50 ms window (rough loudness), capped by peak."""
+    """Level by the loudest 50 ms window (rough loudness), capped by peak.
+    Stereo (2, n) is measured on the mean power of both channels."""
     w = int(0.05 * SR)
-    p = np.convolve(x**2, np.ones(w) / w, mode="valid")
+    power = x**2 if x.ndim == 1 else np.mean(x**2, axis=0)
+    p = np.convolve(power, np.ones(w) / w, mode="valid")
     rms = np.sqrt(np.max(p)) if len(p) else np.sqrt(np.mean(x**2))
     g = 10 ** (loud_db / 20) / max(rms, 1e-9)
     g = min(g, 10 ** (peak_db / 20) / np.max(np.abs(x)))
@@ -243,7 +251,197 @@ def koto(f0, dur):
     return fade_out(out * attack(tt, 1.5), 300)
 
 
-# name -> (generator, room rt60, room wet, loudness dB)
+# ------------------------------------------------------------ kosmos set
+
+
+def pan(x, pos=0.0):
+    """Mono to stereo, constant power; pos -1 (left) … +1 (right)."""
+    a = (pos + 1) * np.pi / 4
+    return np.stack([x * np.cos(a), x * np.sin(a)])
+
+
+def mix(*parts):
+    """Sums stereo parts of different lengths."""
+    n = max(p.shape[-1] for p in parts)
+    out = np.zeros((2, n))
+    for p in parts:
+        out[:, : p.shape[-1]] += p
+    return out
+
+
+def delayed(x, seconds):
+    pad = np.zeros(x.shape[:-1] + (int(seconds * SR),))
+    return np.concatenate([pad, x], axis=-1)
+
+
+def fm_bell(f, dur, ratio=3.5, index=1.5, t60=2.0, att_ms=2.0):
+    """Glassy FM bell: an inharmonic modulator whose depth dies away
+    faster than the tone, so the strike sparkles and the tail is pure."""
+    tt = t(dur)
+    idx = index * decay(tt, t60 * 0.25)
+    mod = np.sin(2 * np.pi * f * ratio * tt)
+    ph = rng.uniform(0, 2 * np.pi)
+    return decay(tt, t60) * np.sin(2 * np.pi * f * tt + idx * mod + ph) * attack(tt, att_ms)
+
+
+def shimmer(f, dur, amp=0.15, t60=3.0, swell_s=0.35):
+    """The octave above, fading in slowly: the 'halo' of the cosmic tones."""
+    tt = t(dur)
+    env = (1 - np.exp(-tt / swell_s)) * decay(tt, t60)
+    return amp * env * (np.sin(2 * np.pi * 2 * f * tt) + 0.4 * np.sin(2 * np.pi * 3 * f * tt))
+
+
+def glide(f_from, f_to, dur, glide_s):
+    """Phase of a tone gliding exponentially from f_from to f_to."""
+    tt = t(dur)
+    fr = f_to + (f_from - f_to) * np.exp(-tt / glide_s)
+    return 2 * np.pi * np.cumsum(fr) / SR
+
+
+def pad(freqs, dur, att_s, t60, voices=3, cents=7):
+    """Slow detuned pad (a few sine voices per note), stereo spread."""
+    tt = t(dur)
+    env = (1 - np.exp(-tt / att_s)) * decay(tt, t60)
+    out = np.zeros((2, len(tt)))
+    for f in freqs:
+        for v in range(voices):
+            d = (v - (voices - 1) / 2) * cents
+            fv = f * 2 ** (d / 1200)
+            ph = rng.uniform(0, 2 * np.pi)
+            tone = np.sin(2 * np.pi * fv * tt + ph) + 0.12 * np.sin(4 * np.pi * fv * tt + ph)
+            out += pan(tone * env, (v / max(voices - 1, 1)) * 1.4 - 0.7)
+    return out / (len(freqs) * voices)
+
+
+def space(x, rt60=3.0, wet=0.35, pre_ms=24, bright=6000):
+    """A wide, dark-tailed space: one decorrelated noise tail per channel,
+    blooming in over 40 ms. Takes mono or stereo, returns stereo."""
+    if x.ndim == 1:
+        x = pan(x)
+    tt = t(rt60 * 1.15)
+    n = x.shape[1] + len(tt) + int(pre_ms / 1000 * SR)
+    out = np.zeros((2, n))
+    for ch in range(2):
+        ir = rng.standard_normal(len(tt)) * decay(tt, rt60) * attack(tt, 40)
+        ir = bandpass(ir, 180, bright, 1.0)
+        ir = 0.5 * ir + 0.5 * bandpass(ir, 0, bright / 4, 1.0)
+        ir /= np.sqrt(np.sum(ir**2))
+        ir = np.concatenate([np.zeros(int(pre_ms / 1000 * SR)), ir])
+        y = np.fft.irfft(np.fft.rfft(x[ch], n) * np.fft.rfft(ir, n), n)
+        out[ch, : x.shape[1]] += x[ch] * (1 - wet)
+        out[ch] += y * wet * 3.0
+    lim = np.max(np.abs(out)) * 10 ** (-60 / 20)
+    idx = np.nonzero(np.max(np.abs(out), axis=0) > lim)[0]
+    out = out[:, : idx[-1] + 1]
+    return np.stack([fade_out(c, 150) for c in out])
+
+
+def cosmos_stone(dur=0.5):
+    """A drop into still water: a sine that falls into its pitch, a faint
+    glass sparkle above it and a soft contact tick."""
+    tt = t(dur)
+    f = 698.5  # F5
+    body = np.sin(glide(f * 1.9, f, dur, 0.011)) * decay(tt, 0.17) * attack(tt, 0.7)
+    sparkle = 0.22 * fm_bell(f * 3.01, dur, 3.5, 1.0, 0.09, 0.5)
+    tick = bandpass(noise(dur), 2500, 9000) * decay(tt, 0.002) * 0.12
+    return space(fade_out(body + sparkle + tick, 60), 1.4, 0.22)
+
+
+def cosmos_tick():
+    """A tiny glass point of light."""
+    return space(fade_out(fm_bell(2637, 0.35, 3.5, 0.8, 0.13, 0.4), 40), 1.3, 0.25)
+
+
+def cosmos_chime():
+    """Glass bell with a halo: two bells 1.6 Hz apart, left and right, so
+    the tone slowly turns in space."""
+    f, dur = 1318.5, 3.2  # E6
+    left = fm_bell(f - 0.8, dur, 3.5, 1.4, 2.0) + shimmer(f, dur, 0.12, 2.6)
+    right = fm_bell(f + 0.8, dur, 3.5, 1.4, 2.0) + shimmer(f, dur, 0.12, 2.6)
+    return space(mix(pan(left, -0.6), pan(right, 0.6)) * 0.7, 3.2, 0.36)
+
+
+def cosmos_bloom():
+    """Brilliant: a rising Cmaj9 of glass bells, panned left to right, over
+    a pad that blooms underneath."""
+    notes = [523.25, 659.25, 783.99, 987.77, 1174.66]
+    parts = []
+    for i, f in enumerate(notes):
+        b = fm_bell(f, 4.5, 3.5, 1.1, 2.6) + shimmer(f, 4.5, 0.1, 3.0)
+        parts.append(delayed(pan(b * 0.55, -0.7 + 0.35 * i), 0.085 * i))
+    parts.append(pad([261.63, 392.0], 5.0, 0.45, 2.8) * 0.5)
+    return space(mix(*parts), 4.2, 0.42)
+
+
+def cosmos_harp():
+    """Koto pluck echoing left and right into the distance."""
+    x = koto(392, 2.0)
+    echoes = [pan(x, 0.0)]
+    for k in range(1, 4):
+        e = bandpass(x, 0, 4000 / k, 1.0) * 0.5**k
+        echoes.append(delayed(pan(e, -0.7 if k % 2 else 0.7), 0.24 * k))
+    return space(mix(*echoes), 2.6, 0.3)
+
+
+def cosmos_drift():
+    """Inaccuracy: a soft tone that sinks a minor third, as if drifting off."""
+    dur = 1.8
+    tt = t(dur)
+    env = decay(tt, 1.3) * attack(tt, 25)
+
+    def voice(det):
+        ph = glide(587.33 * det, 493.88 * det, dur, 0.22)  # D5 -> B4
+        return env * (np.sin(ph) + 0.18 * np.sin(3 * ph))
+
+    return space(mix(pan(voice(0.998), -0.5), pan(voice(1.002), 0.5)) * 0.7, 2.6, 0.32)
+
+
+def cosmos_pulse():
+    """Mistake: a sub pulse that drops into place, a dark FM tone on top
+    and a short breath of filtered noise."""
+    dur = 1.1
+    tt = t(dur)
+    ph = glide(96, 58, dur, 0.05)
+    sub = (np.sin(ph) + 0.35 * np.sin(2 * ph)) * decay(tt, 0.6) * attack(tt, 3)
+    tone = 0.28 * fm_bell(233.08, dur, 1.41, 2.0, 0.55, 4)  # Bb3, metallic
+    breath = bandpass(noise(dur), 200, 1200) * decay(tt, 0.16) * attack(tt, 6) * 0.18
+    return space(fade_out(sub + tone + breath, 80), 2.0, 0.25, bright=3500)
+
+
+def cosmos_void():
+    """Blunder: a falling sub, a dark inharmonic bell with a tritone and a
+    wind of noise into a long, dark space."""
+    dur = 4.6
+    tt = t(dur)
+    ph = glide(55, 43.65, dur, 0.8)  # A1 sinking to F1
+    # 2nd and 3rd harmonics keep the sub audible on laptop speakers
+    sub = (np.sin(ph) + 0.45 * np.sin(2 * ph) + 0.25 * np.sin(3 * ph)) * decay(tt, 3.6) * attack(tt, 8)
+    bell = 0.65 * fm_bell(98.0, dur, 1.41, 3.0, 3.0, 6) + 0.35 * fm_bell(138.59, dur, 1.41, 2.0, 2.4, 8)
+    wind_env = (1 - np.exp(-tt / 0.3)) * decay(tt, 1.8)
+    wind = bandpass(noise(dur), 120, 900) * wind_env * 0.22
+    x = mix(pan(sub + 0.6 * bell, 0.0), pan(0.4 * bell, -0.6), pan(wind, 0.5))
+    return space(x, 4.6, 0.42, bright=2500)
+
+
+def cosmos_swell():
+    """Urgent: a pad that swells towards you, then a glass ping at its peak."""
+    dur = 2.6
+    tt = t(dur)
+    rise = 1.15
+    env = np.where(tt < rise, (tt / rise) ** 2.2, decay(tt - rise, 0.7))
+    p = pad([220.0, 329.63], dur, 0.01, 99) * env
+    ping = delayed(pan(fm_bell(880, dur - rise, 3.5, 1.2, 1.4) * 0.5, 0.3), rise)
+    return space(mix(p, ping), 3.0, 0.36)
+
+
+def cosmos_heartbeat():
+    """The heartbeat from far away: darker, with a little space."""
+    x = bandpass(heartbeat(0.75), 0, 400, 1.5)
+    return space(x, 0.9, 0.16, bright=2000)
+
+
+# name -> (generator, room rt60, room wet, loudness dB); rt60 None = the
+# generator places the sound itself (the kosmos set).
 SOUNDS = {
     # positive
     "bowl_bright": (lambda: singing_bowl(660, 3.4, 5, 1.0), 1.1, 0.14, -11),
@@ -259,13 +457,28 @@ SOUNDS = {
     # intuition
     "bowl_low": (lambda: singing_bowl(262, 3.4, 9, 0.6), 1.2, 0.14, -10),
     "heartbeat_soft": (heartbeat, 0.4, 0.05, -7),
+    # kosmos set: twins of the sounds above (see coach::COSMOS_TWINS)
+    "cosmos_stone": (cosmos_stone, None, None, -11),
+    "cosmos_tick": (cosmos_tick, None, None, -18),
+    "cosmos_chime": (cosmos_chime, None, None, -13),
+    "cosmos_bloom": (cosmos_bloom, None, None, -11),
+    "cosmos_harp": (cosmos_harp, None, None, -12),
+    "cosmos_drift": (cosmos_drift, None, None, -12),
+    "cosmos_pulse": (cosmos_pulse, None, None, -9),
+    "cosmos_void": (cosmos_void, None, None, -9),
+    "cosmos_swell": (cosmos_swell, None, None, -11),
+    "cosmos_heartbeat": (cosmos_heartbeat, None, None, -8),
 }
 
 
 def write_wav(path, x):
+    """Mono (n,) or stereo (2, n)."""
+    channels = 1 if x.ndim == 1 else 2
     pcm = (np.clip(x, -1, 1) * 32767).astype("<i2")
+    if channels == 2:
+        pcm = pcm.T.copy()
     with wave.open(str(path), "wb") as w:
-        w.setnchannels(1)
+        w.setnchannels(channels)
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes(pcm.tobytes())
@@ -282,7 +495,8 @@ def main():
     for name, (gen, rt, wet, loud) in SOUNDS.items():
         if a.names and name not in a.names:
             continue
-        x = normalize(room(gen(), rt, wet), loud)
+        x = gen() if rt is None else room(gen(), rt, wet)
+        x = normalize(x, loud)
         ogg = a.out / f"{name}.ogg"
         with tempfile.TemporaryDirectory() as d:
             wav = pathlib.Path(d) / "x.wav"
@@ -294,7 +508,7 @@ def main():
                  "-c:a", "libvorbis", "-q:a", "6", "-map_metadata", "-1", str(ogg)],
                 check=True,
             )
-        print(f"{ogg.name:22s} {len(x) / SR:5.2f}s  peak {20 * np.log10(np.max(np.abs(x))):5.1f} dBFS")
+        print(f"{ogg.name:22s} {x.shape[-1] / SR:5.2f}s  peak {20 * np.log10(np.max(np.abs(x))):5.1f} dBFS")
 
 
 if __name__ == "__main__":
