@@ -53,6 +53,13 @@
   onclick={click}
   onkeydown={() => {}}
 >
+  <defs>
+    <linearGradient id="kiai-graph-area" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c9a45c" stop-opacity="0.35" />
+      <stop offset="50%" stop-color="#c9a45c" stop-opacity="0.05" />
+      <stop offset="100%" stop-color="#c9a45c" stop-opacity="0.35" />
+    </linearGradient>
+  </defs>
   <rect width={W} height={H / 2} class="black-half" />
   <rect y={H / 2} width={W} height={H / 2} class="white-half" />
   <line x1="0" y1={H / 2} x2={W} y2={H / 2} class="zero" />
@@ -71,45 +78,53 @@
   <line x1={cursorX} y1="0" x2={cursorX} y2={H} class="cursor" />
 </svg>
 <p class="scale">
-  ±{Math.round(graph.scale)} points · Black above, White below
+  <span>Black ahead ↑</span><span class="num"
+    >±{Math.round(graph.scale)} points</span
+  ><span>↓ White ahead</span>
 </p>
 
 <style>
   svg {
     width: 100%;
-    height: 110px;
+    height: 104px;
     display: block;
     cursor: pointer;
-    border-radius: 6px;
+    border-radius: var(--radius);
     overflow: hidden;
+    box-shadow: 0 0 0 1px var(--line);
   }
   .black-half {
-    fill: #2b2621;
+    fill: var(--ink-0);
   }
   .white-half {
-    fill: #3a342d;
+    fill: var(--ink-2);
   }
   .zero {
-    stroke: #6b6157;
+    stroke: var(--line-3);
     stroke-width: 0.5;
+    vector-effect: non-scaling-stroke;
   }
   .area {
-    fill: rgba(217, 164, 65, 0.25);
+    fill: url(#kiai-graph-area);
   }
   .lead {
     fill: none;
-    stroke: #d9a441;
-    stroke-width: 1.4;
+    stroke: var(--gold-2);
+    stroke-width: 1.3;
+    stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
   }
   .cursor {
-    stroke: #3fb6ff;
-    stroke-width: 1.5;
+    stroke: var(--paper);
+    stroke-width: 1;
+    opacity: 0.75;
     vector-effect: non-scaling-stroke;
   }
   .scale {
-    margin: 0.2rem 0 0;
-    font-size: 0.75rem;
-    color: #a59c90;
+    display: flex;
+    justify-content: space-between;
+    margin: 0.35rem 0 0;
+    font-size: 11px;
+    color: var(--paper-3);
   }
 </style>

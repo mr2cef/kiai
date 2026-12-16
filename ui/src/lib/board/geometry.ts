@@ -34,3 +34,9 @@ export function columnLabels(size: number): string[] {
 export function gtpName(p: Point, size: number): string {
   return `${COLUMNS[p.x]}${size - p.y}`;
 }
+
+/** Stable pseudo-random grain angle (degrees) for the white stone at x, y. */
+export function stoneAngle(x: number, y: number): number {
+  const h = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+  return Math.round((h - Math.floor(h)) * 180);
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnLabels, gtpName, starPoints } from "./geometry";
+import { columnLabels, gtpName, starPoints, stoneAngle } from "./geometry";
 
 describe("geometry", () => {
   it("has 5 star points on 9x9 and 13x13, 9 on 19x19", () => {
@@ -15,5 +15,13 @@ describe("geometry", () => {
   it("names points like GTP", () => {
     expect(gtpName({ x: 3, y: 15 }, 19)).toBe("D4");
     expect(gtpName({ x: 0, y: 0 }, 9)).toBe("A9");
+  });
+  it("gives each white stone a stable grain angle", () => {
+    expect(stoneAngle(3, 4)).toBe(stoneAngle(3, 4));
+    for (let i = 0; i < 50; i++) {
+      const a = stoneAngle(i, 2 * i);
+      expect(a).toBeGreaterThanOrEqual(0);
+      expect(a).toBeLessThanOrEqual(180);
+    }
   });
 });

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Color, Point, RatedMove } from "../types";
   import { GRADE_COLOR } from "../feedback/grades";
-  import { columnLabels, starPoints } from "./geometry";
+  import { columnLabels, starPoints, stoneAngle } from "./geometry";
 
   type Props = {
     size: number;
@@ -21,6 +21,8 @@
     hint?: Point | null;
     /** Review: colored rings, e.g. the grade of the move shown. */
     marks?: { point: Point; color: string }[];
+    /** Dims the board (e.g. behind the welcome screen). */
+    dim?: boolean;
   };
 
   let {
@@ -35,10 +37,18 @@
     labels = [],
     hint = null,
     marks = [],
+    dim = false,
   }: Props = $props();
+
+  // Unique ids for the SVG defs of this board instance.
+  const uid = $props.id();
+  const id = (name: string) => `${uid}-${name}`;
+  const url = (name: string) => `url(#${id(name)})`;
 
   /** Ownership below this is not drawn (neutral / unclear). */
   const OWNERSHIP_MIN = 0.2;
+  /** Stone radius in grid units: real stones nearly touch. */
+  const R = 0.475;
 
   /** Territory squares on empty points, and markers on dead stones. */
   let territory = $derived(
@@ -56,9 +66,11 @@
         }),
   );
 
-  // Coordinates: grid line i sits at i + 1; the margin holds labels.
-  const pad = 1;
+  // Coordinates: grid line i sits at i; the margin holds the labels.
+  const pad = 1.05;
   let span = $derived(size - 1 + 2 * pad);
+  /** Keeps lines and labels the same on screen for every board size. */
+  let k = $derived(span / (18 + 2 * pad));
   let hover = $state<Point | null>(null);
   let cols = $derived(columnLabels(size));
   let stars = $derived(starPoints(size));
@@ -95,7 +107,7 @@
   }
 </script>
 
-<div class="wrap">
+<div class="wrap" class:dim>
   <svg
     viewBox={`${-pad} ${-pad} ${span} ${span}`}
     role="grid"
@@ -107,81 +119,211 @@
     class:interactive={ghost !== null}
   >
     <defs>
-      <radialGradient id="black-stone" cx="35%" cy="35%" r="65%">
-        <stop offset="0%" stop-color="#5a5a5a" />
-        <stop offset="100%" stop-color="#0b0b0b" />
+      <!-- kaya: warm golden wood with a fine, straight grain -->
+      <linearGradient id={id("wood")} x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#e6bf80" />
+        <stop offset="55%" stop-color="#dcb06c" />
+        <stop offset="100%" stop-color="#cf9f5a" />
+      </linearGradient>
+      <filter
+        id={id("grain")}
+        x="0"
+        y="0"
+        width="100%"
+        height="100%"
+        color-interpolation-filters="sRGB"
+      >
+        <feTurbulence
+          type="fractalNoise"
+          baseFrequency="0.018 0.75"
+          numOctaves="4"
+          seed="7"
+        />
+        <feColorMatrix
+          values="0 0 0 0 0.42  0 0 0 0 0.25  0 0 0 0 0.08  0 0 0 0.9 -0.25"
+        />
+      </filter>
+      <radialGradient id={id("sheen")} cx="38%" cy="30%" r="80%">
+        <stop offset="0%" stop-color="#fff6df" stop-opacity="0.28" />
+        <stop offset="60%" stop-color="#fff6df" stop-opacity="0" />
+        <stop offset="100%" stop-color="#3a220a" stop-opacity="0.16" />
       </radialGradient>
-      <radialGradient id="white-stone" cx="35%" cy="35%" r="70%">
+
+      <!-- slate (black) and clamshell (white) stones -->
+      <radialGradient id={id("black")} cx="36%" cy="30%" r="78%">
+        <stop offset="0%" stop-color="#5e5d5b" />
+        <stop offset="22%" stop-color="#2d2c2b" />
+        <stop offset="62%" stop-color="#121211" />
+        <stop offset="100%" stop-color="#040404" />
+      </radialGradient>
+      <radialGradient id={id("white")} cx="36%" cy="30%" r="82%">
         <stop offset="0%" stop-color="#ffffff" />
-        <stop offset="100%" stop-color="#cfcac0" />
+        <stop offset="45%" stop-color="#f4f0e7" />
+        <stop offset="82%" stop-color="#dcd5c6" />
+        <stop offset="100%" stop-color="#bfb5a2" />
       </radialGradient>
+      <pattern
+        id={id("shell")}
+        width="0.075"
+        height="1"
+        patternUnits="userSpaceOnUse"
+      >
+        <rect width="0.016" height="1" fill="#8a7a5f" opacity="0.06" />
+      </pattern>
+      <filter id={id("shadow")} x="-50%" y="-50%" width="200%" height="200%">
+        <feGaussianBlur stdDeviation="0.07" />
+      </filter>
+      <filter id={id("glow")} x="-10%" y="-10%" width="120%" height="120%">
+        <feGaussianBlur stdDeviation="0.12" />
+      </filter>
     </defs>
 
-    <rect x={-pad} y={-pad} width={span} height={span} class="wood" rx="0.15" />
+    <rect
+      x={-pad}
+      y={-pad}
+      width={span}
+      height={span}
+      fill={url("wood")}
+      rx="0.12"
+    />
+    <rect
+      x={-pad}
+      y={-pad}
+      width={span}
+      height={span}
+      filter={url("grain")}
+      opacity="0.32"
+      rx="0.12"
+    />
+    <rect
+      x={-pad}
+      y={-pad}
+      width={span}
+      height={span}
+      fill={url("sheen")}
+      rx="0.12"
+    />
 
     {#if flash}
       {#key flash.key}
         <rect
-          x={-pad + 0.08}
-          y={-pad + 0.08}
-          width={span - 0.16}
-          height={span - 0.16}
-          rx="0.15"
+          x={-pad + 0.1}
+          y={-pad + 0.1}
+          width={span - 0.2}
+          height={span - 0.2}
+          rx="0.12"
           class="flash"
           stroke={flash.color}
+          filter={url("glow")}
         />
       {/key}
     {/if}
 
+    <g class="grid" style:--lw={0.03 * k} style:--fw={0.055 * k}>
+      {#each Array(size) as _, i (i)}
+        <line x1="0" y1={i} x2={size - 1} y2={i} />
+        <line x1={i} y1="0" x2={i} y2={size - 1} />
+      {/each}
+      <rect
+        x="0"
+        y="0"
+        width={size - 1}
+        height={size - 1}
+        class="frame"
+        fill="none"
+      />
+    </g>
     {#each Array(size) as _, i (i)}
-      <line x1="0" y1={i} x2={size - 1} y2={i} class="grid" />
-      <line x1={i} y1="0" x2={i} y2={size - 1} class="grid" />
-      <text x={i} y={-0.6} class="label">{cols[i]}</text>
-      <text x={i} y={size - 1 + 0.75} class="label">{cols[i]}</text>
-      <text x={-0.7} y={i + 0.12} class="label">{size - i}</text>
-      <text x={size - 1 + 0.7} y={i + 0.12} class="label">{size - i}</text>
+      <text x={i} y={-0.62} class="coord" font-size={0.27 * k ** 0.75}
+        >{cols[i]}</text
+      >
+      <text x={i} y={size - 1 + 0.8} class="coord" font-size={0.27 * k ** 0.75}
+        >{cols[i]}</text
+      >
+      <text x={-0.72} y={i + 0.1} class="coord" font-size={0.27 * k ** 0.75}
+        >{size - i}</text
+      >
+      <text
+        x={size - 1 + 0.72}
+        y={i + 0.1}
+        class="coord"
+        font-size={0.27 * k ** 0.75}>{size - i}</text
+      >
     {/each}
 
     {#each stars as s (`${s.x},${s.y}`)}
-      <circle cx={s.x} cy={s.y} r="0.09" class="star" />
+      <circle cx={s.x} cy={s.y} r={0.085 * k ** 0.5} class="star" />
     {/each}
 
     {#each territory.filter((t) => !t.dead) as t (`${t.x},${t.y}`)}
       <rect
-        x={t.x - 0.22}
-        y={t.y - 0.22}
-        width="0.44"
-        height="0.44"
-        fill={t.owner === "black" ? "#000" : "#fff"}
-        opacity={0.25 + 0.55 * t.strength}
+        x={t.x - 0.2}
+        y={t.y - 0.2}
+        width="0.4"
+        height="0.4"
+        rx="0.05"
+        fill={t.owner === "black" ? "#16120d" : "#fbf8f1"}
+        opacity={0.2 + 0.55 * t.strength}
         pointer-events="none"
       />
     {/each}
 
+    <!-- contact shadows, blurred once for all stones -->
+    <g filter={url("shadow")} pointer-events="none">
+      {#each stones as row, y (y)}
+        {#each row as c, x (x)}
+          {#if c}
+            <circle
+              cx={x + 0.07}
+              cy={y + 0.1}
+              r={R}
+              fill="#2a1a08"
+              opacity="0.55"
+            />
+          {/if}
+        {/each}
+      {/each}
+    </g>
+
     {#each stones as row, y (y)}
       {#each row as c, x (x)}
         {#if c}
-          <circle
-            cx={x}
-            cy={y}
-            r="0.47"
-            fill={c === "black" ? "url(#black-stone)" : "url(#white-stone)"}
-            class="stone"
-          />
+          <g class="stone">
+            <circle cx={x} cy={y} r={R} fill={url(c)} />
+            {#if c === "white"}
+              <circle
+                cx={x}
+                cy={y}
+                r={R}
+                fill={url("shell")}
+                transform={`rotate(${stoneAngle(x, y)} ${x} ${y})`}
+              />
+              <circle
+                cx={x}
+                cy={y}
+                r={R - 0.01}
+                fill="none"
+                stroke="#a89c86"
+                stroke-width="0.012"
+                opacity="0.6"
+              />
+            {/if}
+          </g>
         {/if}
       {/each}
     {/each}
 
     {#each territory.filter((t) => t.dead) as t (`d${t.x},${t.y}`)}
       <rect
-        x={t.x - 0.16}
-        y={t.y - 0.16}
-        width="0.32"
-        height="0.32"
-        fill={t.owner === "black" ? "#000" : "#fff"}
-        stroke={t.owner === "black" ? "#fff" : "#000"}
-        stroke-width="0.03"
-        opacity={0.4 + 0.5 * t.strength}
+        x={t.x - 0.15}
+        y={t.y - 0.15}
+        width="0.3"
+        height="0.3"
+        rx="0.04"
+        fill={t.owner === "black" ? "#16120d" : "#fbf8f1"}
+        stroke={t.owner === "black" ? "#fbf8f1" : "#16120d"}
+        stroke-width="0.025"
+        opacity={0.45 + 0.5 * t.strength}
         pointer-events="none"
       />
     {/each}
@@ -190,28 +332,31 @@
       <circle
         cx={m.point.x}
         cy={m.point.y}
-        r="0.5"
+        r={R + 0.02}
         fill="none"
         stroke={m.color}
-        stroke-width="0.1"
+        stroke-width="0.07"
         pointer-events="none"
       />
     {/each}
 
     {#if hint && !stones[hint.y]?.[hint.x]}
-      <circle
-        cx={hint.x}
-        cy={hint.y}
-        r="0.4"
-        class="hint"
-        pointer-events="none"
-      />
+      <g class="hint" pointer-events="none">
+        <circle cx={hint.x} cy={hint.y} r={R - 0.04} />
+        <circle cx={hint.x} cy={hint.y} r="0.09" class="core" />
+      </g>
     {/if}
 
     {#each labels as l (`l${l.point.x},${l.point.y}`)}
       {#if !stones[l.point.y]?.[l.point.x]}
-        <circle cx={l.point.x} cy={l.point.y} r="0.36" class="label-bg" />
-        <text x={l.point.x} y={l.point.y + 0.14} class="var-label"
+        <circle
+          cx={l.point.x}
+          cy={l.point.y}
+          r="0.34"
+          class="label-bg"
+          fill={url("wood")}
+        />
+        <text x={l.point.x} y={l.point.y + 0.13} class="var-label"
           >{l.label}</text
         >
       {/if}
@@ -222,23 +367,26 @@
         <circle
           cx={m.p.x}
           cy={m.p.y}
-          r="0.47"
+          r={R + 0.01}
           fill="none"
           stroke={m.color}
-          stroke-width="0.08"
+          stroke-width="0.065"
         />
       {/if}
-      <circle cx={m.p.x} cy={m.p.y} r="0.13" fill={m.color} class="dot" />
+      <circle cx={m.p.x} cy={m.p.y} r="0.1" fill={m.color} class="dot" />
     {/each}
 
     {#if lastMove && stones[lastMove.y][lastMove.x]}
       <circle
         cx={lastMove.x}
         cy={lastMove.y}
-        r="0.24"
+        r="0.22"
         fill="none"
-        stroke-width="0.05"
-        stroke={stones[lastMove.y][lastMove.x] === "black" ? "#fff" : "#000"}
+        stroke-width="0.04"
+        class="last"
+        stroke={stones[lastMove.y][lastMove.x] === "black"
+          ? "rgba(240,232,215,0.9)"
+          : "rgba(20,17,13,0.8)"}
       />
     {/if}
 
@@ -246,9 +394,9 @@
       <circle
         cx={hover.x}
         cy={hover.y}
-        r="0.47"
-        fill={ghost === "black" ? "#000" : "#fff"}
-        opacity="0.45"
+        r={R}
+        fill={url(ghost)}
+        opacity="0.5"
         pointer-events="none"
       />
     {/if}
@@ -258,8 +406,22 @@
 <style>
   .wrap {
     width: 100%;
-    max-width: min(100%, calc(100vh - 2rem));
+    max-width: min(100%, calc(100vh - 5rem));
     aspect-ratio: 1;
+    border-radius: 6px;
+    box-shadow:
+      0 1px 0 rgba(255, 230, 180, 0.25) inset,
+      0 2px 3px rgba(0, 0, 0, 0.35),
+      0 24px 50px -12px rgba(0, 0, 0, 0.75),
+      0 60px 120px -40px rgba(0, 0, 0, 0.6);
+    transition:
+      opacity 0.4s var(--ease),
+      filter 0.4s var(--ease);
+  }
+  .wrap.dim {
+    opacity: 0.12;
+    filter: saturate(0.3) blur(0.5px);
+    box-shadow: none;
   }
   svg {
     width: 100%;
@@ -267,58 +429,81 @@
     display: block;
     user-select: none;
     touch-action: none;
+    border-radius: 6px;
+  }
+  svg:focus {
+    outline: none;
   }
   svg.interactive {
     cursor: pointer;
   }
-  .wood {
-    fill: #dcb35c;
+  .grid line {
+    stroke: #3a250e;
+    stroke-width: var(--lw);
+    opacity: 0.78;
   }
-  .grid {
-    stroke: #3b2a12;
-    stroke-width: 0.03;
+  .grid .frame {
+    stroke: #3a250e;
+    stroke-width: var(--fw);
+    opacity: 0.85;
   }
   .star {
-    fill: #3b2a12;
+    fill: #3a250e;
+    opacity: 0.85;
   }
-  .label {
-    font-size: 0.32px;
-    fill: #5b4320;
+  .coord {
+    font-family: var(--sans);
+    font-weight: 500;
+    letter-spacing: 0.01px;
+    fill: #4e3517;
+    opacity: 0.62;
     text-anchor: middle;
-    font-family: system-ui, sans-serif;
   }
   .stone {
-    filter: drop-shadow(0.03px 0.05px 0.03px rgba(0, 0, 0, 0.45));
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: place 0.2s var(--ease);
   }
-  .hint {
-    fill: rgba(63, 182, 255, 0.35);
-    stroke: #3fb6ff;
-    stroke-width: 0.06;
+  @keyframes place {
+    from {
+      opacity: 0.2;
+      transform: scale(1.12);
+    }
+  }
+  .hint circle {
+    fill: rgba(124, 192, 232, 0.22);
+    stroke: #7cc0e8;
+    stroke-width: 0.045;
+  }
+  .hint .core {
+    fill: #7cc0e8;
+    stroke: none;
   }
   .label-bg {
-    fill: #dcb35c;
     pointer-events: none;
+    stroke: rgba(58, 37, 14, 0.55);
+    stroke-width: 0.025;
   }
   .var-label {
-    font-size: 0.42px;
-    font-weight: 700;
-    fill: #1d3557;
+    font-family: var(--sans);
+    font-size: 0.36px;
+    font-weight: 650;
+    fill: #2a1c0c;
     text-anchor: middle;
-    font-family: system-ui, sans-serif;
     pointer-events: none;
   }
   .dot {
     stroke: rgba(0, 0, 0, 0.35);
-    stroke-width: 0.02;
+    stroke-width: 0.018;
   }
   .flash {
     fill: none;
-    stroke-width: 0.16;
-    animation: flash 0.9s ease-out forwards;
+    stroke-width: 0.22;
+    animation: flash 1.1s ease-out forwards;
   }
   @keyframes flash {
     0% {
-      opacity: 1;
+      opacity: 0.95;
     }
     100% {
       opacity: 0;

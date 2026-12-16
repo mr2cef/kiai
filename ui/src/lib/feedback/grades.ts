@@ -11,12 +11,12 @@ export const GRADE_LABEL: Record<Grade, string> = {
 
 /** Fallback colors when a grade has no cue (below min_grade). */
 export const GRADE_COLOR: Record<Grade, string> = {
-  brilliant: "#3fb6ff",
-  excellent: "#2ecc71",
-  good: "#a3d977",
-  inaccuracy: "#f1c40f",
-  mistake: "#e67e22",
-  blunder: "#e74c3c",
+  brilliant: "#7cc0e8",
+  excellent: "#86c79a",
+  good: "#bccb8f",
+  inaccuracy: "#e3b55a",
+  mistake: "#de8a4f",
+  blunder: "#d0503f",
 };
 
 /** "−4.2" style point loss, "0" for none. */

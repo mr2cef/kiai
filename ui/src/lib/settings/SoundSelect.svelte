@@ -1,28 +1,40 @@
 <script lang="ts">
-  // Picks a sound: none, a built-in recording (grouped), or a user file.
-  // ▶ plays it at `volume`.
+  // Picks a sound: none, a built-in sound (Kiai's own set first, then the
+  // other recordings by family), or a user file. ▶ plays it at `volume`.
   import { playCue } from "../feedback/sounds";
-  import { isUserFile, resolveSound, soundGroups } from "./soundList";
+  import Icon from "../ui/Icon.svelte";
+  import {
+    isUserFile,
+    resolveSound,
+    soundGroups,
+    soundLabel,
+  } from "./soundList";
 
   type Props = {
     value: string;
     sounds: string[];
+    /** Kiai's own sounds, listed first. */
+    kiaiSounds?: string[];
     aliases: Record<string, string>;
     volume: number;
     onchange: (v: string) => void;
     /** Opens a file dialog; `null` hides the file option. */
     onpickfile?: (() => Promise<string | null>) | null;
+    /** Show the listen button. */
+    listen?: boolean;
   };
   let {
     value,
     sounds,
+    kiaiSounds = [],
     aliases,
     volume,
     onchange,
     onpickfile = null,
+    listen = true,
   }: Props = $props();
 
-  let groups = $derived(soundGroups(sounds, aliases));
+  let groups = $derived(soundGroups(sounds, aliases, kiaiSounds));
   let file = $derived(isUserFile(value, sounds));
 
   async function change(v: string) {
@@ -51,39 +63,44 @@
     onchange={(e) => change(e.currentTarget.value)}
     aria-label="Sound"
   >
-    <option value="none">none</option>
+    <option value="none">None</option>
     {#each groups as g (g.label)}
       <optgroup label={g.label}>
         {#each g.names as s (s)}
-          <option value={s}>{s in aliases ? `${s} (${aliases[s]})` : s}</option>
+          <option value={s}>{soundLabel(s, aliases)}</option>
         {/each}
       </optgroup>
     {/each}
     {#if onpickfile}
       <option value="__file"
-        >{file ? value.split(/[\\/]/).pop() : "file…"}</option
+        >{file ? value.split(/[\\/]/).pop() : "Own file…"}</option
       >
     {/if}
   </select>
-  <button
-    type="button"
-    onclick={play}
-    disabled={value === "none"}
-    title="Listen"
-    aria-label="Listen">▶</button
-  >
+  {#if listen}
+    <button
+      type="button"
+      class="icon"
+      onclick={play}
+      disabled={value === "none"}
+      title="Listen"
+      aria-label="Listen"><Icon name="volume" size={15} /></button
+    >
+  {/if}
 </span>
 
 <style>
   .pick {
     display: inline-flex;
-    gap: 0.2rem;
+    gap: 0.15rem;
     align-items: center;
+    min-width: 0;
+    max-width: 100%;
   }
   select {
-    max-width: 13rem;
-  }
-  button {
-    padding: 0 0.4rem;
+    min-width: 0;
+    width: 13rem;
+    max-width: 100%;
+    flex: 1;
   }
 </style>

@@ -32,10 +32,14 @@ crates/
 src-tauri/        # Tauri app (crate `kiai`): commands, events, settings
   binaries/       # KataGo sidecar (fetched, gitignored)
 ui/               # SvelteKit (static adapter) + TS
-  src/lib/board/     # SVG board
+  src/app.css        # design system: tokens, base styles (ADR 0004)
+  src/lib/board/     # SVG board (kaya, stones)
   src/lib/feedback/  # grade badge, cue playback, overlays
+  src/lib/play/      # new-game form
+  src/lib/ui/        # logo, icons
 scripts/
   fetch-katago.sh / .ps1   # download + verify KataGo and model
+  synth-sounds.py          # Kiai's own sound set (ADR 0004)
   katago.lock              # pinned URLs + SHA-256
 katago/           # extracted releases + models for dev (gitignored)
 docs/

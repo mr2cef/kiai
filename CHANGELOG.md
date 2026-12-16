@@ -3,6 +3,11 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- New "ink & kaya" design: dark warm surfaces, bundled Inter and Cormorant Garamond typefaces, 気合 logo, kaya board with wood grain, slate and clamshell stones with shadows and a placement animation, muted grade colours (ADR 0004).
+- Play screen: player rows with the side to move, win-chance bar, grade card, quiet move list; "New game" is a dialog with segmented choices and a strength slider (20k … 9d, full).
+- Review, feedback settings and the engine wizard redesigned in the same style.
+- Kiai's own sound set, synthesized by `scripts/synth-sounds.py`: stone on kaya, rin bell, singing bowls, mokugyo, taiko, temple bell, koto, soft heartbeat. Presets use it, and the short names (`chime`, `click`, `thud`, `buzz`, `heartbeat`, `stone`) now point to it. The stone sound varies slightly from stone to stone.
 
 ## [0.1.0] - 2026-12-15
 ### Added
