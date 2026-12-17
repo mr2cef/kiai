@@ -33,6 +33,16 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - [x] 3.4 Territory (ownership) overlay
 - [x] Variations in the review: try moves, make main line, delete
 
+## M4: Calm UI and new theme
+- [ ] 4.1 UI inventory: keep / move / drop for every element
+- [ ] 4.2 Theme direction from 2–3 mockups (ADR 0006)
+- [ ] 4.3 Play screen reduced to the essentials
+- [ ] 4.4 One settings dialog: presets and sound up front, the rest under "Advanced"
+- [ ] 4.5 Review screen reduced the same way
+- [ ] 4.6 Apply the new theme
+- [ ] 4.7 Resign confirmation, end-of-game card, KataGo-pass notice, shortcuts
+- [ ] 4.8 Keep only the chosen sound sets
+
 ## Later
 - SGF editor: markup (TR/SQ/CR/MA/LB, arrows, lines), editing comments, move annotations (BM/TE …), NGF/GIB import, encoding detection for Asian charsets, reading KaTrain's `KT` analysis
 - Continue playing against the AI from any review position
