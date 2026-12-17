@@ -6,54 +6,23 @@ is merged.
 
 Start: `pnpm tauri dev` (after `pnpm install` and `scripts/fetch-katago.sh`).
 
-## Sounds: verdict 2026-12-16
+## Sounds (ADR 0005)
 
-**All sounds are bad, Kaya and Kosmos alike.** The synthesized approach
-(`scripts/synth-sounds.py`, numpy modal/FM synthesis) does not reach the
-quality we want. Do not tweak the generator further. Pick a new approach:
+The synthesized sets were rejected on 2026-12-16. Since 2026-12-17 the app ships
+five sets from real recordings and four heartbeats; pick them in the **sound
+menu** (speaker icon at the top of the side panel, or the set name at the
+bottom).
 
-- [ ] Decide the direction:
-  - **Real recordings**: a real stone on a real board, bells, bowls. Either
-    record them yourself or download CC0 files (Freesound with the CC0
-    filter, needs a login). Check the license of every file before committing.
-  - **A professional royalty-free pack** whose license allows shipping it
-    inside an app. Check that it may be redistributed in an open-source repo.
-  - **Fewer sounds**: maybe only a good stone sound and one or two quiet cues.
-    Everything else visual only.
-- [ ] Then replace the files and keep the names (`stone_kaya`, `rin`, … or
-      the `cosmos_*` twins). Presets and the `sound_set` switch keep working.
-- [ ] Drop whatever is not used: the synth script, a whole set, the
-      `sound_set` switch. Update ADR 0004.
-
-The items below were the plan for checking the Kosmos set. They are
-obsolete until there are new sounds.
-
-## Kosmos sound set
-
-Switch: side panel, bottom, **Kaya | Kosmos** (or Settings → Sound).
-Preset **Full** plays a sound for every grade. The ▶ buttons in Settings
-play each grade's real cue. Headphones show the stereo width best.
-
-- [ ] Stone (`cosmos_stone`): pleasant over a whole game, or tiring? Too long (1.5 s tail)?
-- [ ] Brilliant (`cosmos_bloom`): rising glass chord. Too long or too sweet?
-- [ ] Excellent (`cosmos_chime`): glass bell turning in space.
-- [ ] Good (`cosmos_tick`, Full only): tiny glass spark.
-- [ ] Inaccuracy (`cosmos_drift`): tone sinking a minor third. Is the warning clear enough?
-- [ ] Mistake (`cosmos_pulse`, plays twice): sub pulse with a metallic tone.
-- [ ] Blunder (`cosmos_void`): falling sub, dark bell, wind. Too dark or too long (5 s)?
-- [ ] Urgent (`cosmos_swell`, turn on in Settings → urgent cue): swelling pad and ping.
-- [ ] Heartbeat (`cosmos_heartbeat`, Intuition preset): at fast bpm, does the tail smear?
-- [ ] Laptop speakers: are pulse, void and heartbeat still audible?
-- [ ] Loudness: Kaya and Kosmos about equally loud?
-- [ ] The set survives an app restart and a preset switch.
-
-Changing a sound: edit `scripts/synth-sounds.py`, then
-`python3 scripts/synth-sounds.py cosmos_<name>` (needs numpy and ffmpeg
-with libvorbis), commit the `.ogg`.
-
-## Kaya sound set
-
-- [x] Judged: bad (see the verdict above).
+- [ ] Each set's ▶ demo in the sound menu: which set stays, which can go?
+- [ ] Heartbeats Natural / Low / Body / Far: one that is not odd? (Turn it on,
+      then play; it follows the win chance, so a bad move speeds it up.)
+- [ ] Stone sound over a whole game: pleasant or tiring? Per set.
+- [ ] Loudness: cues about as loud as each other, none startling (presets
+      play everything at volume 1.0; the balance is in the files).
+- [ ] Silence: mistakes show only the marker, no sound. Is that clear enough?
+- [ ] The choice survives an app restart and a preset switch.
+- [ ] Afterwards: drop the sets nobody wants (files, `SoundSet` variant,
+      `SOUND_SETS` entry, CREDITS).
 
 ## End of game (dead stones)
 

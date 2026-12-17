@@ -14,8 +14,8 @@ pub mod summary;
 
 pub use ai_styles::{AiStrength, Rank};
 pub use config::{
-    COSMOS_SOUNDS, FeedbackConfig, FireOn, KIAI_SOUNDS, Loaded, Mode, Preset, SOUND_ALIASES,
-    SOUND_LIBRARY, SoundSet, library_sound, sound_in_set,
+    FeedbackConfig, FireOn, Loaded, Mode, Preset, SET_ROLES, SOUND_ALIASES, SOUND_LIBRARY,
+    SoundSet, library_sound, sound_in_set,
 };
 pub use cue::{
     Cue, HeartbeatCue, heartbeat_bpm, resolve, resolve_heartbeat, resolve_preview, resolve_stone,

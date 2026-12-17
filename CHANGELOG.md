@@ -4,7 +4,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 ### Added
-- "Kosmos" sound set: stereo glass bells, gliding tones, deep pulses and a wide space, one twin for each Kiai sound. Pick it under Settings → Sound or with the Kaya/Kosmos switch in the side panel (`sound_set` in `feedback.toml`); every preset works with both sets.
+- Five sound sets from real recordings (Goban, Temple, Crystal, Mist, Silence) and four heartbeats (Natural, Low, Body, Far), built in `sound-lab/` (ADR 0005). Cues name a role (`stone`, `mistake` …) and play in the chosen set.
+- Sound menu (speaker icon): sound set with a short demo game per set, heartbeat on/off and choice, stone sound, volume and mute. Changes save at once.
 
 ### Fixed
 - A game that ends by two passes is now counted with dead stones removed: KataGo's ownership of the final position decides which stones are dead, and the board shows territory and dead stones. Before, dead stones counted as alive.
@@ -14,7 +15,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - New "ink & kaya" design: dark warm surfaces, bundled Inter and Cormorant Garamond typefaces, 気合 logo, kaya board with wood grain, slate and clamshell stones with shadows and a placement animation, muted grade colours (ADR 0004).
 - Play screen: player rows with the side to move, win-chance bar, grade card, quiet move list; "New game" is a dialog with segmented choices and a strength slider (20k … 9d, full).
 - Review, feedback settings and the engine wizard redesigned in the same style.
-- Kiai's own sound set, synthesized by `scripts/synth-sounds.py`: stone on kaya, rin bell, singing bowls, mokugyo, taiko, temple bell, koto, soft heartbeat. Presets use it, and the short names (`chime`, `click`, `thud`, `buzz`, `heartbeat`, `stone`) now point to it. The stone sound varies slightly from stone to stone.
+- Presets name sound roles and play every cue at volume 1.0 (the files are loudness-balanced); a mistake plays once. Old configs keep working: `kaya` reads as `goban`, `cosmos` as `mist`, and the names of the removed synthesized sounds play their role. The stone sound varies slightly from stone to stone.
+
+### Removed
+- The synthesized Kaya and Kosmos sound sets and `scripts/synth-sounds.py`.
 
 ## [0.1.0] - 2026-12-15
 ### Added

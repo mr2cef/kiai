@@ -83,17 +83,23 @@ struct AppInfo {
     board_sizes: [u8; 3],
     /// Selectable AI ranks, weakest first ("20k" … "9d").
     ai_levels: Vec<String>,
-    /// Built-in sounds: short names first, then every library file.
+    /// Built-in sounds: set roles, short names, then every library file.
     sounds: Vec<&'static str>,
-    /// Kiai's own sounds (shown first in pickers).
-    kiai_sounds: &'static [&'static str],
-    /// Kiai's Kosmos set (the twins of `kiai_sounds`, same order).
-    cosmos_sounds: &'static [&'static str],
-    /// Short name → library file, e.g. "chime" → "rin".
+    /// Roles of a sound set ("stone", "excellent" …), shown first in pickers.
+    set_roles: &'static [&'static str],
+    /// Per sound set: role → library file (`None`: the set is silent there).
+    sound_sets: Vec<SoundSetInfo>,
+    /// Short name → role, e.g. "chime" → "excellent".
     sound_aliases: std::collections::BTreeMap<&'static str, &'static str>,
     /// Problems with the user's feedback.toml (it fell back to defaults).
     feedback_errors: Vec<String>,
     feedback_warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct SoundSetInfo {
+    id: coach::SoundSet,
+    sounds: std::collections::BTreeMap<&'static str, Option<&'static str>>,
 }
 
 struct FeedbackLoad {
@@ -117,13 +123,23 @@ fn app_info(load: State<'_, FeedbackLoad>) -> AppInfo {
             .into_iter()
             .map(String::from)
             .collect(),
-        sounds: coach::SOUND_ALIASES
+        sounds: coach::SET_ROLES
             .iter()
-            .map(|(a, _)| *a)
+            .copied()
+            .chain(coach::SOUND_ALIASES.iter().map(|(a, _)| *a))
             .chain(coach::SOUND_LIBRARY.iter().copied())
             .collect(),
-        kiai_sounds: coach::KIAI_SOUNDS,
-        cosmos_sounds: coach::COSMOS_SOUNDS,
+        set_roles: coach::SET_ROLES,
+        sound_sets: coach::SoundSet::ALL
+            .iter()
+            .map(|&set| SoundSetInfo {
+                id: set,
+                sounds: coach::SET_ROLES
+                    .iter()
+                    .map(|r| (*r, set.sound(r)))
+                    .collect(),
+            })
+            .collect(),
         sound_aliases: coach::SOUND_ALIASES.iter().copied().collect(),
         feedback_errors: load.errors.clone(),
         feedback_warnings: load.warnings.clone(),

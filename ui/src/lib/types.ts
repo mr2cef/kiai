@@ -182,12 +182,12 @@ export type AppInfo = {
   version: string;
   boardSizes: number[];
   aiLevels: string[];
-  /** Built-in sounds: short names (chime, click …) first, then all files. */
+  /** Built-in sounds: set roles, short names (chime …), then all files. */
   sounds: string[];
-  /** Kiai's own synthesized sounds, shown first. */
-  kiaiSounds: string[];
-  /** The Kosmos twins of `kiaiSounds`, same order. */
-  cosmosSounds: string[];
+  /** Roles of a sound set ("stone", "excellent" …). */
+  setRoles: string[];
+  /** Per sound set: role → library file (`null`: silent in that set). */
+  soundSets: { id: SoundSet; sounds: Record<string, string | null> }[];
   soundAliases: Record<string, string>;
   feedbackErrors: string[];
   feedbackWarnings: string[];
@@ -226,11 +226,11 @@ export const GRADES: Grade[] = [
 ];
 
 /** Mirrors coach::FeedbackConfig (snake_case like feedback.toml). */
-export type SoundSet = "kaya" | "cosmos";
+export type SoundSet = "goban" | "temple" | "crystal" | "mist" | "silence";
 
 export type FeedbackConfig = {
   preset: Preset;
-  /** Kiai's sound set; "cosmos" plays every Kiai sound as its twin. */
+  /** Sound set: a cue that names a role plays the set's sound for it. */
   sound_set: SoundSet;
   mode: Mode;
   min_grade: Grade;

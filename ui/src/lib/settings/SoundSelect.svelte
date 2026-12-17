@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Picks a sound: none, a built-in sound (Kiai's own set first, then the
-  // other recordings by family), or a user file. ▶ plays it at `volume`.
+  // Picks a sound: none, a role of the sound set, a library sound (by
+  // group), or a user file. ▶ plays it at `volume`.
   import { playCue } from "../feedback/sounds";
   import Icon from "../ui/Icon.svelte";
   import {
@@ -8,17 +8,16 @@
     resolveSound,
     soundGroups,
     soundLabel,
+    type SetSounds,
   } from "./soundList";
 
   type Props = {
     value: string;
     sounds: string[];
-    /** Kiai's own sounds, listed first. */
-    kiaiSounds?: string[];
-    /** The Kosmos set: twins of `kiaiSounds`, same order. */
-    cosmosSounds?: string[];
-    /** Listen plays Kiai sounds as their Kosmos twins. */
-    cosmos?: boolean;
+    /** Roles of the sound set, listed first. */
+    roles?: string[];
+    /** The active set's sounds: listen plays a role as the set's sound. */
+    setSounds?: SetSounds | null;
     aliases: Record<string, string>;
     volume: number;
     onchange: (v: string) => void;
@@ -30,9 +29,8 @@
   let {
     value,
     sounds,
-    kiaiSounds = [],
-    cosmosSounds = [],
-    cosmos = false,
+    roles = [],
+    setSounds = null,
     aliases,
     volume,
     onchange,
@@ -40,7 +38,7 @@
     listen = true,
   }: Props = $props();
 
-  let groups = $derived(soundGroups(sounds, aliases, kiaiSounds, cosmosSounds));
+  let groups = $derived(soundGroups(sounds, aliases, roles));
   let file = $derived(isUserFile(value, sounds));
 
   async function change(v: string) {
@@ -49,16 +47,18 @@
     if (path) onchange(path);
   }
 
+  let playable = $derived(
+    file
+      ? value
+      : value === "none"
+        ? null
+        : resolveSound(value, aliases, setSounds),
+  );
+
   function play() {
-    if (value === "none") return;
+    if (!playable) return;
     playCue({
-      sound: file
-        ? value
-        : resolveSound(
-            value,
-            aliases,
-            cosmos ? { from: kiaiSounds, to: cosmosSounds } : null,
-          ),
+      sound: playable,
       pitch: 0,
       volume: Math.max(volume, 0.3),
       repeat: 1,
@@ -94,8 +94,8 @@
       type="button"
       class="icon"
       onclick={play}
-      disabled={value === "none"}
-      title="Listen"
+      disabled={!playable}
+      title={playable ? "Listen" : "Silent in this sound set"}
       aria-label="Listen"><Icon name="volume" size={15} /></button
     >
   {/if}

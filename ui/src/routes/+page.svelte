@@ -41,9 +41,9 @@
     RatedMove,
     ReviewState,
     SetupInfo,
-    SoundSet,
   } from "$lib/types";
   import { SOUND_SETS } from "$lib/settings/soundList";
+  import SoundMenu from "$lib/settings/SoundMenu.svelte";
 
   let info = $state<AppInfo | null>(null);
   let engine = $state<EngineInfo | null>(null);
@@ -54,6 +54,7 @@
   let preset = $state<Preset>("coach");
   let feedback = $state<FeedbackConfig | null>(null);
   let settingsOpen = $state(false);
+  let soundOpen = $state(false);
   let setup = $state<SetupInfo | null>(null);
   let setupOpen = $state(false);
   /** The wizard cannot be dismissed on first start or without a model. */
@@ -243,18 +244,6 @@
     await api.undo().catch(showError);
   }
   const resign = () => api.resign().catch(showError);
-
-  async function changeSoundSet(set: SoundSet) {
-    if (!feedback || feedback.sound_set === set) return;
-    try {
-      feedback = await api.saveFeedbackConfig({
-        ...$state.snapshot(feedback),
-        sound_set: set,
-      });
-    } catch (e) {
-      showError(e);
-    }
-  }
 
   async function changePreset() {
     try {
@@ -534,6 +523,15 @@
           <span class="spacer"></span>
           <button
             class="icon"
+            onclick={() => (soundOpen = true)}
+            disabled={!feedback}
+            title="Sound"
+            aria-label="Sound"
+          >
+            <Icon name="volume" size={17} />
+          </button>
+          <button
+            class="icon"
             onclick={() => (settingsOpen = true)}
             disabled={!feedback}
             title="Feedback settings"
@@ -562,16 +560,17 @@
         </label>
         <div class="preset">
           <span class="eyebrow">Sound</span>
-          <div class="segmented" role="group" aria-label="Sound set">
-            {#each SOUND_SETS as set (set.id)}
-              <button
-                aria-pressed={feedback?.sound_set === set.id}
-                title={set.hint}
-                disabled={!feedback}
-                onclick={() => changeSoundSet(set.id)}>{set.label}</button
-              >
-            {/each}
-          </div>
+          <button
+            class="ghost soundset"
+            disabled={!feedback}
+            onclick={() => (soundOpen = true)}
+            title="Sound set, heartbeat, stone and volume"
+          >
+            <Icon name="volume" size={15} />
+            {SOUND_SETS.find((s) => s.id === feedback?.sound_set)?.label ??
+              "Sound"}
+            {#if feedback?.mute}<span class="faint">· muted</span>{/if}
+          </button>
         </div>
       </footer>
     </aside>
@@ -617,6 +616,23 @@
       onclose={setupRequired ? null : () => (setupOpen = false)}
     />
   {/if}
+  {#if soundOpen && feedback}
+    <SoundMenu
+      config={feedback}
+      soundSets={info?.soundSets ?? []}
+      aliases={info?.soundAliases ?? {}}
+      onsaved={(c) => {
+        feedback = c;
+        preset = c.preset;
+      }}
+      onerror={showError}
+      onclose={() => (soundOpen = false)}
+      onmore={() => {
+        soundOpen = false;
+        settingsOpen = true;
+      }}
+    />
+  {/if}
   {#if settingsOpen && feedback}
     <Settings
       config={feedback}
@@ -624,8 +640,8 @@
       onclose={() => (settingsOpen = false)}
       onpickfile={pickSoundFile}
       sounds={info?.sounds ?? []}
-      kiaiSounds={info?.kiaiSounds ?? []}
-      cosmosSounds={info?.cosmosSounds ?? []}
+      roles={info?.setRoles ?? []}
+      soundSets={info?.soundSets ?? []}
       aliases={info?.soundAliases ?? {}}
     />
   {/if}
@@ -1040,9 +1056,12 @@
     padding-bottom: 0.25rem;
     font-size: 12.5px;
   }
-  .preset .segmented button {
-    padding: 0.2rem 0.7rem;
-    font-size: 12px;
+  .soundset {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.6rem;
+    font-size: 12.5px;
   }
   .version {
     margin-left: auto;

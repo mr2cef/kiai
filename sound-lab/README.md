@@ -1,9 +1,12 @@
 # Sound lab: candidate sound sets (2026-12-17)
 
 The synthesized sets (Kaya, Kosmos; `scripts/synth-sounds.py`) were rejected.
-These are five candidate sets built from **real recordings**, plus four
-heartbeat variants. Nothing here is wired into the app yet: pick a set (or
-mix), then it replaces the files in `ui/static/sounds/`.
+These are five sets built from **real recordings**, plus four heartbeat
+variants. All of them ship in the app (ADR 0005): `out/<n>-<set>/<role>.ogg`
+becomes `ui/static/sounds/<set>_<role>.ogg` (goban, temple, crystal, mist,
+silence), and the heartbeats A–D become `heartbeat_natural`, `heartbeat_low`,
+`heartbeat_body`, `heartbeat_far`. The heartbeats inside the sets are not
+shipped. After a rebuild, copy the files over by those names.
 
 ## Listen
 

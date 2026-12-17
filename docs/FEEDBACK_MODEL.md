@@ -38,7 +38,7 @@ Optional adjustment: when the game is decided (|winrate − 0.5| > `decided_marg
 | `sound` | `none`, a built-in sound, or a path to a custom `.ogg/.wav` (see "Sounds" below) |
 | `volume` | 0.0 – 1.0 |
 | `pitch` | semitone offset, so one sample can sound "brighter" or "darker" per grade |
-| `repeat` | number of beats (e.g. 2 for a mistake: the taiko strikes twice) |
+| `repeat` | number of beats (e.g. 2: the sound plays twice) |
 | `visual` | `none`, `dot` (small colored marker on the stone), `ring`, `flash` (short board-edge glow) |
 | `color` | hex color |
 | `badge` | show a text badge in the side panel (`true/false`) |
@@ -53,9 +53,9 @@ Global switches:
 The signal fires **at most once per move**. When it fired on a provisional result, the final result only updates the stored rating (history, graph) silently and keeps the cue that was played. `fire_on` and `max_wait_ms` only apply in `instant` mode: `delayed` fires after the AI's reply anyway, and `teaching` waits for the final result before deciding whether to take the move back.
 - `master_volume`, `mute`
 
-**Sounds.** Kiai has its own sound set, synthesized by `scripts/synth-sounds.py` (ADR 0004): `stone_kaya`, `kaya_tick`, `rin`, `bowl_bright`, `koto`, `mokugyo`, `taiko`, `temple_bell`, `bowl_low`, `heartbeat_soft`. The library in `ui/static/sounds/` also holds 58 CC0 recordings (Kenney Interface and Impact Sounds, two heartbeats; credits in `CREDITS.md` there). A config can name any of them without `.ogg` (e.g. `rin`, `glass_003`) or use a short name: `chime` → `rin`, `click` → `mokugyo`, `thud` → `taiko`, `buzz` → `temple_bell`, `heartbeat` → `heartbeat_soft`, `stone` → `stone_kaya`. A saved config keeps the name as written. `pitch` changes the playback rate.
+**Sounds.** A sound is `none`, a **role** of the sound set, a library file, or a path to a custom `.ogg/.wav`. The roles are `stone`, `excellent`, `brilliant`, `inaccuracy`, `mistake`, `blunder`, `urgent`, `heartbeat`; a role plays as the active set's sound for it. The library in `ui/static/sounds/` holds every set's files (`goban_mistake`, `temple_stone` …), four heartbeats (`heartbeat_natural`, `heartbeat_low`, `heartbeat_body`, `heartbeat_far`) and 58 CC0 recordings from Kenney (credits in `CREDITS.md` there). A config names a file without `.ogg`. Short names: `chime` → `excellent`, `click` → `inaccuracy`, `thud` → `mistake`, `buzz` → `blunder`. Names of the retired synthesized sounds (`rin`, `taiko` …) still load and play their role. A saved config keeps the name as written. `pitch` changes the playback rate.
 
-**Sound sets.** `sound_set` picks Kiai's set: `kaya` (default; wood, stone, bells) or `cosmos` (stereo glass bells, gliding tones, sub pulses, long space). With `cosmos`, every Kiai sound a cue names plays as its twin: `stone_kaya` → `cosmos_stone`, `kaya_tick` → `cosmos_tick`, `rin` → `cosmos_chime`, `bowl_bright` → `cosmos_bloom`, `koto` → `cosmos_harp`, `mokugyo` → `cosmos_drift`, `taiko` → `cosmos_pulse`, `temple_bell` → `cosmos_void`, `bowl_low` → `cosmos_swell`, `heartbeat_soft` → `cosmos_heartbeat`. Other library sounds and own files play unchanged. Rust does the swap when it resolves a cue, so every preset works with both sets. Switching the preset keeps the sound set. The settings screen lists every sound with a listen button.
+**Sound sets** (ADR 0005). `sound_set` picks the set: `goban` (default; close and dry: real stones, crotales, woodblock, tamtam), `temple` (granite, bronze and tamtam in a stone hall), `crystal` (tuned crotales; mistakes turn dissonant), `mist` (slowed bronze and gongs in a wide space) or `silence` (only stone, brilliant and blunder; other roles are silent, visuals stay). Each set's `heartbeat` is one of the four heartbeats. The files are loudness-balanced per role, so the presets play every cue at volume 1.0. Rust resolves the role, so every preset works with every set. Switching the preset keeps the sound set. The **sound menu** (speaker icon) chooses set, heartbeat, stone sound and volume, with demos; the feedback settings list every sound with a listen button.
 
 **Stone sound (optional).** `[stone]` plays a sound each time a stone is placed, by either player. It ignores `mode`, so the click can stay on with feedback off; `mute` and the Silent preset turn it off.
 
@@ -77,7 +77,7 @@ These are shipped in the app. The user can copy one and edit it.
 
 ```toml
 preset = "custom"
-sound_set = "kaya"    # or "cosmos"
+sound_set = "goban"   # temple, crystal, mist, silence
 mode = "instant"
 min_grade = "inaccuracy"
 fire_on = "final"
@@ -100,31 +100,31 @@ mistake    = 6.0      # >= mistake upper bound => blunder
 19 = 1.0
 
 [cues]
-brilliant  = { sound = "bowl_bright", volume = 0.6,  repeat = 1, visual = "ring",  color = "#7cc0e8", badge = true }
-excellent  = { sound = "rin",         volume = 0.4,  repeat = 1, visual = "dot",   color = "#86c79a", badge = false }
+brilliant  = { sound = "brilliant",   volume = 1.0,  repeat = 1, visual = "ring",  color = "#7cc0e8", badge = true }
+excellent  = { sound = "excellent",   volume = 1.0,  repeat = 1, visual = "dot",   color = "#86c79a", badge = false }
 good       = { sound = "none",                                   visual = "dot",   color = "#bccb8f", badge = false }
-inaccuracy = { sound = "mokugyo",     volume = 0.5,  repeat = 1, visual = "dot",   color = "#e3b55a", badge = true }
-mistake    = { sound = "taiko",       volume = 0.7,  repeat = 2, visual = "dot",   color = "#de8a4f", badge = true }
-blunder    = { sound = "temple_bell", volume = 0.85, repeat = 1, visual = "flash", color = "#d0503f", badge = true }
+inaccuracy = { sound = "inaccuracy",  volume = 1.0,  repeat = 1, visual = "dot",   color = "#e3b55a", badge = true }
+mistake    = { sound = "mistake",     volume = 1.0,  repeat = 1, visual = "dot",   color = "#de8a4f", badge = true }
+blunder    = { sound = "blunder",     volume = 1.0,  repeat = 1, visual = "flash", color = "#d0503f", badge = true }
 
 [urgent_cue]
 enabled = false
-sound = "bowl_low"
+sound = "urgent"
 repeat = 1
-volume = 0.5
+volume = 1.0
 
 [heartbeat]
 enabled = false
-sound = "heartbeat_soft"
+sound = "heartbeat"     # or heartbeat_natural, _low, _body, _far
 base_bpm = 60
 min_bpm = 45
 max_bpm = 120
-volume = 0.3
+volume = 1.0
 
 [stone]
 enabled = true
-sound = "stone_kaya"
-volume = 0.6
+sound = "stone"
+volume = 1.0
 ```
 
 Validation: thresholds must increase, volumes must be in [0, 1], and unknown keys produce a warning (not a crash). An invalid file falls back to the default preset and shows a notice in the UI.
@@ -146,8 +146,8 @@ Saved SGF files carry the ratings for other programs: a KaTrain-style `C` commen
 ```json
 { "type": "MoveRated", "moveNo": 42, "move": "Q16", "grade": "mistake",
   "pointLoss": 4.2, "winrateDelta": -0.11, "best": "R14", "wasUrgent": false,
-  "confidence": "final", "cue": { "sound": "taiko", "pitch": 0, "volume": 0.56,
-  "repeat": 2, "visual": "dot", "color": "#de8a4f", "badge": true } }
+  "confidence": "final", "cue": { "sound": "goban_mistake", "pitch": 0, "volume": 0.8,
+  "repeat": 1, "visual": "dot", "color": "#de8a4f", "badge": true } }
 ```
 
 The Rust side resolves the cue (config + preset + master volume), and the UI only plays it. This keeps the logic testable without audio.

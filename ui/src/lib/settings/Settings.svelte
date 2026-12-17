@@ -3,7 +3,7 @@
   import { GRADE_LABEL } from "../feedback/grades";
   import { playCue } from "../feedback/sounds";
   import SoundSelect from "./SoundSelect.svelte";
-  import { SOUND_SETS } from "./soundList";
+  import { SOUND_SETS, type SetSounds } from "./soundList";
   import Icon from "../ui/Icon.svelte";
   import {
     GRADES,
@@ -11,6 +11,7 @@
     type Grade,
     type Mode,
     type Preset,
+    type SoundSet,
   } from "../types";
 
   type Props = {
@@ -20,8 +21,8 @@
     onpickfile: () => Promise<string | null>;
     /** Built-in sound names and their short-name aliases (from AppInfo). */
     sounds: string[];
-    kiaiSounds: string[];
-    cosmosSounds: string[];
+    roles: string[];
+    soundSets: { id: SoundSet; sounds: SetSounds }[];
     aliases: Record<string, string>;
   };
   let {
@@ -30,8 +31,8 @@
     onclose,
     onpickfile,
     sounds,
-    kiaiSounds,
-    cosmosSounds,
+    roles,
+    soundSets,
     aliases,
   }: Props = $props();
 
@@ -39,6 +40,9 @@
   // svelte-ignore state_referenced_locally
   let draft = $state<FeedbackConfig>(structuredClone($state.snapshot(config)));
   let error = $state<string | null>(null);
+  let setSounds = $derived(
+    soundSets.find((s) => s.id === draft.sound_set)?.sounds ?? null,
+  );
   let saving = $state(false);
 
   const PRESETS: Preset[] = [
@@ -226,9 +230,8 @@
               <SoundSelect
                 value={draft.stone.sound}
                 {sounds}
-                {kiaiSounds}
-                {cosmosSounds}
-                cosmos={draft.sound_set === "cosmos"}
+                {roles}
+                {setSounds}
                 {aliases}
                 volume={draft.stone.volume}
                 {onpickfile}
@@ -285,9 +288,8 @@
                 <SoundSelect
                   value={c.sound}
                   {sounds}
-                  {kiaiSounds}
-                  {cosmosSounds}
-                  cosmos={draft.sound_set === "cosmos"}
+                  {roles}
+                  {setSounds}
                   {aliases}
                   volume={c.volume}
                   {onpickfile}
@@ -393,9 +395,8 @@
               <SoundSelect
                 value={draft.urgent_cue.sound}
                 {sounds}
-                {kiaiSounds}
-                {cosmosSounds}
-                cosmos={draft.sound_set === "cosmos"}
+                {roles}
+                {setSounds}
                 {aliases}
                 volume={draft.urgent_cue.volume}
                 {onpickfile}
@@ -436,9 +437,8 @@
               <SoundSelect
                 value={draft.heartbeat.sound}
                 {sounds}
-                {kiaiSounds}
-                {cosmosSounds}
-                cosmos={draft.sound_set === "cosmos"}
+                {roles}
+                {setSounds}
                 {aliases}
                 volume={draft.heartbeat.volume}
                 {onpickfile}

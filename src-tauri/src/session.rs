@@ -1164,7 +1164,7 @@ mod tests {
         assert_eq!(r.rating.grade, Grade::Blunder);
         let cue = r.cue.as_ref().unwrap();
         assert_eq!(cue.repeat, 1);
-        assert_eq!(cue.sound.as_deref(), Some("temple_bell"));
+        assert_eq!(cue.sound.as_deref(), Some("goban_blunder"));
     }
 
     #[tokio::test]

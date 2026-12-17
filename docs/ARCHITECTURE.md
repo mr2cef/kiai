@@ -39,8 +39,8 @@ ui/               # SvelteKit (static adapter) + TS
   src/lib/ui/        # logo, icons
 scripts/
   fetch-katago.sh / .ps1   # download + verify KataGo and model
-  synth-sounds.py          # Kiai's own sound set (ADR 0004)
   katago.lock              # pinned URLs + SHA-256
+sound-lab/        # builds the sound sets from recordings (ADR 0005)
 katago/           # extracted releases + models for dev (gitignored)
 docs/
 ```

@@ -61,7 +61,7 @@ export function configureCustomSounds(
 }
 
 /** Fallback when a user file cannot be played. */
-const FALLBACK = "rin";
+const FALLBACK = "goban_excellent";
 
 /** Seconds between repeated beats of a sound. */
 export function fileSpacing(duration: number): number {
