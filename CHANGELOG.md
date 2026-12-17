@@ -3,6 +3,8 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-17
 ### Added
 - Five sound sets from real recordings (Goban, Temple, Crystal, Mist, Silence) and four heartbeats (Natural, Low, Body, Far), built in `sound-lab/` (ADR 0005). Cues name a role (`stone`, `mistake` …) and play in the chosen set.
 - Sound menu (speaker icon): sound set with a short demo game per set, heartbeat on/off and choice, stone sound, volume and mute. Changes save at once.
@@ -47,5 +49,6 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Sounds: 58 CC0 recordings replace the synthesized cues; every cue, the heartbeat and the new stone-placement sound can use any of them (settings list with ▶ preview).
 - Fix: the feedback settings dialog crashed on open. Audio device errors are shown; Linux packages depend on the GStreamer good plugins.
 
-[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/mr2cef/kiai/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mr2cef/kiai/releases/tag/v0.1.0
