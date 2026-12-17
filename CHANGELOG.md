@@ -5,6 +5,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ## [0.2.0] - 2026-12-17
+### Fixed
+- AppImage: KataGo no longer crashes at start. linuxdeploy set an rpath on the static KataGo build, which broke it; the AppImage now runs an untouched copy from `usr/share/kiai`.
+
 ### Added
 - Five sound sets from real recordings (Goban, Temple, Crystal, Mist, Silence) and four heartbeats (Natural, Low, Body, Far), built in `sound-lab/` (ADR 0005). Cues name a role (`stone`, `mistake` …) and play in the chosen set.
 - Sound menu (speaker icon): sound set with a short demo game per set, heartbeat on/off and choice, stone sound, volume and mute. Changes save at once.
