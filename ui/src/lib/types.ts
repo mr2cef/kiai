@@ -65,6 +65,14 @@ export type GameState = {
   heartbeat: HeartbeatCue | null;
   /** Played when moveNumber grows (not on a pass). */
   stoneSound: Cue | null;
+  /** Empty points the human may not play because of ko. */
+  ko: Point[];
+  /** KataGo is counting a game that ended by two passes. */
+  counting: boolean;
+  /** After the count: row-major, +1 = Black owns, −1 = White owns. */
+  ownership: number[] | null;
+  /** After the count: stones judged dead. */
+  dead: Point[];
 };
 
 export type HeartbeatCue = { sound: string; bpm: number; volume: number };
@@ -174,8 +182,12 @@ export type AppInfo = {
   version: string;
   boardSizes: number[];
   aiLevels: string[];
-  /** Built-in sounds: short names (chime, click …) first, then all files. */
+  /** Built-in sounds: set roles, short names (chime …), then all files. */
   sounds: string[];
+  /** Roles of a sound set ("stone", "excellent" …). */
+  setRoles: string[];
+  /** Per sound set: role → library file (`null`: silent in that set). */
+  soundSets: { id: SoundSet; sounds: Record<string, string | null> }[];
   soundAliases: Record<string, string>;
   feedbackErrors: string[];
   feedbackWarnings: string[];
@@ -214,8 +226,12 @@ export const GRADES: Grade[] = [
 ];
 
 /** Mirrors coach::FeedbackConfig (snake_case like feedback.toml). */
+export type SoundSet = "goban" | "temple" | "crystal" | "mist" | "silence";
+
 export type FeedbackConfig = {
   preset: Preset;
+  /** Sound set: a cue that names a role plays the set's sound for it. */
+  sound_set: SoundSet;
   mode: Mode;
   min_grade: Grade;
   fire_on: "final" | "provisional";

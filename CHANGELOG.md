@@ -4,6 +4,24 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+### Added
+- Five sound sets from real recordings (Goban, Temple, Crystal, Mist, Silence) and four heartbeats (Natural, Low, Body, Far), built in `sound-lab/` (ADR 0005). Cues name a role (`stone`, `mistake` …) and play in the chosen set.
+- Sound menu (speaker icon): sound set with a short demo game per set, heartbeat on/off and choice, stone sound, volume and mute. Changes save at once.
+
+### Fixed
+- A game that ends by two passes is now counted with dead stones removed: KataGo's ownership of the final position decides which stones are dead, and the board shows territory and dead stones. Before, dead stones counted as alive.
+
+### Changed
+- Ko points are marked on the board and cannot be clicked; stones sit slightly off their intersection like on a real board; animations respect "reduce motion".
+- New "ink & kaya" design: dark warm surfaces, bundled Inter and Cormorant Garamond typefaces, 気合 logo, kaya board with wood grain, slate and clamshell stones with shadows and a placement animation, muted grade colours (ADR 0004).
+- Play screen: player rows with the side to move, win-chance bar, grade card, quiet move list; "New game" is a dialog with segmented choices and a strength slider (20k … 9d, full).
+- Review, feedback settings and the engine wizard redesigned in the same style.
+- Presets name sound roles and play every cue at volume 1.0 (the files are loudness-balanced); a mistake plays once. Old configs keep working: `kaya` reads as `goban`, `cosmos` as `mist`, and the names of the removed synthesized sounds play their role. The stone sound varies slightly from stone to stone.
+
+### Removed
+- The synthesized Kaya and Kosmos sound sets and `scripts/synth-sounds.py`.
+
 ## [0.1.0] - 2026-12-15
 ### Added
 - Project docs: README, architecture, feedback model, roadmap, ADR 0001.
@@ -31,5 +49,6 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Sounds: 58 CC0 recordings replace the synthesized cues; every cue, the heartbeat and the new stone-placement sound can use any of them (settings list with ▶ preview).
 - Fix: the feedback settings dialog crashed on open. Audio device errors are shown; Linux packages depend on the GStreamer good plugins.
 
-[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/mr2cef/kiai/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mr2cef/kiai/releases/tag/v0.1.0

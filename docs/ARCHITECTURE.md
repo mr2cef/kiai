@@ -32,11 +32,15 @@ crates/
 src-tauri/        # Tauri app (crate `kiai`): commands, events, settings
   binaries/       # KataGo sidecar (fetched, gitignored)
 ui/               # SvelteKit (static adapter) + TS
-  src/lib/board/     # SVG board
+  src/app.css        # design system: tokens, base styles (ADR 0004)
+  src/lib/board/     # SVG board (kaya, stones)
   src/lib/feedback/  # grade badge, cue playback, overlays
+  src/lib/play/      # new-game form
+  src/lib/ui/        # logo, icons
 scripts/
   fetch-katago.sh / .ps1   # download + verify KataGo and model
   katago.lock              # pinned URLs + SHA-256
+sound-lab/        # builds the sound sets from recordings (ADR 0005)
 katago/           # extracted releases + models for dev (gitignored)
 docs/
 ```
@@ -51,6 +55,10 @@ docs/
 - **Pondering:** while the human thinks, the session analyses their position in the background. The result drives the urgent cue and is reused as the "before" analysis of the next rating, so a rating query usually only analyses one position. A move played before pondering finishes terminates it.
 - Cancel stale queries with `{"action":"terminate"}` when a new move arrives.
 - GPU backends: ship OpenCL (portable) by default. Allow users to swap in a CUDA/TensorRT/Metal build or use the Eigen (CPU) fallback.
+
+## End of game
+
+Two passes end the game. The session then asks KataGo for the ownership of the final position (`includeOwnership`, at least 400 visits). Stones on points owned by the other color with ownership ≥ 0.5 are dead; `Game::rescore` (pure, in `go_core`) recounts the area score without them. While this runs, `GameState.counting` is set; afterwards `ownership` and `dead` let the board show territory. If KataGo fails, the plain area score (dead stones counted as alive) stays.
 
 ## AI opponent
 

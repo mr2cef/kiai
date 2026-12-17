@@ -1,7 +1,11 @@
 # Base preset "coach" (default). Every other preset is an overlay on this file.
 # Documentation: docs/FEEDBACK_MODEL.md
-# Sounds: "none", a built-in name (chime, click, thud, buzz, heartbeat, stone,
-# or any file name in ui/static/sounds without .ogg), or a path to .ogg/.wav.
+# Sounds: "none", a role of the sound set (stone, excellent, brilliant,
+# inaccuracy, mistake, blunder, urgent, heartbeat), any file name in
+# ui/static/sounds without .ogg (e.g. temple_mistake, heartbeat_low), or a
+# path to .ogg/.wav. A role plays as the sound set's sound for it.
+# Sound set: goban, temple, crystal, mist or silence.
+sound_set = "goban"
 mode = "instant"
 min_grade = "inaccuracy"
 fire_on = "final"
@@ -25,29 +29,29 @@ mistake    = 6.0      # >= mistake upper bound => blunder
 19 = 1.0
 
 [cues]
-brilliant  = { sound = "chime", pitch = 7, volume = 0.6, repeat = 1, visual = "ring",  color = "#3fb6ff", badge = true }
-excellent  = { sound = "chime", pitch = 4, volume = 0.4, repeat = 1, visual = "dot",   color = "#2ecc71", badge = false }
-good       = { sound = "none",  pitch = 0, volume = 0.0, repeat = 0, visual = "dot",   color = "#a3d977", badge = false }
-inaccuracy = { sound = "click", pitch = 0, volume = 0.5, repeat = 1, visual = "dot",   color = "#f1c40f", badge = true }
-mistake    = { sound = "thud",  pitch = 0, volume = 0.7, repeat = 2, visual = "dot",   color = "#e67e22", badge = true }
-blunder    = { sound = "buzz",  pitch = 0, volume = 0.9, repeat = 3, visual = "flash", color = "#e74c3c", badge = true }
+brilliant  = { sound = "brilliant",   pitch = 0, volume = 1.0,  repeat = 1, visual = "ring",  color = "#7cc0e8", badge = true }
+excellent  = { sound = "excellent",   pitch = 0, volume = 1.0,  repeat = 1, visual = "dot",   color = "#86c79a", badge = false }
+good       = { sound = "none",        pitch = 0, volume = 0.0,  repeat = 0, visual = "dot",   color = "#bccb8f", badge = false }
+inaccuracy = { sound = "inaccuracy",  pitch = 0, volume = 1.0,  repeat = 1, visual = "dot",   color = "#e3b55a", badge = true }
+mistake    = { sound = "mistake",     pitch = 0, volume = 1.0,  repeat = 1, visual = "dot",   color = "#de8a4f", badge = true }
+blunder    = { sound = "blunder",     pitch = 0, volume = 1.0, repeat = 1, visual = "flash", color = "#d0503f", badge = true }
 
 [urgent_cue]
 enabled = false
-sound = "heartbeat"
+sound = "urgent"
 pitch = 0
-repeat = 2
-volume = 0.6
+repeat = 1
+volume = 1.0
 
 [heartbeat]
 enabled = false
 sound = "heartbeat"
 base_bpm = 60
-volume = 0.3
+volume = 1.0
 min_bpm = 45
 max_bpm = 120
 
 [stone]               # sound when a stone is placed
 enabled = true
 sound = "stone"
-volume = 0.5
+volume = 1.0

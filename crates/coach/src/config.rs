@@ -72,9 +72,122 @@ pub enum Visual {
     Flash,
 }
 
-/// Recorded sounds shipped with the app (`ui/static/sounds/<name>.ogg`,
-/// all CC0, see `ui/static/sounds/CREDITS.md`).
+/// Roles of a sound set. A config names a role (e.g. `sound = "mistake"`)
+/// and it plays as the active set's sound for that role (ADR 0005).
+pub const SET_ROLES: &[&str] = &[
+    "stone",
+    "excellent",
+    "brilliant",
+    "inaccuracy",
+    "mistake",
+    "blunder",
+    "urgent",
+    "heartbeat",
+];
+
+/// Kiai's sound sets, built from real recordings in `sound-lab/` (ADR 0005).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SoundSet {
+    /// Close and dry: real stones, crotales, woodblock, tamtam.
+    #[default]
+    #[serde(alias = "kaya")]
+    Goban,
+    /// Granite, bronze and tamtam in a long stone hall.
+    Temple,
+    /// Crotales tuned to chords; mistakes turn dissonant and deeper.
+    Crystal,
+    /// Bronze and gongs slowed and deepened, reversed swells, wide space.
+    #[serde(alias = "cosmos")]
+    Mist,
+    /// Only the stone, one bronze for brilliant, a low gong for blunders.
+    Silence,
+}
+
+impl SoundSet {
+    pub const ALL: [SoundSet; 5] = [
+        SoundSet::Goban,
+        SoundSet::Temple,
+        SoundSet::Crystal,
+        SoundSet::Mist,
+        SoundSet::Silence,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            SoundSet::Goban => "goban",
+            SoundSet::Temple => "temple",
+            SoundSet::Crystal => "crystal",
+            SoundSet::Mist => "mist",
+            SoundSet::Silence => "silence",
+        }
+    }
+
+    /// The library sound for `role` in this set; `None` where the set is
+    /// silent for it (Silence) or `role` is not a role.
+    pub fn sound(self, role: &str) -> Option<&'static str> {
+        if role == "heartbeat" {
+            return Some(match self {
+                SoundSet::Goban | SoundSet::Silence => "heartbeat_natural",
+                SoundSet::Temple => "heartbeat_low",
+                SoundSet::Crystal => "heartbeat_body",
+                SoundSet::Mist => "heartbeat_far",
+            });
+        }
+        let file = format!("{}_{role}", self.id());
+        SOUND_LIBRARY.iter().find(|n| **n == file).copied()
+    }
+}
+
+/// The library sound `name` plays as in `set`: a role becomes the set's
+/// sound (`None` if the set has none), any other name stays.
+pub fn sound_in_set(name: &str, set: SoundSet) -> Option<&str> {
+    if SET_ROLES.contains(&name) {
+        set.sound(name)
+    } else {
+        Some(name)
+    }
+}
+
+/// Sounds shipped with the app (`ui/static/sounds/<name>.ogg`): the sets'
+/// recordings, the heartbeats, then CC0 recordings from Kenney (see
+/// `ui/static/sounds/CREDITS.md`).
 pub const SOUND_LIBRARY: &[&str] = &[
+    "goban_stone",
+    "goban_excellent",
+    "goban_brilliant",
+    "goban_inaccuracy",
+    "goban_mistake",
+    "goban_blunder",
+    "goban_urgent",
+    "temple_stone",
+    "temple_excellent",
+    "temple_brilliant",
+    "temple_inaccuracy",
+    "temple_mistake",
+    "temple_blunder",
+    "temple_urgent",
+    "crystal_stone",
+    "crystal_excellent",
+    "crystal_brilliant",
+    "crystal_inaccuracy",
+    "crystal_mistake",
+    "crystal_blunder",
+    "crystal_urgent",
+    "mist_stone",
+    "mist_excellent",
+    "mist_brilliant",
+    "mist_inaccuracy",
+    "mist_mistake",
+    "mist_blunder",
+    "mist_urgent",
+    "silence_stone",
+    "silence_brilliant",
+    "silence_blunder",
+    "heartbeat_natural",
+    "heartbeat_low",
+    "heartbeat_body",
+    "heartbeat_far",
     "bong_001",
     "click_001",
     "click_002",
@@ -135,22 +248,48 @@ pub const SOUND_LIBRARY: &[&str] = &[
     "tick_004",
 ];
 
-/// Short names for library sounds. Older configs use these names.
+/// Short names for set roles. Older configs use these names.
 pub const SOUND_ALIASES: &[(&str, &str)] = &[
-    ("chime", "confirmation_001"),
-    ("click", "tick_001"),
-    ("thud", "impact_wood_heavy_000"),
-    ("buzz", "error_006"),
-    ("heartbeat", "heartbeat_deep"),
-    ("stone", "impact_wood_light_002"),
+    ("chime", "excellent"),
+    ("click", "inaccuracy"),
+    ("thud", "mistake"),
+    ("buzz", "blunder"),
 ];
 
-/// The library sound a built-in name (alias or library name) stands for.
+/// Names of the retired synthesized sounds (ADR 0004): saved configs that
+/// name them play the matching role. Not offered in pickers.
+const RETIRED_SOUNDS: &[(&str, &str)] = &[
+    ("stone_kaya", "stone"),
+    ("kaya_tick", "stone"),
+    ("rin", "excellent"),
+    ("bowl_bright", "brilliant"),
+    ("koto", "excellent"),
+    ("mokugyo", "inaccuracy"),
+    ("taiko", "mistake"),
+    ("temple_bell", "blunder"),
+    ("bowl_low", "urgent"),
+    ("heartbeat_soft", "heartbeat"),
+    ("cosmos_stone", "stone"),
+    ("cosmos_tick", "stone"),
+    ("cosmos_chime", "excellent"),
+    ("cosmos_bloom", "brilliant"),
+    ("cosmos_harp", "excellent"),
+    ("cosmos_drift", "inaccuracy"),
+    ("cosmos_pulse", "mistake"),
+    ("cosmos_void", "blunder"),
+    ("cosmos_swell", "urgent"),
+    ("cosmos_heartbeat", "heartbeat"),
+];
+
+/// The role or library sound a built-in name (role, alias, retired name
+/// or library name) stands for.
 pub fn library_sound(name: &str) -> Option<&'static str> {
     SOUND_ALIASES
         .iter()
+        .chain(RETIRED_SOUNDS)
         .find(|(a, _)| *a == name)
         .map(|(_, n)| *n)
+        .or_else(|| SET_ROLES.iter().find(|n| **n == name).copied())
         .or_else(|| SOUND_LIBRARY.iter().find(|n| **n == name).copied())
 }
 
@@ -167,9 +306,16 @@ pub enum Sound {
 impl Sound {
     /// What the UI plays: a library sound name or a file path. `None` = silent.
     pub fn resolved(&self) -> Option<String> {
+        self.resolved_in(SoundSet::default())
+    }
+
+    /// Like [`Sound::resolved`], with Kiai's sounds taken from `set`.
+    pub fn resolved_in(&self, set: SoundSet) -> Option<String> {
         match self {
             Sound::None => None,
-            Sound::Builtin(b) => library_sound(b).map(str::to_string),
+            Sound::Builtin(b) => library_sound(b)
+                .and_then(|n| sound_in_set(n, set))
+                .map(str::to_string),
             Sound::File(p) => Some(p.clone()),
         }
     }
@@ -205,7 +351,7 @@ impl<'de> Deserialize<'de> for Sound {
             return Ok(Sound::File(s));
         }
         Err(serde::de::Error::custom(format!(
-            "unknown sound {s:?} (none, a built-in sound such as chime, click, thud, buzz, heartbeat, stone, or a .ogg/.wav path)"
+            "unknown sound {s:?} (none, a role such as stone, excellent, mistake, heartbeat, a library sound, or a .ogg/.wav path)"
         )))
     }
 }
@@ -290,6 +436,9 @@ pub struct Heartbeat {
 pub struct FeedbackConfig {
     #[serde(default)]
     pub preset: Preset,
+    /// Kiai's sound set: `kaya` (wood, bells) or `cosmos`.
+    #[serde(default)]
+    pub sound_set: SoundSet,
     pub mode: Mode,
     pub min_grade: Grade,
     pub fire_on: FireOn,
@@ -512,24 +661,95 @@ mod tests {
         let c = FeedbackConfig::default();
         assert_eq!(c.mode, Mode::Instant);
         assert_eq!(c.min_grade, Grade::Inaccuracy);
-        assert_eq!(c.cues.blunder.repeat, 3);
-        assert_eq!(c.cues.blunder.sound, Sound::Builtin("buzz".into()));
+        assert_eq!(c.cues.blunder.repeat, 1);
+        assert_eq!(c.cues.blunder.sound, Sound::Builtin("blunder".into()));
         assert_eq!(c.scale_for(9), 0.5);
         assert_eq!(c.scale_for(7), 1.0);
     }
 
     #[test]
-    fn every_alias_points_into_the_library_and_names_are_unique() {
-        for (alias, name) in SOUND_ALIASES {
-            assert!(SOUND_LIBRARY.contains(name), "{alias} -> {name}");
-            assert!(
-                !SOUND_LIBRARY.contains(alias),
-                "alias {alias} shadows a file"
-            );
+    fn every_alias_points_to_a_role_and_names_are_unique() {
+        for (alias, role) in SOUND_ALIASES.iter().chain(RETIRED_SOUNDS) {
+            assert!(SET_ROLES.contains(role), "{alias} -> {role}");
+            assert!(!SOUND_LIBRARY.contains(alias), "{alias} shadows a file");
+        }
+        for role in SET_ROLES {
+            assert!(!SOUND_LIBRARY.contains(role), "role {role} shadows a file");
         }
         let mut sorted = SOUND_LIBRARY.to_vec();
+        sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), SOUND_LIBRARY.len());
+    }
+
+    #[test]
+    fn every_set_but_silence_has_every_role() {
+        for set in SoundSet::ALL {
+            for role in SET_ROLES {
+                let s = set.sound(role);
+                if let Some(n) = s {
+                    assert!(SOUND_LIBRARY.contains(&n), "{set:?} {role} -> {n}");
+                }
+                assert!(
+                    s.is_some() || set == SoundSet::Silence,
+                    "{set:?} lacks {role}"
+                );
+            }
+        }
+        for role in ["stone", "brilliant", "blunder", "heartbeat"] {
+            assert!(SoundSet::Silence.sound(role).is_some(), "{role}");
+        }
+        assert_eq!(SoundSet::Silence.sound("mistake"), None);
+        assert_eq!(SoundSet::Goban.sound("glass_003"), None);
+    }
+
+    #[test]
+    fn roles_play_as_the_active_set() {
+        let chime = Sound::Builtin("chime".into());
+        assert_eq!(chime.resolved().as_deref(), Some("goban_excellent"));
+        assert_eq!(
+            chime.resolved_in(SoundSet::Temple).as_deref(),
+            Some("temple_excellent")
+        );
+        assert_eq!(chime.resolved_in(SoundSet::Silence), None);
+        let hb = Sound::Builtin("heartbeat".into());
+        assert_eq!(
+            hb.resolved_in(SoundSet::Mist).as_deref(),
+            Some("heartbeat_far")
+        );
+        let fixed = Sound::Builtin("heartbeat_low".into());
+        assert_eq!(
+            fixed.resolved_in(SoundSet::Mist).as_deref(),
+            Some("heartbeat_low")
+        );
+        let file = Sound::File("/x/y.ogg".into());
+        assert_eq!(
+            file.resolved_in(SoundSet::Crystal).as_deref(),
+            Some("/x/y.ogg")
+        );
+        let c = FeedbackConfig::load("sound_set = \"crystal\"\n");
+        assert!(c.errors.is_empty() && c.warnings.is_empty(), "{c:?}");
+        assert_eq!(c.config.sound_set, SoundSet::Crystal);
+        assert_eq!(FeedbackConfig::default().sound_set, SoundSet::Goban);
+    }
+
+    #[test]
+    fn old_configs_keep_working() {
+        // Retired set names and synthesized sounds map onto the new sets.
+        let c = FeedbackConfig::load("sound_set = \"cosmos\"\n[cues.mistake]\nsound = \"taiko\"\n");
+        assert!(c.errors.is_empty(), "{c:?}");
+        assert_eq!(c.config.sound_set, SoundSet::Mist);
+        assert_eq!(
+            c.config
+                .cues
+                .mistake
+                .sound
+                .resolved_in(SoundSet::Mist)
+                .as_deref(),
+            Some("mist_mistake")
+        );
+        let k = FeedbackConfig::load("sound_set = \"kaya\"\n");
+        assert_eq!(k.config.sound_set, SoundSet::Goban);
     }
 
     #[test]
@@ -540,7 +760,7 @@ mod tests {
             sound: Sound,
         }
         let a = parse("chime").unwrap().sound;
-        assert_eq!(a.resolved().as_deref(), Some("confirmation_001"));
+        assert_eq!(a.resolved().as_deref(), Some("goban_excellent"));
         assert_eq!(a.to_string(), "chime"); // saved as written
         let l = parse("glass_003").unwrap().sound;
         assert_eq!(l.resolved().as_deref(), Some("glass_003"));
@@ -556,7 +776,7 @@ mod tests {
         let m = FeedbackConfig::preset(Preset::Minimal);
         assert_eq!(m.min_grade, Grade::Mistake);
         assert_eq!(m.cues.mistake.visual, Visual::None);
-        assert_eq!(m.cues.mistake.sound, Sound::Builtin("thud".into()));
+        assert_eq!(m.cues.mistake.sound, Sound::Builtin("mistake".into()));
         assert_eq!(
             FeedbackConfig::preset(Preset::Full).min_grade,
             Grade::Brilliant

@@ -1,28 +1,44 @@
 <script lang="ts">
-  // Picks a sound: none, a built-in recording (grouped), or a user file.
-  // ▶ plays it at `volume`.
+  // Picks a sound: none, a role of the sound set, a library sound (by
+  // group), or a user file. ▶ plays it at `volume`.
   import { playCue } from "../feedback/sounds";
-  import { isUserFile, resolveSound, soundGroups } from "./soundList";
+  import Icon from "../ui/Icon.svelte";
+  import {
+    isUserFile,
+    resolveSound,
+    soundGroups,
+    soundLabel,
+    type SetSounds,
+  } from "./soundList";
 
   type Props = {
     value: string;
     sounds: string[];
+    /** Roles of the sound set, listed first. */
+    roles?: string[];
+    /** The active set's sounds: listen plays a role as the set's sound. */
+    setSounds?: SetSounds | null;
     aliases: Record<string, string>;
     volume: number;
     onchange: (v: string) => void;
     /** Opens a file dialog; `null` hides the file option. */
     onpickfile?: (() => Promise<string | null>) | null;
+    /** Show the listen button. */
+    listen?: boolean;
   };
   let {
     value,
     sounds,
+    roles = [],
+    setSounds = null,
     aliases,
     volume,
     onchange,
     onpickfile = null,
+    listen = true,
   }: Props = $props();
 
-  let groups = $derived(soundGroups(sounds, aliases));
+  let groups = $derived(soundGroups(sounds, aliases, roles));
   let file = $derived(isUserFile(value, sounds));
 
   async function change(v: string) {
@@ -31,10 +47,18 @@
     if (path) onchange(path);
   }
 
+  let playable = $derived(
+    file
+      ? value
+      : value === "none"
+        ? null
+        : resolveSound(value, aliases, setSounds),
+  );
+
   function play() {
-    if (value === "none") return;
+    if (!playable) return;
     playCue({
-      sound: file ? value : resolveSound(value, aliases),
+      sound: playable,
       pitch: 0,
       volume: Math.max(volume, 0.3),
       repeat: 1,
@@ -51,39 +75,44 @@
     onchange={(e) => change(e.currentTarget.value)}
     aria-label="Sound"
   >
-    <option value="none">none</option>
+    <option value="none">None</option>
     {#each groups as g (g.label)}
       <optgroup label={g.label}>
         {#each g.names as s (s)}
-          <option value={s}>{s in aliases ? `${s} (${aliases[s]})` : s}</option>
+          <option value={s}>{soundLabel(s, aliases)}</option>
         {/each}
       </optgroup>
     {/each}
     {#if onpickfile}
       <option value="__file"
-        >{file ? value.split(/[\\/]/).pop() : "file…"}</option
+        >{file ? value.split(/[\\/]/).pop() : "Own file…"}</option
       >
     {/if}
   </select>
-  <button
-    type="button"
-    onclick={play}
-    disabled={value === "none"}
-    title="Listen"
-    aria-label="Listen">▶</button
-  >
+  {#if listen}
+    <button
+      type="button"
+      class="icon"
+      onclick={play}
+      disabled={!playable}
+      title={playable ? "Listen" : "Silent in this sound set"}
+      aria-label="Listen"><Icon name="volume" size={15} /></button
+    >
+  {/if}
 </span>
 
 <style>
   .pick {
     display: inline-flex;
-    gap: 0.2rem;
+    gap: 0.15rem;
     align-items: center;
+    min-width: 0;
+    max-width: 100%;
   }
   select {
-    max-width: 13rem;
-  }
-  button {
-    padding: 0 0.4rem;
+    min-width: 0;
+    width: 13rem;
+    max-width: 100%;
+    flex: 1;
   }
 </style>

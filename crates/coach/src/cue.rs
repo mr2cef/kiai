@@ -33,7 +33,7 @@ pub fn resolve(cfg: &FeedbackConfig, grade: Grade) -> Option<Cue> {
     };
     let sound = match &spec.sound {
         _ if volume <= 0.0 || spec.repeat == 0 => None,
-        s => s.resolved(),
+        s => s.resolved_in(cfg.sound_set),
     };
     Some(Cue {
         sound,
@@ -66,7 +66,7 @@ pub fn resolve_urgent(cfg: &FeedbackConfig) -> Option<Cue> {
     }
     let volume = u.volume * cfg.master_volume;
     Some(Cue {
-        sound: u.sound.resolved(),
+        sound: u.sound.resolved_in(cfg.sound_set),
         pitch: u.pitch,
         volume,
         repeat: u.repeat,
@@ -97,7 +97,7 @@ pub struct HeartbeatCue {
 pub fn resolve_heartbeat(cfg: &FeedbackConfig, winrate: f64) -> Option<HeartbeatCue> {
     let bpm = heartbeat_bpm(cfg, winrate)?;
     let volume = cfg.heartbeat.volume * cfg.master_volume;
-    let sound = cfg.heartbeat.sound.resolved()?;
+    let sound = cfg.heartbeat.sound.resolved_in(cfg.sound_set)?;
     (!cfg.mute && volume > 0.0).then_some(HeartbeatCue { sound, bpm, volume })
 }
 
@@ -110,7 +110,7 @@ pub fn resolve_stone(cfg: &FeedbackConfig) -> Option<Cue> {
         return None;
     }
     Some(Cue {
-        sound: Some(st.sound.resolved()?),
+        sound: Some(st.sound.resolved_in(cfg.sound_set)?),
         pitch: 0,
         volume,
         repeat: 1,
@@ -157,9 +157,9 @@ mod tests {
             .map(|g| resolve(&c, *g).unwrap())
             .collect();
         assert_eq!(cues.len(), 6);
-        assert_eq!(cues[5].repeat, 3); // blunder
-        assert_eq!(cues[5].sound.as_deref(), Some("error_006"));
-        assert_eq!(cues[2].sound.as_deref(), Some("tick_001")); // good
+        assert_eq!(cues[5].repeat, 1); // blunder
+        assert_eq!(cues[5].sound.as_deref(), Some("goban_blunder"));
+        assert_eq!(cues[2].sound.as_deref(), Some("goban_excellent")); // good
     }
 
     #[test]
@@ -169,7 +169,7 @@ mod tests {
             ..Default::default()
         };
         let cue = resolve(&c, Grade::Blunder).unwrap();
-        assert!((cue.volume - 0.45).abs() < 1e-6);
+        assert!((cue.volume - 0.5).abs() < 1e-6);
         c.mute = true;
         let cue = resolve(&c, Grade::Blunder).unwrap();
         assert_eq!(cue.sound, None);
@@ -188,7 +188,7 @@ mod tests {
         let mut c = FeedbackConfig::preset(Preset::Silent);
         c.mute = true;
         let cue = resolve_preview(&c, Grade::Excellent);
-        assert_eq!(cue.sound.as_deref(), Some("confirmation_001"));
+        assert_eq!(cue.sound.as_deref(), Some("goban_excellent"));
         assert!(cue.volume > 0.0);
     }
 
@@ -207,8 +207,8 @@ mod tests {
     fn stone_sound_follows_its_switch_and_mute_not_mode() {
         let mut c = FeedbackConfig::default();
         let st = resolve_stone(&c).unwrap();
-        assert_eq!(st.sound.as_deref(), Some("impact_wood_light_002"));
-        assert!((st.volume - 0.5 * c.master_volume).abs() < 1e-6);
+        assert_eq!(st.sound.as_deref(), Some("goban_stone"));
+        assert!((st.volume - c.master_volume).abs() < 1e-6);
         c.mode = Mode::Off;
         assert!(resolve_stone(&c).is_some());
         c.mute = true;
@@ -220,7 +220,10 @@ mod tests {
     fn heartbeat_carries_its_sound() {
         let mut c = FeedbackConfig::default();
         c.heartbeat.enabled = true;
-        assert_eq!(resolve_heartbeat(&c, 0.5).unwrap().sound, "heartbeat_deep");
+        assert_eq!(
+            resolve_heartbeat(&c, 0.5).unwrap().sound,
+            "heartbeat_natural"
+        );
     }
 
     #[test]
@@ -229,7 +232,7 @@ mod tests {
         let c = FeedbackConfig::preset(Preset::Intuition);
         assert_eq!(
             resolve_urgent(&c).unwrap().sound.as_deref(),
-            Some("heartbeat_deep")
+            Some("goban_urgent")
         );
     }
 
@@ -241,6 +244,48 @@ mod tests {
         assert_eq!(heartbeat_bpm(&c, 1.0), Some(45.0));
         assert!(heartbeat_bpm(&c, 0.3).unwrap() > 60.0);
         assert_eq!(heartbeat_bpm(&FeedbackConfig::default(), 0.5), None);
+    }
+
+    #[test]
+    fn sound_set_applies_to_every_cue() {
+        let c = FeedbackConfig {
+            sound_set: crate::SoundSet::Temple,
+            heartbeat: crate::config::Heartbeat {
+                enabled: true,
+                ..FeedbackConfig::default().heartbeat
+            },
+            urgent_cue: crate::config::UrgentCue {
+                enabled: true,
+                ..FeedbackConfig::default().urgent_cue
+            },
+            ..FeedbackConfig::default()
+        };
+        let sound = |cue: Option<Cue>| cue.and_then(|c| c.sound);
+        assert_eq!(
+            sound(resolve(&c, Grade::Blunder)).as_deref(),
+            Some("temple_blunder")
+        );
+        assert_eq!(sound(resolve_urgent(&c)).as_deref(), Some("temple_urgent"));
+        assert_eq!(sound(resolve_stone(&c)).as_deref(), Some("temple_stone"));
+        assert_eq!(
+            resolve_heartbeat(&c, 0.5).map(|h| h.sound).as_deref(),
+            Some("heartbeat_low")
+        );
+    }
+
+    #[test]
+    fn silence_set_keeps_the_marker_but_drops_missing_sounds() {
+        let c = FeedbackConfig {
+            sound_set: crate::SoundSet::Silence,
+            ..FeedbackConfig::default()
+        };
+        let m = resolve(&c, Grade::Mistake).unwrap();
+        assert_eq!(m.sound, None);
+        assert_eq!(m.visual, Visual::Dot);
+        assert_eq!(
+            resolve(&c, Grade::Blunder).unwrap().sound.as_deref(),
+            Some("silence_blunder")
+        );
     }
 
     #[test]

@@ -1,0 +1,52 @@
+{
+ "1-goban": {
+  "stone": 0.5,
+  "excellent": 1.59,
+  "brilliant": 2.32,
+  "inaccuracy": 0.91,
+  "mistake": 1.58,
+  "blunder": 3.18,
+  "urgent": 2.51,
+  "heartbeat": 0.61
+ },
+ "2-tempel": {
+  "stone": 1.84,
+  "excellent": 4.81,
+  "brilliant": 5.55,
+  "inaccuracy": 3.76,
+  "mistake": 4.94,
+  "blunder": 6.71,
+  "urgent": 5.7,
+  "heartbeat": 1.62
+ },
+ "3-kristall": {
+  "stone": 1.38,
+  "excellent": 4.09,
+  "brilliant": 3.83,
+  "inaccuracy": 4.09,
+  "mistake": 4.03,
+  "blunder": 4.28,
+  "urgent": 4.52,
+  "heartbeat": 0.61
+ },
+ "4-nebel": {
+  "stone": 2.05,
+  "excellent": 7.79,
+  "brilliant": 11.28,
+  "inaccuracy": 7.18,
+  "mistake": 7.52,
+  "blunder": 9.58,
+  "urgent": 10.57,
+  "heartbeat": 1.85
+ },
+ "5-stille": {
+  "stone": 0.5,
+  "excellent": null,
+  "brilliant": 3.99,
+  "inaccuracy": null,
+  "mistake": null,
+  "blunder": 5.76,
+  "urgent": null,
+  "heartbeat": 0.61
+ }
+}

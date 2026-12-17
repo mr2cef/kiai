@@ -3,6 +3,7 @@ import {
   builtinUrl,
   fileSpacing,
   glideBpm,
+  humanize,
   isBuiltin,
   semitoneRatio,
 } from "./sounds";
@@ -45,5 +46,14 @@ describe("glideBpm", () => {
   it("also glides down", () => {
     expect(glideBpm(120, 45)).toBeLessThan(120);
     expect(glideBpm(45.2, 45)).toBe(45);
+  });
+  it("humanizes within small bounds, and not at all for 0", () => {
+    expect(humanize(0, () => 0.9)).toEqual({ rate: 1, gain: 1 });
+    const lo = humanize(1, () => 0);
+    const hi = humanize(1, () => 1);
+    expect(lo.rate).toBeCloseTo(0.97);
+    expect(hi.rate).toBeCloseTo(1.03);
+    expect(lo.gain).toBeCloseTo(0.88);
+    expect(hi.gain).toBeCloseTo(1.12);
   });
 });

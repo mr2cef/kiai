@@ -61,7 +61,7 @@ export function configureCustomSounds(
 }
 
 /** Fallback when a user file cannot be played. */
-const FALLBACK = "confirmation_001";
+const FALLBACK = "goban_excellent";
 
 /** Seconds between repeated beats of a sound. */
 export function fileSpacing(duration: number): number {
@@ -88,19 +88,31 @@ function decode(ac: AudioContext, path: string): Promise<AudioBuffer> {
   return p;
 }
 
-async function playFile(cue: Cue, path: string) {
+/**
+ * Small random variation of rate and gain, so a sound heard on every move
+ * (the stone) does not sound mechanical. `amount` 0 = none.
+ */
+export function humanize(amount: number, random = Math.random) {
+  return {
+    rate: 1 + (random() * 2 - 1) * 0.03 * amount,
+    gain: 1 + (random() * 2 - 1) * 0.12 * amount,
+  };
+}
+
+async function playFile(cue: Cue, path: string, vary = 0) {
   const ac = audio();
   try {
     const buf = await decode(ac, path);
     const t0 = ac.currentTime + 0.01;
-    const rate = semitoneRatio(cue.pitch);
+    const h = humanize(vary);
+    const rate = semitoneRatio(cue.pitch) * h.rate;
     const spacing = fileSpacing(buf.duration / rate);
     for (let i = 0; i < cue.repeat; i++) {
       const src = ac.createBufferSource();
       const gain = ac.createGain();
       src.buffer = buf;
       src.playbackRate.value = rate;
-      gain.gain.value = cue.volume;
+      gain.gain.value = Math.min(1, cue.volume * h.gain);
       src.connect(gain).connect(ac.destination);
       src.start(t0 + i * spacing);
     }
@@ -114,10 +126,13 @@ async function playFile(cue: Cue, path: string) {
   }
 }
 
-/** Plays a resolved cue: a built-in recording or a custom file. */
-export function playCue(cue: Cue): void {
+/**
+ * Plays a resolved cue: a built-in sound or a custom file. `vary` (0–1)
+ * adds a little random variation, used for the stone sound.
+ */
+export function playCue(cue: Cue, vary = 0): void {
   if (!cue.sound || cue.volume <= 0 || cue.repeat <= 0) return;
-  void playFile(cue, cue.sound);
+  void playFile(cue, cue.sound, vary);
 }
 
 /** Decodes a sound ahead of time so the first play has no delay. */

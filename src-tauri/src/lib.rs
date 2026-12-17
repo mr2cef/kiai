@@ -83,13 +83,23 @@ struct AppInfo {
     board_sizes: [u8; 3],
     /// Selectable AI ranks, weakest first ("20k" … "9d").
     ai_levels: Vec<String>,
-    /// Built-in sounds: short names first, then every library file.
+    /// Built-in sounds: set roles, short names, then every library file.
     sounds: Vec<&'static str>,
-    /// Short name → library file, e.g. "chime" → "confirmation_001".
+    /// Roles of a sound set ("stone", "excellent" …), shown first in pickers.
+    set_roles: &'static [&'static str],
+    /// Per sound set: role → library file (`None`: the set is silent there).
+    sound_sets: Vec<SoundSetInfo>,
+    /// Short name → role, e.g. "chime" → "excellent".
     sound_aliases: std::collections::BTreeMap<&'static str, &'static str>,
     /// Problems with the user's feedback.toml (it fell back to defaults).
     feedback_errors: Vec<String>,
     feedback_warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct SoundSetInfo {
+    id: coach::SoundSet,
+    sounds: std::collections::BTreeMap<&'static str, Option<&'static str>>,
 }
 
 struct FeedbackLoad {
@@ -113,10 +123,22 @@ fn app_info(load: State<'_, FeedbackLoad>) -> AppInfo {
             .into_iter()
             .map(String::from)
             .collect(),
-        sounds: coach::SOUND_ALIASES
+        sounds: coach::SET_ROLES
             .iter()
-            .map(|(a, _)| *a)
+            .copied()
+            .chain(coach::SOUND_ALIASES.iter().map(|(a, _)| *a))
             .chain(coach::SOUND_LIBRARY.iter().copied())
+            .collect(),
+        set_roles: coach::SET_ROLES,
+        sound_sets: coach::SoundSet::ALL
+            .iter()
+            .map(|&set| SoundSetInfo {
+                id: set,
+                sounds: coach::SET_ROLES
+                    .iter()
+                    .map(|r| (*r, set.sound(r)))
+                    .collect(),
+            })
             .collect(),
         sound_aliases: coach::SOUND_ALIASES.iter().copied().collect(),
         feedback_errors: load.errors.clone(),
@@ -195,7 +217,13 @@ async fn set_feedback_preset(
     session: State<'_, Session>,
     preset: Preset,
 ) -> CmdResult<FeedbackConfig> {
-    save_feedback_config(app, session, FeedbackConfig::preset(preset)).await
+    // The sound set is a taste, not part of a preset: keep it.
+    let sound_set = session.feedback().await.sound_set;
+    let config = FeedbackConfig {
+        sound_set,
+        ..FeedbackConfig::preset(preset)
+    };
+    save_feedback_config(app, session, config).await
 }
 
 /// Reads a custom cue sound (`.ogg`/`.wav`, at most 5 MB) for the UI to decode.

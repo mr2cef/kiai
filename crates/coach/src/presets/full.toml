@@ -1,4 +1,4 @@
 # Every grade, including positive cues.
 min_grade = "brilliant"
 [cues]
-good = { sound = "click", pitch = 5, volume = 0.25, repeat = 1, badge = false }
+good = { sound = "excellent", pitch = 0, volume = 0.5, repeat = 1, badge = false }
