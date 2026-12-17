@@ -9,3 +9,6 @@ src-tauri/binaries/
 ui/.svelte-kit/
 src-tauri/gen/
 katago/
+
+# raw recordings for sound-lab (fetched)
+sound-lab/raw/

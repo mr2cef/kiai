@@ -1,0 +1,79 @@
+<!doctype html><meta charset=utf-8><title>Kiai – 5 Klangvorschläge</title>
+<style>
+body{font-family:Georgia,serif;background:#16130f;color:#e9e2d4;margin:2rem auto;max-width:1250px;line-height:1.4}
+h1{font-weight:normal;letter-spacing:.04em} .sub{color:#a59c90;font-family:system-ui;font-size:.9rem}
+.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:1rem;margin-top:1.5rem}
+.set{background:#211c17;border:1px solid #3a3129;border-radius:10px;padding:1rem}
+.set h2{margin:.2rem 0;font-weight:normal;color:#d9b36c} .set p{font-family:system-ui;font-size:.82rem;color:#bdb3a5;min-height:6.5em}
+button{display:block;width:100%;margin:.3rem 0;padding:.45rem .6rem;background:#2c251f;color:#e9e2d4;border:1px solid #4a4037;border-radius:6px;cursor:pointer;text-align:left;font-family:system-ui;font-size:.85rem}
+button:hover{border-color:#d9b36c} button.demo{background:#d9b36c;color:#16130f;font-weight:600;text-align:center}
+button.off{opacity:.35;cursor:default} .hb{display:flex;gap:.3rem} .hb button{flex:1;text-align:center}
+</style>
+<h1>気合 Kiai · fünf Klangrichtungen</h1>
+<p class=sub>Alle aus echten Aufnahmen: Go-Steine aus KaTrain (MIT, Stein-Sounds von Jordan Seaward), Sabaki (MIT), Bronze-Crotales, Gongs, Tamtams, Holz- und Granitblöcke der University of Iowa (frei, ohne Einschränkungen). Kopfhörer empfohlen. Zuerst „Probe-Partie“ – das ist, wie es sich im Spiel anfühlt.</p>
+<div class=grid>
+<div class=set><h2>Goban</h2><p>Pur und nah: echter Stein auf Kaya (KaTrain), kleine Bronze-Crotales, Holzblock, Tamtam. Kaum Hall – klingt wie am echten Brett.</p><button class=demo onclick="demo('1-goban')">▶ Probe-Partie</button>
+<button onclick="play('1-goban','stone')">▶ Stein setzen</button>
+<button onclick="play('1-goban','excellent')">▶ Excellent</button>
+<button onclick="play('1-goban','brilliant')">▶ Brilliant</button>
+<button onclick="play('1-goban','inaccuracy')">▶ Inaccuracy</button>
+<button onclick="play('1-goban','mistake')">▶ Mistake</button>
+<button onclick="play('1-goban','blunder')">▶ Blunder</button>
+<button onclick="play('1-goban','urgent')">▶ Dringender Zug (vorher)</button>
+<div class=hb><button onclick="beat('1-goban',60)">♥ 60</button><button onclick="beat('1-goban',90)">♥ 90</button><button onclick="beat('1-goban',120)">♥ 120</button></div>
+</div>
+<div class=set><h2>Tempel</h2><p>Granit, Bronze und Tamtam in einer langen Steinhalle. Feierlich, mystisch, mehr Nachklang.</p><button class=demo onclick="demo('2-tempel')">▶ Probe-Partie</button>
+<button onclick="play('2-tempel','stone')">▶ Stein setzen</button>
+<button onclick="play('2-tempel','excellent')">▶ Excellent</button>
+<button onclick="play('2-tempel','brilliant')">▶ Brilliant</button>
+<button onclick="play('2-tempel','inaccuracy')">▶ Inaccuracy</button>
+<button onclick="play('2-tempel','mistake')">▶ Mistake</button>
+<button onclick="play('2-tempel','blunder')">▶ Blunder</button>
+<button onclick="play('2-tempel','urgent')">▶ Dringender Zug (vorher)</button>
+<div class=hb><button onclick="beat('2-tempel',60)">♥ 60</button><button onclick="beat('2-tempel',90)">♥ 90</button><button onclick="beat('2-tempel',120)">♥ 120</button></div>
+</div>
+<div class=set><h2>Kristall</h2><p>Gestimmte Bronze-Crotales: gute Züge als reiner Dur-Klang, Fehler werden dissonant und tiefer. Klare Hierarchie.</p><button class=demo onclick="demo('3-kristall')">▶ Probe-Partie</button>
+<button onclick="play('3-kristall','stone')">▶ Stein setzen</button>
+<button onclick="play('3-kristall','excellent')">▶ Excellent</button>
+<button onclick="play('3-kristall','brilliant')">▶ Brilliant</button>
+<button onclick="play('3-kristall','inaccuracy')">▶ Inaccuracy</button>
+<button onclick="play('3-kristall','mistake')">▶ Mistake</button>
+<button onclick="play('3-kristall','blunder')">▶ Blunder</button>
+<button onclick="play('3-kristall','urgent')">▶ Dringender Zug (vorher)</button>
+<div class=hb><button onclick="beat('3-kristall',60)">♥ 60</button><button onclick="beat('3-kristall',90)">♥ 90</button><button onclick="beat('3-kristall',120)">♥ 120</button></div>
+</div>
+<div class=set><h2>Nebel</h2><p>Echte Bronze und Gongs, verlangsamt, vertieft, rückwärts angeschwollen, in weitem Raum. Am meisten „mystisch“, filmisch.</p><button class=demo onclick="demo('4-nebel')">▶ Probe-Partie</button>
+<button onclick="play('4-nebel','stone')">▶ Stein setzen</button>
+<button onclick="play('4-nebel','excellent')">▶ Excellent</button>
+<button onclick="play('4-nebel','brilliant')">▶ Brilliant</button>
+<button onclick="play('4-nebel','inaccuracy')">▶ Inaccuracy</button>
+<button onclick="play('4-nebel','mistake')">▶ Mistake</button>
+<button onclick="play('4-nebel','blunder')">▶ Blunder</button>
+<button onclick="play('4-nebel','urgent')">▶ Dringender Zug (vorher)</button>
+<div class=hb><button onclick="beat('4-nebel',60)">♥ 60</button><button onclick="beat('4-nebel',90)">♥ 90</button><button onclick="beat('4-nebel',120)">♥ 120</button></div>
+</div>
+<div class=set><h2>Stille</h2><p>Weniger ist mehr: nur der Stein, ein Bronzeton für brillante Züge, ein tiefer Gong bei Blundern. Alles andere nur visuell.</p><button class=demo onclick="demo('5-stille')">▶ Probe-Partie</button>
+<button onclick="play('5-stille','stone')">▶ Stein setzen</button>
+<button class=off>— Excellent: still</button>
+<button onclick="play('5-stille','brilliant')">▶ Brilliant</button>
+<button class=off>— Inaccuracy: still</button>
+<button class=off>— Mistake: still</button>
+<button onclick="play('5-stille','blunder')">▶ Blunder</button>
+<button class=off>— Dringender Zug (vorher): still</button>
+<div class=hb><button onclick="beat('5-stille',60)">♥ 60</button><button onclick="beat('5-stille',90)">♥ 90</button><button onclick="beat('5-stille',120)">♥ 120</button></div>
+</div>
+</div><h1 style="margin-top:2.5rem">Herzschlag – vier Varianten</h1><p class=sub>Echte Aufnahme (CC0, OpenGameArt, „Heartbeat sounds“ von bart), unterschiedlich bearbeitet. Je 8 Schläge.</p><div class=grid style="grid-template-columns:repeat(4,1fr)">
+<div class=set><h2>A · Echt</h2><p style="min-height:4em">Die CC0-Aufnahme eines echten Herzschlags, gereinigt, wenig Raum.</p><div class=hb><button onclick="hb('a-echt',55)">♥ 55</button><button onclick="hb('a-echt',80)">♥ 80</button><button onclick="hb('a-echt',115)">♥ 115</button></div></div>
+<div class=set><h2>B · Tief</h2><p style="min-height:4em">Dieselbe Aufnahme eine kleine Terz tiefer und dunkler: mehr Brustkorb.</p><div class=hb><button onclick="hb('b-tief',55)">♥ 55</button><button onclick="hb('b-tief',80)">♥ 80</button><button onclick="hb('b-tief',115)">♥ 115</button></div></div>
+<div class=set><h2>C · Körper</h2><p style="min-height:4em">Echter Herzschlag plus tiefe Sub-Impulse darunter: man spürt ihn mehr als man ihn hört (Kopfhörer!).</p><div class=hb><button onclick="hb('c-koerper',55)">♥ 55</button><button onclick="hb('c-koerper',80)">♥ 80</button><button onclick="hb('c-koerper',115)">♥ 115</button></div></div>
+<div class=set><h2>D · Fern</h2><p style="min-height:4em">Tief, gedämpft, in weiter Halle – wie durch Stein gehört. Leise, mystisch.</p><div class=hb><button onclick="hb('d-fern',55)">♥ 55</button><button onclick="hb('d-fern',80)">♥ 80</button><button onclick="hb('d-fern',115)">♥ 115</button></div></div>
+</div><script>
+async function hb(k,bpm){stop();await ac.resume();const kk='heartbeats/'+k;if(!cache[kk]){const b=await (await fetch('out/'+kk+'.ogg')).arrayBuffer();cache[kk]=await ac.decodeAudioData(b)}for(let i=0;i<8;i++){const n=ac.createBufferSource();n.buffer=cache[kk];n.connect(ac.destination);n.start(ac.currentTime+0.05+i*60/bpm)}}
+const meta={"1-goban": {"stone": 0.5, "excellent": 1.59, "brilliant": 2.32, "inaccuracy": 0.91, "mistake": 1.58, "blunder": 3.18, "urgent": 2.51, "heartbeat": 0.61}, "2-tempel": {"stone": 1.84, "excellent": 4.81, "brilliant": 5.55, "inaccuracy": 3.76, "mistake": 4.94, "blunder": 6.71, "urgent": 5.7, "heartbeat": 1.62}, "3-kristall": {"stone": 1.38, "excellent": 4.09, "brilliant": 3.83, "inaccuracy": 4.09, "mistake": 4.03, "blunder": 4.28, "urgent": 4.52, "heartbeat": 0.61}, "4-nebel": {"stone": 2.05, "excellent": 7.79, "brilliant": 11.28, "inaccuracy": 7.18, "mistake": 7.52, "blunder": 9.58, "urgent": 10.57, "heartbeat": 1.85}, "5-stille": {"stone": 0.5, "excellent": null, "brilliant": 3.99, "inaccuracy": null, "mistake": null, "blunder": 5.76, "urgent": null, "heartbeat": 0.61}};const DEMO=[["stone", 0], ["stone", 1.6], ["excellent", 1.75], ["stone", 3.6], ["stone", 5.0], ["inaccuracy", 5.15], ["stone", 7.2], ["stone", 8.6], ["urgent", 9.6], ["stone", 11.8], ["brilliant", 11.95], ["stone", 14.8], ["stone", 16.2], ["mistake", 16.35], ["stone", 19.0], ["stone", 20.4], ["blunder", 20.55]];
+const ac=new AudioContext();const cache={};let timers=[];
+async function buf(s,r){const k=s+'/'+r;if(!cache[k]){const b=await (await fetch('out/'+k+'.ogg')).arrayBuffer();cache[k]=await ac.decodeAudioData(b)}return cache[k]}
+async function play(s,r,at=0){if(!meta[s][r])return;const b=await buf(s,r);const n=ac.createBufferSource();n.buffer=b;n.connect(ac.destination);n.start(ac.currentTime+at)}
+function stop(){timers.forEach(clearTimeout);timers=[]}
+async function demo(s){stop();await ac.resume();for(const [r,_] of DEMO)if(meta[s][r])await buf(s,r);for(const [r,t] of DEMO)play(s,r,t)}
+async function beat(s,bpm){stop();await ac.resume();const b=await buf(s,'heartbeat');for(let i=0;i<8;i++){const n=ac.createBufferSource();n.buffer=b;n.connect(ac.destination);n.start(ac.currentTime+0.05+i*60/bpm)}}
+</script>

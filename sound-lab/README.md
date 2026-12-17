@@ -1,0 +1,53 @@
+# Sound lab: candidate sound sets (2026-12-17)
+
+The synthesized sets (Kaya, Kosmos; `scripts/synth-sounds.py`) were rejected.
+These are five candidate sets built from **real recordings**, plus four
+heartbeat variants. Nothing here is wired into the app yet: pick a set (or
+mix), then it replaces the files in `ui/static/sounds/`.
+
+## Listen
+
+```bash
+python3 -m http.server 8765 --directory sound-lab   # from the repo root
+# open http://127.0.0.1:8765/index.html
+```
+
+(`fetch()` does not work from `file://`, so a local server is needed.)
+
+| Set | Character |
+|---|---|
+| 1 Goban | Close and dry: real stone (KaTrain), crotales, woodblock, tamtam |
+| 2 Tempel | Granite, bronze, tamtam in a long stone hall |
+| 3 Kristall | Crotales tuned to chords; mistakes turn dissonant and deeper |
+| 4 Nebel | Bronze and gongs slowed, deepened, reversed swells, wide space |
+| 5 Stille | Only stone, one bronze for brilliant, a low gong for blunders |
+
+Heartbeats (`out/heartbeats/`): A echt, B tief, C Körper (sub layer), D fern.
+The heartbeats inside the five sets (pitched wood and gong hits) were judged
+"komisch"; use one of A–D instead.
+
+## Rebuild
+
+```bash
+./fetch-raw.sh                   # ~310 MB into raw/ (gitignored)
+python3 build.py raw out         # the five sets (takes ~10 min)
+python3 hb.py                    # heartbeats (run from this folder)
+python3 page.py                  # index.html
+```
+
+Needs numpy and ffmpeg with libvorbis. Every file is loudness-normalised
+(EBU R128, per role: stone −24, excellent −27, brilliant −24, inaccuracy −27,
+mistake −24, blunder −21, urgent −26, heartbeat −25 LUFS) and limited to −3 dBFS.
+
+## Sources and licenses
+
+| Source | License | Used for |
+|---|---|---|
+| University of Iowa Musical Instrument Samples (theremin.music.uiowa.edu/MIS.html): crotales, gongs/tamtams, woodblocks, granite blocks, claves | "freely available … used for any projects, without restrictions" | most sounds |
+| KaTrain `katrain/sounds/stone*.wav` (stone sounds by Jordan Seaward) | MIT (Copyright 2020 Sander Land and other authors) | stone in Goban, Stille |
+| Sabaki `data/*.mp3` | MIT (repo license; origin of the recordings undocumented) | stone in Nebel |
+| OpenGameArt "Heartbeat sounds" by bart | CC0 | heartbeats A–D |
+
+Not usable: OGS sounds (excluded from its AGPL license by `assets/LICENSE`).
+When a set ships, its sources go into `ui/static/sounds/CREDITS.md` (the MIT
+notice is required for KaTrain/Sabaki files).
