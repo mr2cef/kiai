@@ -1,7 +1,8 @@
 //! Finds KataGo, the neural net and the analysis config.
 //!
 //! Search order (first hit wins):
-//! - GPU binary: `KIAI_KATAGO_BIN`, next to the app executable (bundled sidecar),
+//! - GPU binary: `KIAI_KATAGO_BIN`, `<exe>/../share/kiai/` (AppImage), next to
+//!   the app executable (bundled sidecar),
 //!   dev sidecar `src-tauri/binaries/katago-<triple>` (debug builds), `katago` on PATH,
 //!   Homebrew locations on macOS
 //! - CPU binary: `KIAI_KATAGO_CPU_BIN`, `<resources>/katago-cpu/`, dev
@@ -95,6 +96,10 @@ fn find_gpu_binary(d: &Dirs) -> Option<PathBuf> {
     }
     let mut candidates = Vec::new();
     if let Some(dir) = &d.exe_dir {
+        // AppImage: linuxdeploy sets an rpath on every ELF under usr/bin and
+        // usr/lib, which breaks the static KataGo build there. The release
+        // config ships an untouched copy in usr/share/kiai instead.
+        candidates.push(dir.join("../share/kiai").join(exe_name(SIDECAR_NAME)));
         candidates.push(dir.join(exe_name(SIDECAR_NAME)));
     }
     if cfg!(debug_assertions) {
@@ -209,6 +214,24 @@ mod tests {
         std::fs::create_dir_all(&cpu).unwrap();
         std::fs::write(cpu.join(exe_name(SIDECAR_NAME)), b"").unwrap();
         assert!(available_backends(&d).contains(&Backend::Cpu));
+    }
+
+    #[test]
+    fn appimage_copy_wins_over_the_patched_sidecar() {
+        let mut d = dirs("appimage");
+        let bin = d.data_dir.join("usr/bin");
+        let share = d.data_dir.join("usr/share/kiai");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&share).unwrap();
+        std::fs::write(bin.join(exe_name(SIDECAR_NAME)), b"").unwrap();
+        d.exe_dir = Some(bin.clone());
+        assert_eq!(find_gpu_binary(&d), Some(bin.join(exe_name(SIDECAR_NAME))));
+        std::fs::write(share.join(exe_name(SIDECAR_NAME)), b"").unwrap();
+        let found = find_gpu_binary(&d).unwrap();
+        assert_eq!(
+            found.canonicalize().unwrap(),
+            share.join(exe_name(SIDECAR_NAME)).canonicalize().unwrap()
+        );
     }
 
     #[test]
