@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-16. Extends ADR 0003. The sound part (Kaya and Kosmos sets) is superseded by ADR 0005.
+Accepted, 2026-12-16. Extends ADR 0003. The sound part (Kaya and Kosmos sets) is superseded by ADR 0005, the design part by ADR 0006.
 
 ## Context
 

@@ -366,6 +366,7 @@ pub struct CueSpec {
     /// Number of beats.
     pub repeat: u8,
     pub visual: Visual,
+    /// `#rrggbb`, or `auto`: the UI's theme color for the grade.
     pub color: String,
     pub badge: bool,
 }
@@ -389,6 +390,17 @@ impl Cues {
             Grade::Inaccuracy => &self.inaccuracy,
             Grade::Mistake => &self.mistake,
             Grade::Blunder => &self.blunder,
+        }
+    }
+
+    pub fn get_mut(&mut self, g: Grade) -> &mut CueSpec {
+        match g {
+            Grade::Brilliant => &mut self.brilliant,
+            Grade::Excellent => &mut self.excellent,
+            Grade::Good => &mut self.good,
+            Grade::Inaccuracy => &mut self.inaccuracy,
+            Grade::Mistake => &mut self.mistake,
+            Grade::Blunder => &mut self.blunder,
         }
     }
 }
@@ -521,11 +533,24 @@ impl FeedbackConfig {
             warnings.push(format!("unknown key `{path}` ignored"));
         })
         .map_err(|e: toml::de::Error| vec![e.to_string()])?;
+        let mut cfg = cfg;
+        cfg.forget_old_default_colors();
         let errors = cfg.validate();
         if errors.is_empty() {
             Ok((cfg, warnings))
         } else {
             Err(errors)
+        }
+    }
+
+    /// Configs saved before 0.3 hold the old built-in grade colors. Those
+    /// were defaults, not choices, so they follow the theme now.
+    fn forget_old_default_colors(&mut self) {
+        for (g, old) in Grade::ALL.into_iter().zip(OLD_DEFAULT_COLORS) {
+            let c = self.cues.get_mut(g);
+            if c.color.eq_ignore_ascii_case(old) {
+                c.color = AUTO_COLOR.into();
+            }
         }
     }
 
@@ -582,8 +607,10 @@ impl FeedbackConfig {
             if !(-24..=24).contains(&c.pitch) {
                 e.push(format!("cues.{name}.pitch must be -24..24"));
             }
-            if !is_hex_color(&c.color) {
-                e.push(format!("cues.{name}.color must look like #rrggbb"));
+            if c.color != AUTO_COLOR && !is_hex_color(&c.color) {
+                e.push(format!(
+                    "cues.{name}.color must be auto or look like #rrggbb"
+                ));
             }
         }
         let u = &self.urgent_cue;
@@ -639,6 +666,14 @@ fn is_positive(x: f64) -> bool {
     x.is_finite() && x > 0.0
 }
 
+/// A cue color that the UI takes from its theme.
+pub const AUTO_COLOR: &str = "auto";
+
+/// Grade colors of the presets up to 0.2, in `Grade::ALL` order.
+const OLD_DEFAULT_COLORS: [&str; 6] = [
+    "#7cc0e8", "#86c79a", "#bccb8f", "#e3b55a", "#de8a4f", "#d0503f",
+];
+
 fn is_hex_color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
@@ -646,6 +681,17 @@ fn is_hex_color(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_default_colors_follow_the_theme_but_chosen_ones_stay() {
+        let toml = "preset = \"custom\"\n[cues.mistake]\ncolor = \"#DE8A4F\"\n\
+                    [cues.blunder]\ncolor = \"#123456\"\n";
+        let c = FeedbackConfig::load(toml);
+        assert!(c.errors.is_empty(), "{:?}", c.errors);
+        assert_eq!(c.config.cues.mistake.color, AUTO_COLOR);
+        assert_eq!(c.config.cues.blunder.color, "#123456");
+        assert_eq!(c.config.cues.good.color, AUTO_COLOR);
+    }
 
     #[test]
     fn all_presets_are_valid() {

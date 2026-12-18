@@ -33,6 +33,19 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - [x] 3.4 Territory (ownership) overlay
 - [x] Variations in the review: try moves, make main line, delete
 
+## v0.2.1: fixes (shipped in 0.3.0)
+- [x] AppImage plays no sound: WebKit finds no GStreamer elements (`appsrc`, `autoaudiosink`, `decodebin`, `giostreamsrc`). Installing GStreamer on the host does not help. Fix: `bundle.linux.appimage.bundleMediaFramework: true` in `src-tauri/tauri.release.conf.json`, plus `gstreamer1.0-plugins-base` and `gstreamer1.0-plugins-good` on the Ubuntu runner in `release.yml`. Done when the CI AppImage plays the stone sound on Arch. Check that the bundled libraries are not rpath-patched into breaking, like KataGo was.
+
+## M4: Calm UI and new theme
+- [x] 4.1 UI inventory: keep / move / drop for every element
+- [x] 4.2 Theme: generated from a seed instead of mockups (ADR 0006)
+- [x] 4.3 Play screen reduced to the essentials
+- [x] 4.4 One settings dialog: presets and sound up front, the rest under "Advanced"
+- [x] 4.5 Review screen reduced the same way
+- [x] 4.6 Apply the new theme
+- [ ] 4.7 Resign confirmation, end-of-game card, KataGo-pass notice done; a `?` shortcut overview is open
+- [ ] 4.8 Keep only the chosen sound sets
+
 ## Later
 - SGF editor: markup (TR/SQ/CR/MA/LB, arrows, lines), editing comments, move annotations (BM/TE …), NGF/GIB import, encoding detection for Asian charsets, reading KaTrain's `KT` analysis
 - Continue playing against the AI from any review position

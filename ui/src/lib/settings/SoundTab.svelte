@@ -1,0 +1,384 @@
+<script lang="ts">
+  // Settings → Sound: set, volume and the sounds outside the per-move cues
+  // (stone, heartbeat, urgent move). Every change is saved at once.
+  import { playCue } from "../feedback/sounds";
+  import Icon from "../ui/Icon.svelte";
+  import SoundSelect from "./SoundSelect.svelte";
+  import type { AppInfo, Cue, FeedbackConfig, SoundSet } from "../types";
+  import { HEARTBEATS, SOUND_SETS, type SetSounds } from "./soundList";
+
+  type Props = {
+    config: FeedbackConfig;
+    info: AppInfo;
+    save: (change: (c: FeedbackConfig) => void, custom?: boolean) => void;
+    onpickfile: () => Promise<string | null>;
+  };
+  let { config, info, save, onpickfile }: Props = $props();
+
+  const setSounds = (id: SoundSet): SetSounds =>
+    info.soundSets.find((s) => s.id === id)?.sounds ?? {};
+  let active = $derived(setSounds(config.sound_set));
+
+  // ------------------------------------------------------------ listening
+  let timers: ReturnType<typeof setTimeout>[] = [];
+  let playing = $state<string | null>(null);
+
+  function stop() {
+    timers.forEach(clearTimeout);
+    timers = [];
+    playing = null;
+  }
+
+  function cue(sound: string): Cue {
+    return {
+      sound,
+      pitch: 0,
+      volume: Math.min(1, Math.max(config.master_volume, 0.3)),
+      repeat: 1,
+      visual: "none",
+      color: "auto",
+      badge: false,
+    };
+  }
+
+  /** Plays `steps` ([seconds, file]) and marks `id` as playing meanwhile. */
+  function sequence(id: string, steps: [number, string | null | undefined][]) {
+    if (playing === id) return stop();
+    stop();
+    playing = id;
+    let end = 0;
+    for (const [t, s] of steps) {
+      end = Math.max(end, t);
+      if (s) timers.push(setTimeout(() => playCue(cue(s)), t * 1000));
+    }
+    timers.push(setTimeout(() => (playing = null), (end + 1.5) * 1000));
+  }
+
+  /** A short game in the set: stones, a good move, a slip, a blunder. */
+  function demoSet(id: SoundSet) {
+    const s = setSounds(id);
+    sequence(`set:${id}`, [
+      [0, s.stone],
+      [0.9, s.stone],
+      [1.3, s.excellent],
+      [3.2, s.stone],
+      [4.1, s.stone],
+      [4.5, s.inaccuracy],
+      [6.4, s.stone],
+      [7.3, s.stone],
+      [7.7, s.blunder],
+    ]);
+  }
+
+  /** The file a heartbeat choice plays in the active set. */
+  const heartFile = (id: string) =>
+    id === "heartbeat" ? active.heartbeat : id;
+
+  $effect(() => stop);
+</script>
+
+<section>
+  <h3>Sound set</h3>
+  <div class="sets" role="radiogroup" aria-label="Sound set">
+    {#each SOUND_SETS as set (set.id)}
+      {@const on = config.sound_set === set.id}
+      <div class="set" class:on>
+        <button
+          class="pick"
+          role="radio"
+          aria-checked={on}
+          onclick={() => !on && save((c) => (c.sound_set = set.id), false)}
+        >
+          <strong>{set.label}</strong>
+          <small>{set.hint}</small>
+        </button>
+        <button
+          class="icon listen"
+          onclick={() => demoSet(set.id)}
+          aria-label={playing === `set:${set.id}`
+            ? "Stop"
+            : `Listen to ${set.label}`}
+          title="Listen to a short game"
+          ><Icon
+            name={playing === `set:${set.id}` ? "close" : "play"}
+            size={14}
+          /></button
+        >
+      </div>
+    {/each}
+  </div>
+</section>
+
+<section>
+  <h3>Volume</h3>
+  <div class="setting">
+    <span>Volume</span>
+    <span class="row">
+      <input
+        type="range"
+        min="0"
+        max="1"
+        step="0.05"
+        value={config.master_volume}
+        aria-label="Volume"
+        onchange={(e) => {
+          const v = Number(e.currentTarget.value);
+          save((c) => (c.master_volume = v), false);
+        }}
+      />
+      <span class="faint num pct">{Math.round(config.master_volume * 100)}</span
+      >
+    </span>
+  </div>
+  <label class="setting">
+    <span>Mute everything</span>
+    <input
+      type="checkbox"
+      checked={config.mute}
+      onchange={(e) => {
+        const m = e.currentTarget.checked;
+        save((c) => (c.mute = m), false);
+      }}
+    />
+  </label>
+</section>
+
+<section>
+  <h3>During the game</h3>
+  <label class="setting">
+    <span>Stone sound <small>When a stone is placed</small></span>
+    <input
+      type="checkbox"
+      checked={config.stone.enabled}
+      onchange={(e) => {
+        const on = e.currentTarget.checked;
+        save((c) => (c.stone.enabled = on));
+      }}
+    />
+  </label>
+  <label class="setting">
+    <span>Heartbeat <small>Beats faster when you are losing</small></span>
+    <input
+      type="checkbox"
+      checked={config.heartbeat.enabled}
+      onchange={(e) => {
+        const on = e.currentTarget.checked;
+        save((c) => (c.heartbeat.enabled = on));
+      }}
+    />
+  </label>
+  <label class="setting">
+    <span
+      >Urgent move <small
+        >A sound before you move when one move is clearly best</small
+      ></span
+    >
+    <input
+      type="checkbox"
+      checked={config.urgent_cue.enabled}
+      onchange={(e) => {
+        const on = e.currentTarget.checked;
+        save((c) => (c.urgent_cue.enabled = on));
+      }}
+    />
+  </label>
+</section>
+
+<details>
+  <summary>Advanced</summary>
+  <div class="advanced">
+    <div class="setting" class:off={!config.stone.enabled}>
+      <span>Stone sound</span>
+      <span class="row">
+        <SoundSelect
+          value={config.stone.sound}
+          sounds={info.sounds}
+          roles={info.setRoles}
+          setSounds={active}
+          aliases={info.soundAliases}
+          volume={config.stone.volume}
+          {onpickfile}
+          onchange={(v) => save((c) => (c.stone.sound = v))}
+        />
+      </span>
+    </div>
+    <div class="setting" class:off={!config.stone.enabled}>
+      <span>Stone volume</span>
+      <input
+        type="range"
+        min="0"
+        max="1"
+        step="0.05"
+        value={config.stone.volume}
+        aria-label="Stone volume"
+        onchange={(e) => {
+          const v = Number(e.currentTarget.value);
+          save((c) => (c.stone.volume = v));
+        }}
+      />
+    </div>
+    <div class="setting" class:off={!config.heartbeat.enabled}>
+      <span>Heartbeat</span>
+      <span class="row">
+        <select
+          value={config.heartbeat.sound}
+          aria-label="Heartbeat sound"
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            save((c) => (c.heartbeat.sound = v));
+          }}
+        >
+          <option value="heartbeat">From the sound set</option>
+          {#each HEARTBEATS as h (h.id)}
+            <option value={h.id}>{h.label} · {h.hint}</option>
+          {/each}
+          {#if config.heartbeat.sound !== "heartbeat" && !HEARTBEATS.some((h) => h.id === config.heartbeat.sound)}
+            <option value={config.heartbeat.sound}
+              >{config.heartbeat.sound.split(/[\\/]/).pop()}</option
+            >
+          {/if}
+        </select>
+        <button
+          class="icon"
+          aria-label="Listen to the heartbeat"
+          disabled={!heartFile(config.heartbeat.sound)}
+          onclick={() =>
+            sequence(
+              "hb",
+              [0, 1, 2, 3, 4, 5].map((i) => [
+                i,
+                heartFile(config.heartbeat.sound),
+              ]),
+            )}
+          ><Icon name={playing === "hb" ? "close" : "play"} size={14} /></button
+        >
+      </span>
+    </div>
+    <div class="setting" class:off={!config.heartbeat.enabled}>
+      <span>Heartbeat volume</span>
+      <input
+        type="range"
+        min="0"
+        max="1"
+        step="0.05"
+        value={config.heartbeat.volume}
+        aria-label="Heartbeat volume"
+        onchange={(e) => {
+          const v = Number(e.currentTarget.value);
+          save((c) => (c.heartbeat.volume = v));
+        }}
+      />
+    </div>
+    <div class="setting" class:off={!config.heartbeat.enabled}>
+      <span>Beats per minute <small>slowest · calm · fastest</small></span>
+      <span class="row">
+        {#each ["min_bpm", "base_bpm", "max_bpm"] as const as k (k)}
+          <input
+            type="number"
+            min="20"
+            max="200"
+            value={config.heartbeat[k]}
+            aria-label={k.replace("_", " ")}
+            onchange={(e) => {
+              const v = Number(e.currentTarget.value);
+              save((c) => (c.heartbeat[k] = v));
+            }}
+          />
+        {/each}
+      </span>
+    </div>
+    <div class="setting" class:off={!config.urgent_cue.enabled}>
+      <span>Urgent-move sound</span>
+      <SoundSelect
+        value={config.urgent_cue.sound}
+        sounds={info.sounds}
+        roles={info.setRoles}
+        setSounds={active}
+        aliases={info.soundAliases}
+        volume={config.urgent_cue.volume}
+        {onpickfile}
+        onchange={(v) => save((c) => (c.urgent_cue.sound = v))}
+      />
+    </div>
+    <div class="setting" class:off={!config.urgent_cue.enabled}>
+      <span>Urgent when the best move leads by <small>points</small></span>
+      <input
+        type="number"
+        min="0.5"
+        step="0.5"
+        value={config.urgent_gap}
+        aria-label="Urgent gap in points"
+        onchange={(e) => {
+          const v = Number(e.currentTarget.value);
+          save((c) => (c.urgent_gap = v));
+        }}
+      />
+    </div>
+  </div>
+</details>
+
+<style>
+  section {
+    display: flex;
+    flex-direction: column;
+  }
+  h3 {
+    margin-bottom: 8px;
+  }
+  .sets {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 8px;
+  }
+  .set {
+    display: flex;
+    align-items: stretch;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+  }
+  .set.on {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .pick {
+    flex: 1;
+    height: auto;
+    padding: 10px 12px;
+    border: none;
+    background: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    text-align: left;
+    white-space: normal;
+  }
+  .pick small {
+    color: var(--text-3);
+    font-size: var(--fs-xs);
+    font-weight: 400;
+    line-height: 1.4;
+  }
+  .listen {
+    align-self: center;
+    margin-right: 4px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .pct {
+    width: 2.5em;
+    text-align: right;
+  }
+  .setting input[type="range"] {
+    max-width: 14rem;
+  }
+  .advanced {
+    padding-bottom: 8px;
+  }
+  .advanced input[type="number"] {
+    width: 4.5rem;
+  }
+</style>

@@ -4,6 +4,20 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-18
+### Fixed
+- AppImage: sounds play again. The AppImage now bundles the GStreamer plugins that WebKit needs for audio.
+
+### Changed
+- New frontend (ADR 0006). The play screen shows only the players, the last move's grade, Pass / Undo / Resign and New game; the rest is in a ☰ menu. Resigning asks first, the end of a game shows a result card, and a KataGo pass is spelled out.
+- One settings dialog (Feedback, Sound, Appearance, Engine) replaces the feedback settings, the sound menu and the engine dialog. Common choices up front, the rest under "Advanced"; every change is saved at once.
+- Colors are generated from a seed: harmonious, muted, contrast-checked, in light and dark (follows the OS). Settings → Appearance shuffles them.
+- Grade colors follow the theme (`color = "auto"`); the old built-in colors in saved configs are read as `auto`. A preset switch keeps volume and mute.
+- Review: graph, move, mistake jumps (↑/↓), accuracy and the biggest mistakes; the per-grade table is folded away.
+
+### Removed
+- The serif typeface (Cormorant Garamond), the gold accent and the logo in the panel.
+
 ## [0.2.0] - 2026-12-17
 ### Fixed
 - AppImage: KataGo no longer crashes at start. linuxdeploy set an rpath on the static KataGo build, which broke it; the AppImage now runs an untouched copy from `usr/share/kiai`.
@@ -52,6 +66,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Sounds: 58 CC0 recordings replace the synthesized cues; every cue, the heartbeat and the new stone-placement sound can use any of them (settings list with ▶ preview).
 - Fix: the feedback settings dialog crashed on open. Audio device errors are shown; Linux packages depend on the GStreamer good plugins.
 
-[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/mr2cef/kiai/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mr2cef/kiai/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mr2cef/kiai/releases/tag/v0.1.0

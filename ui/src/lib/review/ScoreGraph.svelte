@@ -1,7 +1,7 @@
 <script lang="ts">
   // Black's score lead along the current line. Click to jump to a move.
   import type { NodeView } from "../types";
-  import { GRADE_COLOR } from "../feedback/grades";
+  import { gradeColor } from "../theme/prefs.svelte";
   import { gradeIndex, graphPoints, nodeAtX } from "./nav";
 
   type Props = {
@@ -53,13 +53,6 @@
   onclick={click}
   onkeydown={() => {}}
 >
-  <defs>
-    <linearGradient id="kiai-graph-area" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#c9a45c" stop-opacity="0.35" />
-      <stop offset="50%" stop-color="#c9a45c" stop-opacity="0.05" />
-      <stop offset="100%" stop-color="#c9a45c" stop-opacity="0.35" />
-    </linearGradient>
-  </defs>
   <rect width={W} height={H / 2} class="black-half" />
   <rect y={H / 2} width={W} height={H / 2} class="white-half" />
   <line x1="0" y1={H / 2} x2={W} y2={H / 2} class="zero" />
@@ -72,7 +65,7 @@
       cx={d.x}
       cy={d.y}
       r="2.6"
-      fill={GRADE_COLOR[nodes[d.id].rating!.grade]}
+      fill={gradeColor(nodes[d.id].rating!.grade)}
     />
   {/each}
   <line x1={cursorX} y1="0" x2={cursorX} y2={H} class="cursor" />
@@ -86,7 +79,7 @@
 <style>
   svg {
     width: 100%;
-    height: 104px;
+    height: 96px;
     display: block;
     cursor: pointer;
     border-radius: var(--radius);
@@ -94,37 +87,38 @@
     box-shadow: 0 0 0 1px var(--line);
   }
   .black-half {
-    fill: var(--ink-0);
+    fill: var(--sunken);
   }
   .white-half {
-    fill: var(--ink-2);
+    fill: var(--bg);
   }
   .zero {
-    stroke: var(--line-3);
-    stroke-width: 0.5;
+    stroke: var(--line-strong);
+    stroke-width: 1;
     vector-effect: non-scaling-stroke;
   }
   .area {
-    fill: url(#kiai-graph-area);
+    fill: var(--accent);
+    opacity: 0.16;
   }
   .lead {
     fill: none;
-    stroke: var(--gold-2);
-    stroke-width: 1.3;
+    stroke: var(--accent);
+    stroke-width: 1.5;
     stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
   }
   .cursor {
-    stroke: var(--paper);
+    stroke: var(--text);
     stroke-width: 1;
-    opacity: 0.75;
+    opacity: 0.7;
     vector-effect: non-scaling-stroke;
   }
   .scale {
     display: flex;
     justify-content: space-between;
-    margin: 0.35rem 0 0;
-    font-size: 11px;
-    color: var(--paper-3);
+    margin: 6px 0 0;
+    font-size: var(--fs-xs);
+    color: var(--text-3);
   }
 </style>

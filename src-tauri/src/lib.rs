@@ -217,10 +217,12 @@ async fn set_feedback_preset(
     session: State<'_, Session>,
     preset: Preset,
 ) -> CmdResult<FeedbackConfig> {
-    // The sound set is a taste, not part of a preset: keep it.
-    let sound_set = session.feedback().await.sound_set;
+    // Sound set and volume are a taste, not part of a preset: keep them.
+    let old = session.feedback().await;
     let config = FeedbackConfig {
-        sound_set,
+        sound_set: old.sound_set,
+        master_volume: old.master_volume,
+        mute: old.mute,
         ..FeedbackConfig::preset(preset)
     };
     save_feedback_config(app, session, config).await

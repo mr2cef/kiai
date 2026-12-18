@@ -78,6 +78,27 @@ Guiding principles:
 | 3.4 | S | Ownership/territory overlay |
 | 3.5 | M | Variations in the review: play a move to add one, follow, make main line, delete; analysed on demand |
 
+## M4: Calm UI ("less is more") and a new theme (≈ 3 weeks)
+
+Feedback after v0.2.0: the UI shows too much at once, and nobody finds their way
+around. The ink & kaya palette (dark brown, gold) does not work either. Rule for
+this milestone: **every element on screen must earn its place**. The default
+view shows what is needed to play; everything else is one click away or gone.
+
+Decisions come first (4.1, 4.2): no code until the inventory and the theme
+direction are agreed.
+
+| WP | Size | Content | Done when |
+|---|---|---|---|
+| 4.1 | S | **UI inventory**: list every visible control and text on the play screen, review, feedback settings, sound menu, engine dialog and new-game form. Mark each one *keep*, *move* (behind a menu or "Advanced") or *drop* | `docs/UI_INVENTORY.md` has a decision for every element, approved by the user |
+| 4.2 | S | **Theme direction**: 2–3 static mockups of the same play screen, e.g. (a) light "washi": off-white paper, ink black, one muted accent; (b) neutral graphite, no warm tint, the board as the only color; (c) a light/dark pair that follows the OS. The user picks one | One direction chosen; ADR 0006 records it and supersedes the design part of ADR 0004 |
+| 4.3 | M | **Play screen**: the board dominates. The side panel shows the players and whose turn, the last move's verdict in one line, and Pass / Undo / Resign. Move list, prisoners, win-chance bar and status text are hidden by default or only appear when they matter. The row of tool buttons at the bottom becomes "New game" plus one menu | Besides the board, at most about 5 controls are visible; a first-time user starts and plays a game without help |
+| 4.4 | M | **One settings dialog** instead of feedback settings, sound menu and engine dialog side by side. Front page: preset as cards with one line each (Silent, Minimal, Coach, Full, Intuition), sound set, volume. Per-grade cues, thresholds, `fire_on`, `max_wait_ms`, urgent cue and heartbeat details go under "Advanced" (collapsed) | Choosing a preset and a sound takes one screen; no setting is lost, only moved |
+| 4.5 | S | **Review screen**: board, score graph and the summary. Variation tools and per-grade statistics only on demand | Same "≤ 5 controls" rule as 4.3 |
+| 4.6 | M | **Apply the theme** from 4.2: replace the tokens in `ui/src/app.css`, check every component, fewer fonts and sizes. Grade colors stay distinguishable (also with color blindness), text contrast WCAG AA. Check whether 6 grade colors can become 3 (good / doubtful / bad) plus brilliant | No hard-coded colors outside `app.css`; screenshots of play, review and settings approved by the user |
+| 4.7 | S | **Leftovers from the design checklist**: confirm before resigning, end-of-game card (result, "Review this game", "New game"), notice when KataGo passes, keyboard shortcuts shared by play and review with a `?` overlay | Each item works in the release build |
+| 4.8 | S | **Sound-set decision**: the user picks the sets and heartbeat to keep; the rest goes (files, `SoundSet` variant, `SOUND_SETS`, CREDITS). Fewer sets also means a shorter sound menu | `docs/CHECKLIST-design-refresh.md` is done and deleted |
+
 ---
 
 ## Testing strategy

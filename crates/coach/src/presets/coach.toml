@@ -29,12 +29,12 @@ mistake    = 6.0      # >= mistake upper bound => blunder
 19 = 1.0
 
 [cues]
-brilliant  = { sound = "brilliant",   pitch = 0, volume = 1.0,  repeat = 1, visual = "ring",  color = "#7cc0e8", badge = true }
-excellent  = { sound = "excellent",   pitch = 0, volume = 1.0,  repeat = 1, visual = "dot",   color = "#86c79a", badge = false }
-good       = { sound = "none",        pitch = 0, volume = 0.0,  repeat = 0, visual = "dot",   color = "#bccb8f", badge = false }
-inaccuracy = { sound = "inaccuracy",  pitch = 0, volume = 1.0,  repeat = 1, visual = "dot",   color = "#e3b55a", badge = true }
-mistake    = { sound = "mistake",     pitch = 0, volume = 1.0,  repeat = 1, visual = "dot",   color = "#de8a4f", badge = true }
-blunder    = { sound = "blunder",     pitch = 0, volume = 1.0, repeat = 1, visual = "flash", color = "#d0503f", badge = true }
+brilliant  = { sound = "brilliant",   pitch = 0, volume = 1.0,  repeat = 1, visual = "ring",  color = "auto", badge = true }
+excellent  = { sound = "excellent",   pitch = 0, volume = 1.0,  repeat = 1, visual = "dot",   color = "auto", badge = false }
+good       = { sound = "none",        pitch = 0, volume = 0.0,  repeat = 0, visual = "dot",   color = "auto", badge = false }
+inaccuracy = { sound = "inaccuracy",  pitch = 0, volume = 1.0,  repeat = 1, visual = "dot",   color = "auto", badge = true }
+mistake    = { sound = "mistake",     pitch = 0, volume = 1.0,  repeat = 1, visual = "dot",   color = "auto", badge = true }
+blunder    = { sound = "blunder",     pitch = 0, volume = 1.0, repeat = 1, visual = "flash", color = "auto", badge = true }
 
 [urgent_cue]
 enabled = false

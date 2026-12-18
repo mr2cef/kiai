@@ -9,11 +9,10 @@ Start: `pnpm tauri dev` (after `pnpm install` and `scripts/fetch-katago.sh`).
 ## Sounds (ADR 0005)
 
 The synthesized sets were rejected on 2026-12-16. Since 2026-12-17 the app ships
-five sets from real recordings and four heartbeats; pick them in the **sound
-menu** (speaker icon at the top of the side panel, or the set name at the
-bottom).
+five sets from real recordings and four heartbeats; pick them in **Settings →
+Sound** (☰ menu → Settings). The speaker icon in the panel only mutes.
 
-- [ ] Each set's ▶ demo in the sound menu: which set stays, which can go?
+- [ ] Each set's ▶ demo in Settings → Sound: which set stays, which can go?
 - [ ] Heartbeats Natural / Low / Body / Far: one that is not odd? (Turn it on,
       then play; it follows the win chance, so a bad move speeds it up.)
 - [ ] Stone sound over a whole game: pleasant or tiring? Per set.
