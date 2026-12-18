@@ -423,9 +423,10 @@ impl Session {
             self.terminate(&id).await;
         }
         if let Some(p) = inner.ponder.take()
-            && p.result.is_none() {
-                self.terminate(&p.query_id).await;
-            }
+            && p.result.is_none()
+        {
+            self.terminate(&p.query_id).await;
+        }
     }
 
     async fn terminate(&self, id: &str) {
@@ -718,15 +719,18 @@ impl Session {
                     }
                 }
             }
-            if early && !fired && waited
+            if early
+                && !fired
+                && waited
                 && let (Some(mv), Some(b), Some(a)) = (human_move, &before, &after)
-                    && (b.is_during_search || a.is_during_search) {
-                        let r = rate_move(&feedback, size, human, n, mv, b, a);
-                        if !self.publish_rating(generation, &r, true).await {
-                            return Ok(());
-                        }
-                        fired = true;
-                    }
+                && (b.is_during_search || a.is_during_search)
+            {
+                let r = rate_move(&feedback, size, human, n, mv, b, a);
+                if !self.publish_rating(generation, &r, true).await {
+                    return Ok(());
+                }
+                fired = true;
+            }
         }
         let after = after
             .filter(|a| !a.is_during_search)
@@ -826,10 +830,9 @@ impl Session {
         if counted {
             self.spawn_count(generation);
         }
-        if delayed
-            && let Some(r) = rated {
-                self.sink.emit(Event::MoveRated(Box::new(r)));
-            }
+        if delayed && let Some(r) = rated {
+            self.sink.emit(Event::MoveRated(Box::new(r)));
+        }
         self.spawn_ponder(generation);
         Ok(())
     }

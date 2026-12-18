@@ -297,9 +297,10 @@ impl Parser {
                         // Soft line break: removed (with \r\n or \n\r pairs).
                         '\n' | '\r' => {
                             if let Some(n2 @ ('\n' | '\r')) = self.peek()
-                                && n2 != next {
-                                    self.pos += 1;
-                                }
+                                && n2 != next
+                            {
+                                self.pos += 1;
+                            }
                         }
                         other => v.push(other),
                     }
