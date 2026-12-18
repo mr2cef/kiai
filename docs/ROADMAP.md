@@ -33,6 +33,9 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - [x] 3.4 Territory (ownership) overlay
 - [x] Variations in the review: try moves, make main line, delete
 
+## v0.2.1: fixes
+- [ ] AppImage plays no sound: WebKit finds no GStreamer elements (`appsrc`, `autoaudiosink`, `decodebin`, `giostreamsrc`). Installing GStreamer on the host does not help. Fix: `bundle.linux.appimage.bundleMediaFramework: true` in `src-tauri/tauri.release.conf.json`, plus `gstreamer1.0-plugins-base` and `gstreamer1.0-plugins-good` on the Ubuntu runner in `release.yml`. Done when the CI AppImage plays the stone sound on Arch. Check that the bundled libraries are not rpath-patched into breaking, like KataGo was.
+
 ## M4: Calm UI and new theme
 - [ ] 4.1 UI inventory: keep / move / drop for every element
 - [ ] 4.2 Theme direction from 2–3 mockups (ADR 0006)
