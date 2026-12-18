@@ -3,6 +3,11 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- Play a friend online (ADR 0007): ☰ → Play a friend online. One side creates an invitation code (board, colour, live feedback on or off), the other pastes it and accepts. Peer to peer over iroh, no server of our own; n0's public relays help when no direct connection works. With feedback, each side rates its own moves with its own KataGo; the host's KataGo counts.
+
+### Changed
+- Minimum Rust version 1.91 (needed by iroh).
 
 ## [0.3.0] - 2026-12-18
 ### Fixed
