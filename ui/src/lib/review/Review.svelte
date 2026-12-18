@@ -1,20 +1,16 @@
 <script lang="ts">
-  // Review screen (M3): navigate the analysed game, try variations, see the
-  // graph, the summary and the ownership overlay. All logic lives in Rust;
-  // this component renders `ReviewState` and calls the review commands.
+  // Review screen (M3): the analysed game, its graph and summary. All logic
+  // lives in Rust; this component renders `ReviewState` and calls the
+  // review commands.
   import { onMount } from "svelte";
   import { api, pickSgfToSave } from "../api";
   import Board from "../board/Board.svelte";
   import ScoreGraph from "./ScoreGraph.svelte";
   import Icon from "../ui/Icon.svelte";
-  import {
-    GRADE_COLOR,
-    GRADE_LABEL,
-    formatLoss,
-    formatPercent,
-  } from "../feedback/grades";
-  import { findMistake, formatLead, step, variationLabels } from "./nav";
-  import type { Color, Grade, Point, ReviewState } from "../types";
+  import { GRADE_LABEL, formatLoss } from "../feedback/grades";
+  import { gradeColor } from "../theme/prefs.svelte";
+  import { findMistake, step, variationLabels } from "./nav";
+  import type { Point, ReviewState } from "../types";
   import { GRADES } from "../types";
 
   type Props = {
@@ -27,9 +23,6 @@
 
   let showOwnership = $state(true);
   let showHint = $state(false);
-  /** Which player's mistakes "next mistake" jumps to. */
-  let mistakesOf = $state<"all" | Color>("all");
-  let mistakeGrade = $state<Grade>("mistake");
 
   let node = $derived(review.nodes[review.cursor]);
   let rating = $derived(node.rating);
@@ -44,11 +37,21 @@
   );
   let marks = $derived(
     rating && node.point
-      ? [{ point: node.point, color: GRADE_COLOR[rating.grade] }]
+      ? [{ point: node.point, color: gradeColor(rating.grade) }]
       : [],
   );
   let title = $derived(
     `${review.info.black ?? "Black"} vs ${review.info.white ?? "White"}`,
+  );
+  let meta = $derived(
+    [
+      `${review.info.size}×${review.info.size}`,
+      `komi ${review.info.komi}`,
+      review.info.result,
+      review.info.date,
+    ]
+      .filter(Boolean)
+      .join(" · "),
   );
 
   async function run(p: Promise<ReviewState>) {
@@ -67,15 +70,15 @@
     if (next !== review.cursor) goto(next);
   }
 
+  /** Jumps to the next mistake or blunder of the player (both if unknown). */
   function mistake(dir: 1 | -1) {
-    const player = mistakesOf === "all" ? null : mistakesOf;
     const id = findMistake(
       review.nodes,
       review.line,
       review.cursor,
       dir,
-      mistakeGrade,
-      player,
+      "mistake",
+      review.human,
     );
     if (id !== null) goto(id);
   }
@@ -94,6 +97,9 @@
     if (path) run(api.reviewSave(path));
   }
 
+  const side = (c: "black" | "white") =>
+    `${c === "black" ? "Black" : "White"}${review.human === c ? " (you)" : ""}`;
+
   onMount(() => {
     const keys = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest("input, select, textarea")) return;
@@ -104,6 +110,10 @@
         End: () => goto(review.line[review.line.length - 1]),
         PageUp: () => move(-10),
         PageDown: () => move(10),
+        ArrowUp: () => mistake(-1),
+        ArrowDown: () => mistake(1),
+        p: () => run(api.reviewPass()),
+        Escape: onclose,
       };
       if (k[e.key]) {
         e.preventDefault();
@@ -131,20 +141,18 @@
   />
 </section>
 
-<aside class="panel">
+<aside class="side">
   <header>
-    <button class="icon back" onclick={onclose} title="Back to playing">
-      <Icon name="prev" size={18} />
-    </button>
-    <div class="title">
-      <span class="eyebrow">Review</span>
-      <h2>{title}</h2>
-      <p class="faint meta">
-        {review.info.size}×{review.info.size} · komi {review.info.komi}
-        {#if review.info.result}· {review.info.result}{/if}
-        {#if review.info.date}· {review.info.date}{/if}
-      </p>
-    </div>
+    <button
+      class="icon"
+      onclick={onclose}
+      aria-label="Back to playing"
+      title="Back to playing (Esc)"><Icon name="back" size={18} /></button
+    >
+    <h2 title={meta}>{title}</h2>
+    <button onclick={saveAs} title="Save as SGF"
+      ><Icon name="save" size={15} /> Save</button
+    >
   </header>
 
   {#if review.progress.running}
@@ -154,116 +162,77 @@
         max={review.progress.total || undefined}
       ></progress>
       <span class="faint small num"
-        >KataGo analyses {review.progress.total
+        >Analysing {review.progress.total
           ? `${review.progress.done} of ${review.progress.total}`
           : "…"}</span
       >
     </div>
   {/if}
 
-  <div class="graph">
-    <ScoreGraph
-      nodes={review.nodes}
-      line={review.line}
-      cursor={review.cursor}
-      ongoto={goto}
-    />
-  </div>
+  <ScoreGraph
+    nodes={review.nodes}
+    line={review.line}
+    cursor={review.cursor}
+    ongoto={goto}
+  />
 
   <div class="nav">
     <button
       class="icon"
-      onclick={() => goto(review.line[0])}
-      title="Start (Home)"
-      aria-label="Start"><Icon name="first" /></button
-    >
-    <button
-      class="icon"
       onclick={() => move(-1)}
-      title="Back (←)"
-      aria-label="Back"><Icon name="prev" /></button
+      aria-label="Back"
+      title="Back (←)"><Icon name="prev" /></button
     >
-    <span class="moveno num"
-      ><span class="faint">Move</span> {node.moveNumber}</span
-    >
+    <span class="moveno num">Move {node.moveNumber}</span>
     <button
       class="icon"
       onclick={() => move(1)}
-      title="Forward (→)"
-      aria-label="Forward"><Icon name="next" /></button
+      aria-label="Forward"
+      title="Forward (→)"><Icon name="next" /></button
+    >
+    <span class="spacer"></span>
+    <span class="faint small">Mistake</span>
+    <button
+      class="icon"
+      onclick={() => mistake(-1)}
+      aria-label="Previous mistake"
+      title="Previous mistake (↑)"><Icon name="prev" /></button
     >
     <button
       class="icon"
-      onclick={() => goto(review.line[review.line.length - 1])}
-      title="End (End)"
-      aria-label="End"><Icon name="last" /></button
-    >
-  </div>
-
-  <div class="mistakes">
-    <button class="ghost" onclick={() => mistake(-1)} title="Previous mistake"
-      ><Icon name="prev" size={14} /></button
-    >
-    <select bind:value={mistakeGrade} aria-label="From grade">
-      <option value="inaccuracy">Inaccuracies</option>
-      <option value="mistake">Mistakes</option>
-      <option value="blunder">Blunders</option>
-    </select>
-    <span class="faint small">of</span>
-    <select bind:value={mistakesOf} aria-label="Whose mistakes">
-      <option value="all">both</option>
-      <option value="black"
-        >Black{review.human === "black" ? " (you)" : ""}</option
-      >
-      <option value="white"
-        >White{review.human === "white" ? " (you)" : ""}</option
-      >
-    </select>
-    <button class="ghost" onclick={() => mistake(1)} title="Next mistake"
-      ><Icon name="next" size={14} /></button
+      onclick={() => mistake(1)}
+      aria-label="Next mistake"
+      title="Next mistake (↓)"><Icon name="next" /></button
     >
   </div>
 
   <div class="scroll">
-    <div
-      class="card"
-      style:--accent={rating ? GRADE_COLOR[rating.grade] : "transparent"}
-    >
+    <div class="move">
       {#if node.gtp}
-        <span class="eyebrow"
-          >Move {node.moveNumber} · {node.color === "black" ? "Black" : "White"}
-          {node.gtp}</span
-        >
+        <p class="faint small">
+          {node.color === "black" ? "Black" : "White"}
+          {node.gtp}
+        </p>
         {#if rating}
-          <div class="grade" style:color={GRADE_COLOR[rating.grade]}>
+          <p class="grade" style:color={gradeColor(rating.grade)}>
             {GRADE_LABEL[rating.grade]}
-          </div>
-          <div class="detail">
-            <span class="num"
-              >{rating.pointLoss < 0.05
-                ? "No points lost"
-                : `${formatLoss(rating.pointLoss)} points`}</span
-            >
+          </p>
+          <p class="muted num">
+            {rating.pointLoss < 0.05
+              ? "No points lost"
+              : `${rating.pointLoss.toFixed(1)} points lost`}
             {#if rating.best && rating.best !== rating.move}
-              <span class="faint">KataGo: {rating.best}</span>
+              · KataGo: {rating.best}
             {/if}
-          </div>
+          </p>
         {:else}
-          <p class="faint">Waiting for analysis…</p>
+          <p class="faint">Waiting for the analysis…</p>
         {/if}
       {:else}
-        <span class="eyebrow">Start position</span>
-        <div class="grade">Before the first move</div>
+        <p class="grade">Start</p>
       {/if}
-      {#if node.scoreLead !== null && node.winrate !== null}
-        <p class="faint small num line">
-          Score {formatLead(node.scoreLead)} · Black wins {formatPercent(
-            node.winrate,
-          )}
-        </p>
-      {/if}
-      {#if review.suggestion}
-        <p class="small line">
+      {#if showHint && review.suggestion}
+        <p class="small">
           <span class="faint">Next, KataGo plays</span>
           <strong>{review.suggestion.gtp}</strong>
           {#if review.suggestion.pv.length > 1}<span class="faint num"
@@ -274,9 +243,20 @@
       {#if node.comment}<p class="comment">{node.comment}</p>{/if}
     </div>
 
+    <div class="toggles">
+      <label class="setting"
+        ><span>Territory</span>
+        <input type="checkbox" bind:checked={showOwnership} /></label
+      >
+      <label class="setting"
+        ><span>KataGo's move</span>
+        <input type="checkbox" bind:checked={showHint} /></label
+      >
+    </div>
+
     {#if variations.length > 1 || !onMainLine}
       <div class="block">
-        <span class="eyebrow">Variations</span>
+        <h3>Variations</h3>
         <div class="chips">
           {#each variations as v (v.id)}
             <button class="chip" onclick={() => goto(v.id)}
@@ -285,398 +265,243 @@
           {/each}
         </div>
         {#if !onMainLine}
-          <p class="faint small">You are in a variation.</p>
           <div class="chips">
             <button onclick={() => run(api.reviewPromote(review.cursor))}
               >Make main line</button
             >
             <button
-              class="ghost"
+              class="quiet"
               onclick={() => run(api.reviewDelete(review.cursor))}
-              >Delete</button
+              >Delete variation</button
             >
           </div>
         {/if}
       </div>
+    {:else}
+      <p class="faint small">Click the board to try another move.</p>
     {/if}
 
-    <div class="toggles">
-      <label
-        ><input type="checkbox" bind:checked={showOwnership} /> Territory</label
-      >
-      <label><input type="checkbox" bind:checked={showHint} /> Best move</label>
-      <button class="ghost pass" onclick={() => run(api.reviewPass())}
-        >Pass</button
-      >
-    </div>
-    <p class="faint small hint">
-      Click the board to try your own move. It becomes a variation.
-    </p>
-
     <div class="block">
-      <span class="eyebrow">Summary</span>
+      <h3>Accuracy</h3>
       <div class="summary">
         {#each review.summary as p (p.player)}
-          <div class="side">
-            <div class="who">
-              <span class="stone {p.player}"></span>
-              {p.player === "black" ? "Black" : "White"}{review.human ===
-              p.player
-                ? " · you"
-                : ""}
-            </div>
-            <div class="acc num" title="Accuracy">
-              {p.accuracy === null ? "–" : p.accuracy.toFixed(0)}<span>%</span>
-            </div>
-            <div class="faint small num">
-              {p.averagePointLoss === null
-                ? "–"
-                : p.averagePointLoss.toFixed(2)} pts lost per move
-            </div>
+          <div class="player">
+            <span class="who small muted"
+              ><span class="stone {p.player}"></span>{side(p.player)}</span
+            >
+            <span class="acc num"
+              >{p.accuracy === null ? "–" : p.accuracy.toFixed(0)}<small
+                >%</small
+              ></span
+            >
+            {#if p.biggestMistakes.length}
+              <div class="chips">
+                {#each p.biggestMistakes as m (m.moveNumber)}
+                  {@const id = mainNode(m.moveNumber)}
+                  <button
+                    class="chip"
+                    disabled={id === undefined}
+                    title={`${GRADE_LABEL[m.grade]}, ${formatLoss(m.pointLoss)} points`}
+                    onclick={() => id !== undefined && goto(id)}
+                    ><i style:background={gradeColor(m.grade)}
+                    ></i>{m.moveNumber}
+                    {m.move}</button
+                  >
+                {/each}
+              </div>
+            {/if}
           </div>
         {/each}
       </div>
-      <table>
-        <tbody>
-          {#each GRADES as g (g)}
+      <details>
+        <summary>Moves per grade</summary>
+        <table>
+          <thead>
             <tr>
-              <td
-                ><i class="swatch" style:background={GRADE_COLOR[g]}
-                ></i>{GRADE_LABEL[g]}</td
-              >
-              {#each review.summary as p (p.player)}
-                <td class="num">{p.grades[g] ?? 0}</td>
-              {/each}
+              <th></th>
+              {#each review.summary as p (p.player)}<th class="faint small"
+                  >{p.player === "black" ? "Black" : "White"}</th
+                >{/each}
             </tr>
-          {/each}
-        </tbody>
-      </table>
-      {#each review.summary as p (p.player)}
-        {#if p.biggestMistakes.length}
-          <div class="biggest">
-            <span class="faint small"
-              >{p.player === "black" ? "Black" : "White"}'s biggest</span
-            >
-            <div class="chips">
-              {#each p.biggestMistakes as m (m.moveNumber)}
-                {@const id = mainNode(m.moveNumber)}
-                <button
-                  class="chip"
-                  disabled={id === undefined}
-                  onclick={() => id !== undefined && goto(id)}
-                  ><i class="swatch" style:background={GRADE_COLOR[m.grade]}
-                  ></i>{m.moveNumber}. {m.move}
-                  <span class="faint num">{formatLoss(m.pointLoss)}</span
-                  ></button
+          </thead>
+          <tbody>
+            {#each GRADES as g (g)}
+              <tr>
+                <td><i style:background={gradeColor(g)}></i>{GRADE_LABEL[g]}</td
                 >
-              {/each}
-            </div>
-          </div>
-        {/if}
-      {/each}
+                {#each review.summary as p (p.player)}
+                  <td class="num">{p.grades[g] ?? 0}</td>
+                {/each}
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </details>
     </div>
   </div>
-
-  <footer>
-    <button class="save" onclick={saveAs}
-      ><Icon name="save" size={15} /> Save SGF</button
-    >
-    {#if review.file}<span class="faint small file" title={review.file}
-        >{review.file.split(/[\\/]/).pop()}</span
-      >{/if}
-  </footer>
 </aside>
 
 <style>
   .stage {
     display: grid;
     place-items: center;
-    padding: 2.5rem;
+    padding: 32px;
     min-width: 0;
   }
-  .panel {
+  .side {
     display: flex;
     flex-direction: column;
-    gap: 1rem;
-    padding: 1.2rem 1.5rem 1rem;
-    background: linear-gradient(
-      180deg,
-      rgba(35, 31, 26, 0.55),
-      rgba(26, 23, 19, 0.75)
-    );
-    border-left: 1px solid var(--line);
-    box-shadow: -30px 0 60px -30px rgba(0, 0, 0, 0.6);
+    gap: 16px;
     min-height: 0;
-    overflow: hidden;
+    padding: 12px 20px 0;
+    background: var(--surface);
+    border-left: 1px solid var(--line);
   }
   header {
     display: flex;
-    align-items: flex-start;
-    gap: 0.5rem;
+    align-items: center;
+    gap: 8px;
+    margin-left: -8px;
   }
-  .back {
-    margin: 0.55rem 0 0 -0.5rem;
-  }
-  .title {
+  header h2 {
+    flex: 1;
     min-width: 0;
-  }
-  h2 {
-    font-size: 1.55rem;
-    line-height: 1.15;
+    font-size: var(--fs-md);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .meta {
-    margin: 0.15rem 0 0;
-    font-size: 12px;
-  }
-  .small {
-    font-size: 12px;
-  }
   .progress {
-    display: grid;
-    gap: 0.35rem;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
-  .graph {
-    margin: 0 -0.25rem;
-  }
-
   .nav {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 0.25rem;
+    gap: 2px;
+    margin: 0 -8px;
   }
   .moveno {
     min-width: 5.5rem;
     text-align: center;
-    font-family: var(--serif);
-    font-size: 1.25rem;
+    font-weight: 500;
   }
-  .moveno .faint {
-    font-size: 0.95rem;
+  .spacer {
+    flex: 1;
   }
-  .mistakes {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.35rem;
-  }
-  .mistakes select {
-    font-size: 12px;
-    padding-top: 0.22rem;
-    padding-bottom: 0.22rem;
-  }
-  .mistakes button {
-    padding: 0.3rem 0.45rem;
-    line-height: 0;
-  }
-
   .scroll {
     flex: 1;
-    min-height: 0;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 1.1rem;
-    margin-right: -0.6rem;
-    padding-right: 0.6rem;
+    gap: 20px;
+    padding-bottom: 20px;
   }
-
-  .card {
-    position: relative;
-    padding: 0.85rem 1rem 0.9rem;
-    border-radius: var(--radius);
-    background: linear-gradient(180deg, var(--ink-3), var(--ink-2));
-    border: 1px solid var(--line);
-    overflow: hidden;
-    flex: none;
-  }
-  .card::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    width: 2px;
-    background: var(--accent);
-  }
-  .card::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(
-      90% 120% at 0% 0%,
-      color-mix(in srgb, var(--accent) 14%, transparent),
-      transparent 60%
-    );
-    pointer-events: none;
+  .move {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+    min-height: 96px;
   }
   .grade {
-    font-family: var(--serif);
-    font-size: 1.9rem;
+    font-size: var(--fs-xl);
+    font-weight: 650;
+    letter-spacing: -0.02em;
     line-height: 1.15;
   }
-  .detail {
-    display: flex;
-    gap: 0.9rem;
-    color: var(--paper-2);
-  }
-  .line {
-    margin: 0.45rem 0 0;
-  }
   .comment {
+    margin-top: 8px;
     white-space: pre-wrap;
-    margin: 0.6rem 0 0;
-    padding-left: 0.7rem;
-    border-left: 1px solid var(--gold);
-    font-family: var(--serif);
-    font-style: italic;
-    font-size: 1.05rem;
-    color: var(--paper);
+    color: var(--text-2);
+    font-size: var(--fs-sm);
   }
-
+  .toggles {
+    display: flex;
+    flex-direction: column;
+  }
   .block {
-    display: grid;
-    gap: 0.6rem;
-  }
-  .block p {
-    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
   .chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.35rem;
+    gap: 6px;
   }
   .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.25rem 0.6rem;
-    font-size: 12px;
-    border-radius: 999px;
+    height: 28px;
+    padding: 0 10px;
+    font-size: var(--fs-sm);
+    gap: 6px;
   }
-  .chip b {
-    color: var(--gold-2);
-    font-weight: 600;
+  .chip i,
+  td i {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
   }
-
-  .toggles {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-  }
-  .toggles label {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    cursor: pointer;
-    color: var(--paper-2);
-  }
-  .toggles .pass {
-    margin-left: auto;
-    padding: 0.3rem 0.6rem;
-  }
-  .hint {
-    margin: -0.6rem 0 0;
-  }
-
   .summary {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 0.6rem;
+    gap: 16px;
   }
-  .side {
-    padding: 0.7rem 0.8rem;
-    border-radius: var(--radius);
-    border: 1px solid var(--line);
-    background: var(--ink-2);
+  .player {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: flex-start;
   }
   .who {
     display: flex;
     align-items: center;
-    gap: 0.45rem;
-    color: var(--paper-2);
-    font-size: 12.5px;
-  }
-  .acc {
-    font-family: var(--serif);
-    font-size: 2.2rem;
-    line-height: 1.1;
-    margin-top: 0.2rem;
-  }
-  .acc span {
-    font-size: 1.1rem;
-    color: var(--paper-3);
-    margin-left: 0.1rem;
+    gap: 6px;
   }
   .stone {
-    width: 11px;
-    height: 11px;
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
   }
   .stone.black {
-    background: radial-gradient(circle at 35% 30%, #666, #0a0a0a 70%);
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
+    background: #121212;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.25);
   }
   .stone.white {
-    background: radial-gradient(circle at 35% 30%, #fff, #cfc7b6 80%);
+    background: #f2f0ea;
+  }
+  .acc {
+    font-size: var(--fs-xl);
+    font-weight: 650;
+    line-height: 1;
+  }
+  .acc small {
+    font-size: var(--fs-md);
+    color: var(--text-3);
+    margin-left: 2px;
   }
   table {
-    border-collapse: collapse;
-    font-size: 12.5px;
     width: 100%;
+    border-collapse: collapse;
+    font-size: var(--fs-sm);
+  }
+  th {
+    text-align: right;
+    font-weight: 500;
   }
   td {
-    padding: 0.28rem 0.2rem;
-    border-bottom: 1px solid var(--line);
-    text-align: right;
-    width: 25%;
-  }
-  td:first-child {
-    text-align: left;
-    width: 50%;
-    color: var(--paper-2);
-  }
-  .swatch {
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    margin-right: 0.5rem;
-    vertical-align: 1px;
-  }
-  .chip .swatch {
-    margin-right: 0;
-  }
-  .biggest {
-    display: grid;
-    gap: 0.35rem;
-  }
-
-  footer {
-    display: flex;
-    align-items: center;
-    gap: 0.7rem;
-    padding-top: 0.8rem;
+    padding: 4px 0;
     border-top: 1px solid var(--line);
   }
-  .save {
-    display: inline-flex;
+  td:first-child {
+    display: flex;
     align-items: center;
-    gap: 0.4rem;
-    border-color: rgba(201, 164, 92, 0.45);
-    color: var(--gold-2);
+    gap: 8px;
   }
-  .save:hover:not(:disabled) {
-    border-color: var(--gold);
-    background: var(--gold-soft);
-  }
-  .file {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    min-width: 0;
+  td.num {
+    text-align: right;
   }
 </style>

@@ -1,44 +1,38 @@
-/* Kiai design system: "ink & kaya". Calm, dark, warm; gold only as a fine
-   accent. Components use these tokens and the base styles below. */
+/* Kiai design system (ADR 0006).
+   Colors come from the generated palette (src/lib/theme/palette.ts) and are
+   written into the custom properties below at start; the values here are
+   only the fallback before that happens (seed 3, dark).
+   Rules: one typeface, five sizes, flat surfaces, no gradients or glows.
+   Color is for meaning (grades, the one primary action), not decoration. */
 
 @import "@fontsource-variable/inter";
-@import "@fontsource/cormorant-garamond/500.css";
-@import "@fontsource/cormorant-garamond/600.css";
-@import "@fontsource/cormorant-garamond/500-italic.css";
 
 :root {
-  /* surfaces, darkest first */
-  --ink-0: #0d0b09;
-  --ink-1: #13110e;
-  --ink-2: #1a1713;
-  --ink-3: #231f1a;
-  --ink-4: #2e2922;
-  /* hairlines */
-  --line: rgba(236, 224, 200, 0.075);
-  --line-2: rgba(236, 224, 200, 0.14);
-  --line-3: rgba(236, 224, 200, 0.24);
-  /* text */
-  --paper: #ece4d3;
-  --paper-2: #b3a792;
-  --paper-3: #7d7262;
-  /* accents */
-  --gold: #c9a45c;
-  --gold-2: #e2c387;
-  --gold-soft: rgba(201, 164, 92, 0.12);
-  --shu: #d0503f;
-  --azure: #7cc0e8;
+  --bg: #11161d;
+  --surface: #161b23;
+  --raised: #20252d;
+  --sunken: #0b1017;
+  --line: #2a303a;
+  --line-strong: #3e454f;
+  --text: #e5ecf7;
+  --text-2: #b1b8c2;
+  --text-3: #8c939d;
+  --accent: #79bdd0;
+  --accent-soft: #1d2f34;
+  --accent-fill: #66aabd;
+  --on-accent: #090d14;
+  --danger: #c6737d;
 
-  --serif:
-    "Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Palatino,
-    Georgia, serif;
-  --sans:
+  --font:
     "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-
-  --radius: 10px;
-  --radius-sm: 7px;
+  /* sizes: 12 · 13 · 14 · 18 · 28 */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 18px;
+  --fs-xl: 28px;
+  --radius: 8px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --shadow-lg:
-    0 30px 80px -20px rgba(0, 0, 0, 0.75), 0 12px 28px -12px rgba(0, 0, 0, 0.6);
 
   color-scheme: dark;
 }
@@ -56,246 +50,205 @@ body {
 }
 
 body {
-  font-family: var(--sans);
-  font-size: 13.5px;
+  font-family: var(--font);
+  font-size: var(--fs-md);
   line-height: 1.5;
-  font-feature-settings:
-    "cv11" 1,
-    "ss01" 1;
-  font-variant-numeric: lining-nums;
-  color: var(--paper);
-  background: var(--ink-1);
+  font-feature-settings: "cv11" 1;
+  color: var(--text);
+  background: var(--bg);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
 
 ::selection {
-  background: var(--gold-soft);
-}
-
-/* ---------------------------------------------------------- typography */
-
-h1,
-h2,
-h3 {
-  font-family: var(--serif);
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  margin: 0;
-}
-
-.eyebrow {
-  font-family: var(--sans);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--paper-3);
-}
-
-.muted {
-  color: var(--paper-2);
-}
-
-.faint {
-  color: var(--paper-3);
-}
-
-.num {
-  font-variant-numeric: lining-nums tabular-nums;
+  background: var(--accent-soft);
 }
 
 h1,
 h2,
 h3,
-.serif {
-  font-variant-numeric: lining-nums;
+p {
+  margin: 0;
+}
+h2 {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+h3 {
+  font-size: var(--fs-md);
+  font-weight: 600;
 }
 
-/* ------------------------------------------------------------- buttons */
+.muted {
+  color: var(--text-2);
+}
+.faint {
+  color: var(--text-3);
+}
+.small {
+  font-size: var(--fs-sm);
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------- buttons */
 
 button {
   font: inherit;
-  color: var(--paper);
-  background: transparent;
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius-sm);
-  padding: 0.5rem 0.9rem;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  height: 36px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   cursor: pointer;
+  white-space: nowrap;
   transition:
-    background 0.18s var(--ease),
-    border-color 0.18s var(--ease),
-    color 0.18s var(--ease),
-    opacity 0.18s;
+    background 0.12s,
+    border-color 0.12s,
+    color 0.12s;
 }
-
 button:hover:not(:disabled) {
-  background: rgba(236, 224, 200, 0.05);
-  border-color: var(--line-3);
+  border-color: var(--text-3);
 }
-
-button:active:not(:disabled) {
-  background: rgba(236, 224, 200, 0.08);
-}
-
 button:disabled {
-  opacity: 0.35;
+  opacity: 0.45;
   cursor: default;
 }
-
 button.primary {
-  background: linear-gradient(180deg, #d4b06a, #b8914a);
-  border-color: #d9b874;
-  color: #1a140b;
+  background: var(--accent-fill);
+  border-color: transparent;
+  color: var(--on-accent);
   font-weight: 600;
-  letter-spacing: 0.01em;
-  box-shadow:
-    0 1px 0 rgba(255, 240, 200, 0.35) inset,
-    0 6px 18px -8px rgba(201, 164, 92, 0.6);
 }
-
 button.primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #dcba76, #c29a52);
-  border-color: #e6c789;
-}
-
-button.ghost {
   border-color: transparent;
-  color: var(--paper-2);
+  filter: brightness(1.06);
 }
-
-button.ghost:hover:not(:disabled) {
-  color: var(--paper);
-  background: rgba(236, 224, 200, 0.05);
+button.quiet {
+  background: transparent;
   border-color: transparent;
+  color: var(--text-2);
 }
-
+button.quiet:hover:not(:disabled) {
+  background: var(--raised);
+  border-color: transparent;
+  color: var(--text);
+}
+button.danger {
+  color: var(--danger);
+}
 button.icon {
-  padding: 0.35rem;
-  line-height: 0;
+  width: 36px;
+  padding: 0;
+  background: transparent;
   border-color: transparent;
-  color: var(--paper-2);
+  color: var(--text-2);
 }
-
 button.icon:hover:not(:disabled) {
-  color: var(--paper);
+  background: var(--raised);
+  color: var(--text);
+}
+button.icon[aria-pressed="true"] {
+  color: var(--accent);
 }
 
 :focus-visible {
-  outline: 1.5px solid var(--gold);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-/* -------------------------------------------------------------- inputs */
+/* ---------------------------------------------------------- inputs */
 
 select,
-input[type="number"],
-input[type="text"] {
+input[type="text"],
+input[type="number"] {
   font: inherit;
-  color: var(--paper);
-  background: var(--ink-0);
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius-sm);
-  padding: 0.38rem 0.55rem;
-  transition: border-color 0.18s;
+  font-size: var(--fs-md);
+  color: var(--text);
+  background: var(--sunken);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  height: 36px;
+  padding: 0 10px;
 }
-
+input[type="number"] {
+  width: 5.5rem;
+  font-variant-numeric: tabular-nums;
+}
 select {
-  appearance: none;
-  padding-right: 1.7rem;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23b3a792' stroke-width='1.3'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 0.6rem center;
+  padding-right: 6px;
   cursor: pointer;
 }
-
-select:hover,
-input[type="number"]:hover {
-  border-color: var(--line-3);
-}
-
-option,
 optgroup {
-  background: var(--ink-2);
-  color: var(--paper);
+  color: var(--text-3);
+  font-style: normal;
+}
+option {
+  color: var(--text);
+  background: var(--surface);
 }
 
 input[type="range"] {
-  appearance: none;
-  background: transparent;
-  height: 1.2rem;
+  accent-color: var(--accent);
+  width: 100%;
+  min-width: 6rem;
+  margin: 0;
   cursor: pointer;
 }
 
-input[type="range"]::-webkit-slider-runnable-track {
-  height: 2px;
-  background: var(--line-3);
-  border-radius: 2px;
-}
-
-input[type="range"]::-webkit-slider-thumb {
-  appearance: none;
-  width: 13px;
-  height: 13px;
-  margin-top: -5.5px;
-  border-radius: 50%;
-  background: var(--gold-2);
-  border: 2px solid var(--ink-1);
-  box-shadow: 0 0 0 1px var(--gold);
-}
-
+/* A checkbox drawn as a switch. */
 input[type="checkbox"] {
   appearance: none;
-  width: 30px;
-  height: 17px;
-  border-radius: 999px;
-  background: var(--ink-4);
-  border: 1px solid var(--line-2);
+  flex: none;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border-radius: 10px;
+  background: var(--line-strong);
   position: relative;
   cursor: pointer;
-  transition: background 0.2s var(--ease);
-  flex: none;
+  transition: background 0.15s;
 }
-
 input[type="checkbox"]::after {
   content: "";
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 11px;
-  height: 11px;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  background: var(--paper-2);
-  transition:
-    transform 0.2s var(--ease),
-    background 0.2s;
+  background: var(--text);
+  transition: transform 0.15s var(--ease);
 }
-
 input[type="checkbox"]:checked {
-  background: var(--gold);
-  border-color: var(--gold);
+  background: var(--accent-fill);
 }
-
 input[type="checkbox"]:checked::after {
-  transform: translateX(13px);
-  background: var(--ink-1);
+  transform: translateX(14px);
+  background: var(--on-accent);
 }
 
 input[type="color"] {
-  appearance: none;
   width: 22px;
   height: 22px;
   padding: 0;
-  border: 1px solid var(--line-3);
+  border: 1px solid var(--line-strong);
   border-radius: 50%;
   background: none;
   cursor: pointer;
 }
-
 input[type="color"]::-webkit-color-swatch-wrapper {
   padding: 0;
 }
-
 input[type="color"]::-webkit-color-swatch {
   border: none;
   border-radius: 50%;
@@ -304,87 +257,145 @@ input[type="color"]::-webkit-color-swatch {
 progress {
   appearance: none;
   width: 100%;
-  height: 3px;
+  height: 4px;
   border: none;
-  border-radius: 3px;
-  background: var(--ink-4);
+  border-radius: 2px;
+  background: var(--line);
   overflow: hidden;
 }
-
 progress::-webkit-progress-bar {
-  background: var(--ink-4);
+  background: var(--line);
 }
-
 progress::-webkit-progress-value {
-  background: var(--gold);
-  transition: width 0.3s var(--ease);
+  background: var(--accent);
 }
 
-/* -------------------------------------------------- segmented control */
-
+/* Buttons that pick one of a few values. */
 .segmented {
   display: inline-flex;
-  padding: 2px;
+  padding: 3px;
   gap: 2px;
-  border-radius: var(--radius-sm);
-  background: var(--ink-0);
+  border-radius: var(--radius);
+  background: var(--sunken);
   border: 1px solid var(--line);
 }
-
 .segmented button {
+  height: 30px;
+  padding: 0 12px;
   border: none;
-  border-radius: 5px;
-  padding: 0.3rem 0.75rem;
-  color: var(--paper-2);
+  background: transparent;
+  color: var(--text-2);
+  border-radius: 6px;
   flex: 1;
 }
-
+.segmented button:hover:not(:disabled) {
+  color: var(--text);
+}
 .segmented button[aria-pressed="true"] {
-  background: var(--ink-4);
-  color: var(--paper);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--line-strong);
 }
 
-/* ---------------------------------------------------------- scrollbars */
-
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--ink-4) transparent;
+/* A labelled setting: text left, control right. */
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  padding: 6px 0;
+}
+.setting + .setting {
+  border-top: 1px solid var(--line);
+}
+.setting > span:first-child {
+  display: flex;
+  flex-direction: column;
+}
+.setting small {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+.setting.off > :not(:first-child) {
+  opacity: 0.45;
 }
 
-/* --------------------------------------------------------------- modal */
+/* "Advanced" and other optional detail. */
+details {
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--text-2);
+  font-weight: 500;
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s var(--ease);
+}
+details[open] > summary::before {
+  transform: rotate(45deg);
+}
+summary:hover {
+  color: var(--text);
+}
+
+/* ---------------------------------------------------------- dialogs */
 
 .backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(8, 7, 5, 0.62);
-  backdrop-filter: blur(6px);
+  z-index: 50;
   display: grid;
   place-items: center;
-  z-index: 20;
-  animation: fade-in 0.22s var(--ease);
+  padding: 24px;
+  background: rgb(0 0 0 / 0.45);
+  animation: fade 0.15s var(--ease);
 }
-
 .dialog {
-  background: linear-gradient(180deg, var(--ink-3), var(--ink-2));
-  border: 1px solid var(--line-2);
-  border-radius: 14px;
-  box-shadow: var(--shadow-lg);
-  max-height: 90vh;
-  overflow-y: auto;
-  animation: rise 0.28s var(--ease);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: 0 24px 64px -16px rgb(0 0 0 / 0.5);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  animation: rise 0.18s var(--ease);
+}
+.dialog > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 16px 12px 24px;
+}
+.dialog > header h2 {
+  flex: 1;
 }
 
-@keyframes fade-in {
+@keyframes fade {
   from {
     opacity: 0;
   }
 }
-
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.985);
+    transform: translateY(6px);
   }
 }
 

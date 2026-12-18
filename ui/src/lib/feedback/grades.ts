@@ -9,16 +9,6 @@ export const GRADE_LABEL: Record<Grade, string> = {
   blunder: "Blunder",
 };
 
-/** Fallback colors when a grade has no cue (below min_grade). */
-export const GRADE_COLOR: Record<Grade, string> = {
-  brilliant: "#7cc0e8",
-  excellent: "#86c79a",
-  good: "#bccb8f",
-  inaccuracy: "#e3b55a",
-  mistake: "#de8a4f",
-  blunder: "#d0503f",
-};
-
 /** "−4.2" style point loss, "0" for none. */
 export function formatLoss(points: number): string {
   if (points < 0.05) return "0";

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Color, Point, RatedMove } from "../types";
-  import { GRADE_COLOR } from "../feedback/grades";
+  import { gradeColor } from "../theme/prefs.svelte";
   import {
     columnLabels,
     starPoints,
@@ -93,7 +93,7 @@
       .map((r) => ({
         p: r.point!,
         visual: r.cue!.visual,
-        color: r.cue!.color || GRADE_COLOR[r.rating.grade],
+        color: gradeColor(r.rating.grade, r.cue!.color),
       })),
   );
 
@@ -444,10 +444,9 @@
       opacity 0.4s var(--ease),
       filter 0.4s var(--ease);
   }
+  /* Before a game: the empty board, slightly faded, not a grey slab. */
   .wrap.dim {
-    opacity: 0.12;
-    filter: saturate(0.3) blur(0.5px);
-    box-shadow: none;
+    opacity: 0.55;
   }
   svg {
     width: 100%;
@@ -478,7 +477,7 @@
     opacity: 0.85;
   }
   .coord {
-    font-family: var(--sans);
+    font-family: var(--font);
     font-weight: 500;
     letter-spacing: 0.01px;
     fill: #4e3517;
@@ -497,12 +496,12 @@
     }
   }
   .hint circle {
-    fill: rgba(124, 192, 232, 0.22);
-    stroke: #7cc0e8;
+    fill: color-mix(in srgb, var(--grade-brilliant, #7cc0e8) 22%, transparent);
+    stroke: var(--grade-brilliant, #7cc0e8);
     stroke-width: 0.045;
   }
   .hint .core {
-    fill: #7cc0e8;
+    fill: var(--grade-brilliant, #7cc0e8);
     stroke: none;
   }
   .label-bg {
@@ -511,7 +510,7 @@
     stroke-width: 0.025;
   }
   .var-label {
-    font-family: var(--sans);
+    font-family: var(--font);
     font-size: 0.36px;
     font-weight: 650;
     fill: #2a1c0c;
