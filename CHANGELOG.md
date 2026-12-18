@@ -3,6 +3,8 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-18
 ### Added
 - Play a friend online (ADR 0007): ☰ → Play a friend online. One side creates an invitation code (board, colour, live feedback on or off), the other pastes it and accepts. Peer to peer over iroh, no server of our own; n0's public relays help when no direct connection works. With feedback, each side rates its own moves with its own KataGo; the host's KataGo counts.
 
@@ -71,7 +73,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Sounds: 58 CC0 recordings replace the synthesized cues; every cue, the heartbeat and the new stone-placement sound can use any of them (settings list with ▶ preview).
 - Fix: the feedback settings dialog crashed on open. Audio device errors are shown; Linux packages depend on the GStreamer good plugins.
 
-[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/mr2cef/kiai/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mr2cef/kiai/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mr2cef/kiai/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mr2cef/kiai/releases/tag/v0.1.0
