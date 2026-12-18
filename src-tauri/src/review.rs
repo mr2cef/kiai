@@ -221,11 +221,10 @@ impl Review {
             if sgf::has_setup(&self.tree.nodes[n]) {
                 break;
             }
-            if let Some((c, mv)) = self.mv(n) {
-                if g.apply(c, mv).is_err() {
+            if let Some((c, mv)) = self.mv(n)
+                && g.apply(c, mv).is_err() {
                     break;
                 }
-            }
             ok.push(n);
             turns.push(g.move_count());
         }
@@ -530,13 +529,12 @@ impl Reviewer {
             + 1;
         review.generation = generation;
         let old = self.inner.lock().await.replace(review);
-        if let Some(old) = old {
-            if let Ok(e) = self.session.engine().await {
+        if let Some(old) = old
+            && let Ok(e) = self.session.engine().await {
                 for id in &old.running {
                     e.terminate(id);
                 }
             }
-        }
         let main_end = *self
             .inner
             .lock()
@@ -683,13 +681,12 @@ impl Reviewer {
     pub async fn close(&self) {
         self.generation
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        if let Some(old) = self.inner.lock().await.take() {
-            if let Ok(e) = self.session.engine().await {
+        if let Some(old) = self.inner.lock().await.take()
+            && let Ok(e) = self.session.engine().await {
                 for id in &old.running {
                     e.terminate(id);
                 }
             }
-        }
     }
 
     fn spawn_analysis(&self, leaf: usize, main: bool) {
