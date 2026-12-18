@@ -99,6 +99,32 @@ direction are agreed.
 | 4.7 | S | **Leftovers from the design checklist**: confirm before resigning, end-of-game card (result, "Review this game", "New game"), notice when KataGo passes, keyboard shortcuts shared by play and review with a `?` overlay | Each item works in the release build |
 | 4.8 | S | **Sound-set decision**: the user picks the sets and heartbeat to keep; the rest goes (files, `SoundSet` variant, `SOUND_SETS`, CREDITS). Fewer sets also means a shorter sound menu | `docs/CHECKLIST-design-refresh.md` is done and deleted |
 
+## M5: Play strangers online, without our own server (≈ 4–5 weeks)
+
+Goal: find a stranger on the internet and play them with Kiai, without a
+server we run. Feedback is fair because it is part of the seek: whoever
+accepts plays under the same mode. Public Go servers (Fox, OGS, KGS) are out
+for live feedback: their rules forbid AI help in games against people, and Fox
+has no public API.
+
+Discovery needs *some* public infrastructure (relays or a DHT); the game itself
+runs directly between the two apps. Every move is checked by `go_core` on both
+sides, so the boards cannot drift apart. Clock and rank are trusted, not
+enforced.
+
+| WP | Size | Content | Done when |
+|---|---|---|---|
+| 5.1 | S | **Spike and ADR 0007**: compare (a) a Nostr lobby on several public relays plus iroh for the game, (b) pure iroh: iroh-gossip topic bootstrapped over the BitTorrent Mainline DHT (e.g. `distributed-topic-tracker`), (c) WebRTC in the webview with tracker/Nostr signalling (Trystero-style). Criteria: works behind home NAT and mobile hotspots, time to find a peer, number of dependencies, what third parties see | Two apps on different networks find each other with the chosen option; ADR 0007 written |
+| 5.2 | M | **Game protocol** in a new crate `crates/net`: versioned messages (setup, move, pass, resign, undo request/answer, result; no chat), sequence numbers, resync after reconnect | Property test: two sessions with random drops and reorders end in the same position |
+| 5.3 | M | **Invite by code**: ☰ → Play online → Invite / Join. The code holds the address and a key. Both sides confirm the settings | A game between two machines on different networks runs to the count |
+| 5.4 | M | **Open lobby**: post a seek (board size, rough rank, time, feedback mode), list and accept seeks, seeks expire | Two strangers' apps pair up without exchanging anything by hand |
+| 5.5 | S | **Feedback mode per online game**: "both with feedback" (each side's own KataGo, own cues) or "no feedback" (review afterwards). Shown in the seek and during the game | The mode cannot change mid-game; the review works for online games |
+| 5.6 | M | **Clock and safety**: byo-yomi/Fischer clock kept on each side, timeout claims, abort if the peer is gone too long, local block list. A seek can stay open while you play KataGo; Kiai tells you when someone accepts | A game with a disconnect is either resumed or ends with a clear result |
+| 5.7 | S | **LAN**: find Kiai instances on the local network via mDNS, no internet needed | Two machines in one network see each other without a code |
+
+Risk: an empty lobby while there are few users. Mitigation: invite codes
+(5.3) work from day one; the waiting seek (5.6) keeps the lobby useful.
+
 ---
 
 ## Testing strategy
