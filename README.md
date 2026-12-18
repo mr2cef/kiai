@@ -1,6 +1,7 @@
 # Kiai
 
 [![CI](https://github.com/mr2cef/kiai/actions/workflows/ci.yml/badge.svg)](https://github.com/mr2cef/kiai/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/mr2cef/kiai?include_prereleases&label=download)](https://github.com/mr2cef/kiai/releases/latest)
 
 **気合 — Feel every move.**
 
@@ -13,7 +14,19 @@ Kiai combines two ideas:
 
 The goal is one downloadable app for Linux, Windows and macOS.
 
-> Status: **pre-alpha (M1)**. You can play against KataGo with live per-move feedback. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> Status: **pre-alpha**. You can play against KataGo with live per-move feedback and review your games. See [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Download
+
+Get the latest version from the **[releases page](https://github.com/mr2cef/kiai/releases)**.
+
+| System | File |
+|---|---|
+| Linux | `Kiai_<version>_amd64.AppImage` (any distro), `.deb` (Debian/Ubuntu) or `.rpm` (Fedora/openSUSE) |
+| Windows | `Kiai_<version>_x64-setup.exe` or `.msi` |
+| macOS | `Kiai_<version>_universal.dmg`. Run `brew install katago` first |
+
+The Linux and Windows packages include KataGo and its neural net. The builds are not signed yet, so Windows SmartScreen and macOS Gatekeeper may warn on first start.
 
 ## Features
 
