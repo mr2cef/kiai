@@ -2595,6 +2595,7 @@ dependencies = [
  "env_logger",
  "go_core",
  "log",
+ "net",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

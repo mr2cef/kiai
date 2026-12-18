@@ -4,6 +4,9 @@
 //! a Vec in tests). Locks are never held across engine awaits; every engine
 //! result is checked against a generation counter so results that arrive
 //! after an undo or a new game are dropped.
+//!
+//! In an online game (ADR 0007) a friend plays the other color over a
+//! [`net::Link`]; KataGo then only rates the human's moves and counts.
 
 use coach::ai_styles::{self, AiStrength};
 use coach::{Cue, FeedbackConfig, FireOn, HeartbeatCue, Mode, MoveRating};
@@ -12,7 +15,7 @@ use go_core::{Board, Color, Game, GameResult, IllegalMove, Move, Point, from_gtp
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, oneshot};
 
 /// Options for a new game.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -97,6 +100,20 @@ pub struct GameState {
     pub ownership: Option<Vec<f64>>,
     /// After the count: stones KataGo judged dead (removed for the score).
     pub dead: Vec<Point>,
+    /// Set in a game against a friend over the internet.
+    pub online: Option<OnlineInfo>,
+}
+
+/// An online game as the UI sees it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnlineInfo {
+    /// This app created the invitation (and counts the game).
+    pub host: bool,
+    /// Both players agreed to live feedback.
+    pub feedback: bool,
+    /// The connection to the friend is up.
+    pub connected: bool,
 }
 
 /// Events sent to the UI.
@@ -132,6 +149,10 @@ pub enum SessionError {
     NotYourTurn,
     #[error("KataGo is still thinking")]
     Busy,
+    #[error("not possible in an online game")]
+    Online,
+    #[error("the connection to your friend is lost")]
+    Disconnected,
     #[error(transparent)]
     Game(#[from] go_core::GameError),
     #[error("{0}")]
@@ -154,6 +175,22 @@ struct Inner {
     rng: ai_styles::Rng,
     /// Final count of a game that ended by two passes.
     count: Option<Count>,
+    /// The game is against a friend over the internet.
+    online: Option<Online>,
+    online_seq: u64,
+}
+
+struct Online {
+    /// Tells messages of an earlier online game apart.
+    id: u64,
+    tx: net::Sender,
+    host: bool,
+    feedback: bool,
+    connected: bool,
+    /// Feedback mode `delayed`: the rating waits for the friend's reply.
+    delayed: Option<RatedMove>,
+    /// Dropping it closes the link.
+    _stop: oneshot::Sender<()>,
 }
 
 /// KataGo's count of a finished game.
@@ -223,6 +260,8 @@ impl Session {
                 ratings: Vec::new(),
                 ponder: None,
                 count: None,
+                online: None,
+                online_seq: 0,
                 rng: ai_styles::Rng::new(
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
@@ -293,6 +332,7 @@ impl Session {
             inner.opts = opts.clone();
             inner.ratings.clear();
             inner.count = None;
+            inner.online = None;
             ai_first = game_to_move(&inner) != opts.human;
             inner.thinking = ai_first;
             snapshot(&inner).expect("game set")
@@ -304,6 +344,195 @@ impl Session {
             self.spawn_ponder(generation);
         }
         Ok(state)
+    }
+
+    /// Starts a game against a friend on `link`. `host` is the side that
+    /// made the invitation; it plays `setup.host`.
+    pub async fn start_online(
+        &self,
+        link: net::Link,
+        setup: &net::GameSetup,
+        host: bool,
+        visits: u32,
+    ) -> Result<GameState, SessionError> {
+        let opts = NewGame {
+            size: setup.size,
+            komi: setup.komi,
+            human: if host {
+                setup.host
+            } else {
+                setup.host.opponent()
+            },
+            visits,
+            strength: AiStrength::Full,
+            handicap: setup.handicap,
+        };
+        let game = Game::with_handicap(opts.size, opts.komi, usize::from(opts.handicap))?;
+        let (stop_tx, stop_rx) = oneshot::channel();
+        let (state, generation, id, my_turn) = {
+            let mut inner = self.inner.lock().await;
+            self.cancel_running(&mut inner).await;
+            inner.generation += 1;
+            inner.online_seq += 1;
+            let id = inner.online_seq;
+            inner.game = Some(game);
+            inner.opts = opts.clone();
+            inner.ratings.clear();
+            inner.count = None;
+            inner.thinking = false;
+            inner.online = Some(Online {
+                id,
+                tx: link.sender(),
+                host,
+                feedback: setup.feedback,
+                connected: true,
+                delayed: None,
+                _stop: stop_tx,
+            });
+            let my_turn = game_to_move(&inner) == opts.human;
+            (
+                snapshot(&inner).expect("game set"),
+                inner.generation,
+                id,
+                my_turn,
+            )
+        };
+        self.spawn_reader(id, link, stop_rx);
+        self.sink.emit(Event::State(Box::new(state.clone())));
+        if my_turn && setup.feedback {
+            self.spawn_ponder(generation);
+        }
+        Ok(state)
+    }
+
+    /// Feeds the friend's messages into the game until the link closes or
+    /// the game is replaced.
+    fn spawn_reader(&self, id: u64, mut link: net::Link, mut stop: oneshot::Receiver<()>) {
+        let this = self.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = &mut stop => break,
+                    msg = link.recv() => match msg {
+                        Some(msg) => {
+                            if let Err(e) = this.remote(id, msg).await {
+                                log::warn!("bad message from the friend: {e}");
+                                this.remote_gone(id, Some(e.to_string())).await;
+                                break;
+                            }
+                        }
+                        None => {
+                            this.remote_gone(id, None).await;
+                            break;
+                        }
+                    }
+                }
+            }
+            link.close().await;
+        });
+    }
+
+    /// Applies one message from the friend.
+    async fn remote(&self, id: u64, msg: net::Msg) -> Result<(), SessionError> {
+        let mut inner = self.inner.lock().await;
+        if inner.online.as_ref().is_none_or(|o| o.id != id) {
+            return Ok(());
+        }
+        let human = inner.opts.human;
+        let generation = inner.generation;
+        let host = inner.online.as_ref().is_some_and(|o| o.host);
+        let feedback = inner.online.as_ref().is_some_and(|o| o.feedback);
+        let game = inner.game.as_mut().ok_or(SessionError::NoGame)?;
+        let mut after_move = None;
+        match msg {
+            net::Msg::Move { number, mv } => {
+                if game.is_over() || game.to_move() == human || number != game.move_count() + 1 {
+                    return Err(SessionError::Engine(format!("move {number} out of turn")));
+                }
+                match mv {
+                    Move::Play { point } => {
+                        game.play(point)?;
+                    }
+                    Move::Pass => game.pass()?,
+                }
+                let over = game.is_over();
+                if over {
+                    inner.count = Some(Count::Running);
+                }
+                after_move = Some(over);
+            }
+            net::Msg::Resign { color } if color != human => {
+                if !game.is_over() {
+                    game.resign(color)?;
+                }
+            }
+            net::Msg::Count { dead, ownership } if !host => {
+                if matches!(inner.count, Some(Count::Running)) {
+                    let game = inner.game.as_mut().ok_or(SessionError::NoGame)?;
+                    if ownership.is_empty() {
+                        inner.count = None;
+                    } else {
+                        game.rescore(&dead);
+                        inner.count = Some(Count::Done { ownership, dead });
+                    }
+                }
+            }
+            other => {
+                return Err(SessionError::Engine(format!(
+                    "unexpected message {other:?}"
+                )));
+            }
+        }
+        let delayed = match after_move {
+            Some(_) => inner.online.as_mut().and_then(|o| o.delayed.take()),
+            None => None,
+        };
+        let state = snapshot(&inner).expect("game");
+        drop(inner);
+        if let Some(r) = delayed {
+            self.sink.emit(Event::MoveRated(Box::new(r)));
+        }
+        self.sink.emit(Event::State(Box::new(state)));
+        match after_move {
+            Some(true) if host => self.spawn_count(generation),
+            Some(false) if feedback => self.spawn_ponder(generation),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The link closed (`error`: because of a bad message).
+    async fn remote_gone(&self, id: u64, error: Option<String>) {
+        let mut inner = self.inner.lock().await;
+        let Some(online) = inner.online.as_mut().filter(|o| o.id == id) else {
+            return;
+        };
+        online.connected = false;
+        let over = inner.game.as_ref().is_none_or(Game::is_over);
+        let counting = matches!(inner.count, Some(Count::Running));
+        if counting {
+            inner.count = None; // the host's count will not come
+        }
+        let state = snapshot(&inner);
+        drop(inner);
+        if !over || counting || error.is_some() {
+            self.sink.emit(Event::Error {
+                message: match error {
+                    Some(e) => format!("The game with your friend was stopped: {e}"),
+                    None => "The connection to your friend is lost.".into(),
+                },
+            });
+        }
+        if let Some(s) = state {
+            self.sink.emit(Event::State(Box::new(s)));
+        }
+    }
+
+    /// Sends `msg` to the friend if this is an online game.
+    fn send_online(inner: &Inner, msg: net::Msg) {
+        if let Some(o) = &inner.online {
+            o.tx.send(msg);
+        }
     }
 
     /// The human plays a stone.
@@ -323,7 +552,7 @@ impl Session {
             let mut inner = self.inner.lock().await;
             let human = inner.opts.human;
             let thinking = inner.thinking;
-            let game = inner.game.as_mut().ok_or(SessionError::NoGame)?;
+            let game = inner.game.as_ref().ok_or(SessionError::NoGame)?;
             if game.is_over() {
                 return Err(go_core::GameError::GameOver.into());
             }
@@ -333,6 +562,10 @@ impl Session {
             if thinking {
                 return Err(SessionError::Busy);
             }
+            if inner.online.as_ref().is_some_and(|o| !o.connected) {
+                return Err(SessionError::Disconnected);
+            }
+            let game = inner.game.as_mut().ok_or(SessionError::NoGame)?;
             match mv {
                 Move::Play { point } => {
                     game.play(point)?;
@@ -341,6 +574,7 @@ impl Session {
             }
             let over = game.is_over();
             let n = game.move_count();
+            Self::send_online(&inner, net::Msg::Move { number: n, mv });
             before = match inner.ponder.take() {
                 Some(Ponder {
                     result: Some(r), ..
@@ -352,19 +586,34 @@ impl Session {
                 None => None,
             };
             inner.generation += 1;
-            inner.thinking = !over;
+            let online = inner.online.as_ref().map(|o| (o.host, o.feedback));
+            inner.thinking = !over && online.is_none();
             if over {
                 inner.count = Some(Count::Running);
             }
             let state = snapshot(&inner).expect("game");
             self.sink.emit(Event::State(Box::new(state)));
             generation = inner.generation;
-            if over {
-                self.spawn_count(generation);
-                return Ok(());
+            match online {
+                // The friend replies; KataGo only rates (if agreed) and the
+                // host counts.
+                Some((host, feedback)) => {
+                    if over && host {
+                        self.spawn_count(generation);
+                    }
+                    if feedback {
+                        self.spawn_ai_turn(generation, Some((mv, before, n)));
+                    }
+                    return Ok(());
+                }
+                None if over => {
+                    self.spawn_count(generation);
+                    return Ok(());
+                }
+                None => {}
             }
+            self.spawn_ai_turn(generation, Some((mv, before, n)));
         }
-        self.spawn_ai_turn(generation, Some((mv, before)));
         Ok(())
     }
 
@@ -372,6 +621,9 @@ impl Session {
     /// only the resignation if the game ended by resignation.
     pub async fn undo(&self) -> Result<GameState, SessionError> {
         let mut inner = self.inner.lock().await;
+        if inner.online.is_some() {
+            return Err(SessionError::Online);
+        }
         self.cancel_running(&mut inner).await;
         inner.generation += 1;
         let generation = inner.generation;
@@ -412,6 +664,7 @@ impl Session {
             .as_mut()
             .ok_or(SessionError::NoGame)?
             .resign(human)?;
+        Self::send_online(&inner, net::Msg::Resign { color: human });
         let state = snapshot(&inner).expect("game");
         drop(inner);
         self.sink.emit(Event::State(Box::new(state.clone())));
@@ -447,6 +700,13 @@ impl Session {
                 }
                 // Keep the plain area score (dead stones counted as alive).
                 inner.count = None;
+                Self::send_online(
+                    &inner,
+                    net::Msg::Count {
+                        dead: Vec::new(),
+                        ownership: Vec::new(),
+                    },
+                );
                 let state = snapshot(&inner);
                 drop(inner);
                 this.sink.emit(Event::Error {
@@ -497,6 +757,13 @@ impl Session {
         let game = inner.game.as_mut().ok_or(SessionError::NoGame)?;
         let dead = dead_stones(game.board(), &ownership);
         game.rescore(&dead);
+        Self::send_online(
+            &inner,
+            net::Msg::Count {
+                dead: dead.clone(),
+                ownership: ownership.clone(),
+            },
+        );
         inner.count = Some(Count::Done { ownership, dead });
         let state = snapshot(&inner).expect("game");
         drop(inner);
@@ -599,9 +866,8 @@ impl Session {
         true
     }
 
-    /// `human_move` is the move to rate, with the background analysis of the
-    /// position before it if that was ready.
-    fn spawn_ai_turn(&self, generation: u64, human_move: Option<(Move, Option<Response>)>) {
+    /// `human_move` is the move to rate (see [`HumanMove`]).
+    fn spawn_ai_turn(&self, generation: u64, human_move: Option<HumanMove>) {
         let this = self.clone();
         tokio::spawn(async move {
             if let Err(e) = this.ai_turn(generation, human_move).await {
@@ -623,28 +889,31 @@ impl Session {
         });
     }
 
-    /// Rates the human's last move (if any) and plays the AI's reply.
+    /// Rates the human's last move (if any) and plays the AI's reply. In an
+    /// online game it only rates; the friend replies.
     async fn ai_turn(
         &self,
         generation: u64,
-        human_move: Option<(Move, Option<Response>)>,
+        human_move: Option<HumanMove>,
     ) -> Result<(), SessionError> {
         let engine = self.engine().await?;
-        let (human_move, mut before) = match human_move {
-            Some((mv, before)) => (Some(mv), before),
-            None => (None, None),
+        let (human_move, mut before, move_number) = match human_move {
+            Some((mv, before, n)) => (Some(mv), before, Some(n)),
+            None => (None, None, None),
         };
 
         // 1. Build the query while holding the lock, then release it.
-        let (query, n, size, human, feedback, strength, seed) = {
+        let (query, n, size, human, feedback, strength, seed, online) = {
             let mut inner = self.inner.lock().await;
             if inner.generation != generation {
                 return Ok(());
             }
             inner.query_seq += 1;
             let id = format!("q{}", inner.query_seq);
+            let online = inner.online.is_some();
             let game = inner.game.as_ref().ok_or(SessionError::NoGame)?;
-            let n = game.move_count();
+            // Online, the friend's reply may already be on the board.
+            let n = move_number.unwrap_or_else(|| game.move_count());
             let size = game.size();
             let turns = if human_move.is_some() && before.is_none() {
                 vec![n - 1, n]
@@ -666,6 +935,7 @@ impl Session {
                 inner.feedback.clone(),
                 strength,
                 seed,
+                online,
             )
         };
 
@@ -742,7 +1012,10 @@ impl Session {
             let before = before
                 .filter(|b| !b.is_during_search)
                 .ok_or_else(|| SessionError::Engine("missing analysis before move".into()))?;
-            rated = Some(rate_move(&feedback, size, human, n, mv, &before, &after));
+            let mut r = rate_move(&feedback, size, human, n, mv, &before, &after);
+            // Teaching mode cannot take a move back from a friend.
+            r.undone &= !online;
+            rated = Some(r);
         }
 
         // 4. Teaching mode: take the move back, no AI reply.
@@ -775,6 +1048,22 @@ impl Session {
             if !self.publish_rating(generation, r, announce).await {
                 return Ok(());
             }
+        }
+        if online {
+            let mut inner = self.inner.lock().await;
+            if inner.generation == generation {
+                inner.running_query = None;
+                let replied = inner.game.as_ref().map(Game::move_count) != Some(n);
+                if let (Some(o), Some(r)) = (inner.online.as_mut(), rated) {
+                    if delayed && !replied {
+                        o.delayed = Some(r);
+                    } else if delayed {
+                        drop(inner);
+                        self.sink.emit(Event::MoveRated(Box::new(r)));
+                    }
+                }
+            }
+            return Ok(());
         }
 
         // 6. AI reply: KataGo's best move, or a policy sample when weakened.
@@ -837,6 +1126,10 @@ impl Session {
         Ok(())
     }
 }
+
+/// A human move to rate: the move, the background analysis of the position
+/// before it if that was ready, and its 1-based move number.
+type HumanMove = (Move, Option<Response>, usize);
 
 /// Rates the human move `mv` (move number `n`) and resolves its cue.
 fn rate_move(
@@ -916,7 +1209,9 @@ fn snapshot(inner: &Inner) -> Option<GameState> {
             .and_then(|p| p.result.as_ref())
             .is_some_and(|r| coach::is_urgent(&inner.feedback, r));
     let winrate = last_rating.map(|r| r.winrate_after);
-    let heartbeat = if game.is_over() {
+    let no_feedback = inner.online.as_ref().is_some_and(|o| !o.feedback);
+    let urgent = urgent && !no_feedback;
+    let heartbeat = if game.is_over() || no_feedback {
         None
     } else {
         coach::resolve_heartbeat(&inner.feedback, winrate.unwrap_or(0.5))
@@ -954,6 +1249,11 @@ fn snapshot(inner: &Inner) -> Option<GameState> {
             Some(Count::Done { dead, .. }) => dead.clone(),
             _ => Vec::new(),
         },
+        online: inner.online.as_ref().map(|o| OnlineInfo {
+            host: o.host,
+            feedback: o.feedback,
+            connected: o.connected,
+        }),
     })
 }
 
@@ -1812,5 +2112,146 @@ mod tests {
                 winner: Color::White
             })
         );
+    }
+
+    // ---- online games (two sessions over a local iroh link) ----
+
+    /// Host (Black) and guest (White), connected on this machine.
+    async fn online_pair(
+        feedback: bool,
+        mode: Mode,
+    ) -> ((Session, Arc<Recorder>), (Session, Arc<Recorder>)) {
+        let setup = net::GameSetup {
+            size: 9,
+            komi: 7.0,
+            handicap: 0,
+            host: Color::Black,
+            feedback,
+        };
+        let invite = net::Invite::new(net::Network::Local).await.unwrap();
+        let code = invite.code();
+        let waiting = tokio::spawn(invite.wait(setup.clone()));
+        let offer = net::join(&code, net::Network::Local).await.unwrap();
+        let guest_link = offer.accept().await.unwrap();
+        let host_link = waiting.await.unwrap().unwrap();
+        let host = session(fake(10.0), mode).await;
+        let guest = session(fake(10.0), mode).await;
+        host.0
+            .start_online(host_link, &setup, true, 50)
+            .await
+            .unwrap();
+        guest
+            .0
+            .start_online(guest_link, &setup, false, 50)
+            .await
+            .unwrap();
+        (host, guest)
+    }
+
+    /// Waits until `f` holds for `s`'s state.
+    async fn until(s: &Session, f: impl Fn(&GameState) -> bool) -> GameState {
+        for _ in 0..500 {
+            let st = s.state().await.unwrap();
+            if f(&st) {
+                return st;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("condition not reached: {:?}", s.state().await.unwrap());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn online_moves_reach_the_friend_and_each_side_rates_its_own() {
+        let ((host, hrec), (guest, grec)) = online_pair(true, Mode::Instant).await;
+        assert_eq!(guest.state().await.unwrap().human, Color::White);
+        assert_eq!(
+            guest.play(p(2, 2)).await,
+            Err(SessionError::NotYourTurn),
+            "Black moves first"
+        );
+
+        host.play(p(4, 4)).await.unwrap(); // E5
+        let st = until(&guest, |s| s.move_number == 1).await;
+        assert_eq!(st.stones[4][4], Some(Color::Black));
+        guest.play(p(0, 0)).await.unwrap(); // A9: loses 10 points
+        until(&host, |s| s.move_number == 2).await;
+        until(&guest, |s| s.ratings.len() == 1).await;
+        until(&host, |s| s.ratings.len() == 1).await;
+
+        assert_eq!(hrec.rated()[0].rating.grade, Grade::Excellent);
+        assert_eq!(grec.rated()[0].rating.grade, Grade::Blunder);
+        assert_eq!(grec.rated()[0].move_number, 2);
+        // Nobody played for the friend, and nothing was taken back.
+        let st = host.state().await.unwrap();
+        assert_eq!(st.move_number, 2);
+        assert!(st.online.as_ref().unwrap().connected);
+        assert_eq!(host.undo().await.unwrap_err(), SessionError::Online);
+        assert!(hrec.errors().is_empty() && grec.errors().is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn online_without_feedback_rates_nothing() {
+        let ((host, hrec), (guest, grec)) = online_pair(false, Mode::Instant).await;
+        host.play(p(0, 0)).await.unwrap();
+        until(&guest, |s| s.move_number == 1).await;
+        guest.play(p(1, 1)).await.unwrap();
+        let st = until(&host, |s| s.move_number == 2).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(hrec.rated().is_empty() && grec.rated().is_empty());
+        assert!(st.heartbeat.is_none() && !st.urgent);
+        assert!(!st.online.unwrap().feedback);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn online_delayed_feedback_waits_for_the_friend() {
+        let ((host, hrec), (guest, _)) = online_pair(true, Mode::Delayed).await;
+        host.play(p(0, 0)).await.unwrap();
+        until(&host, |s| s.ratings.len() == 1).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(hrec.rated().is_empty(), "cue waits for the reply");
+        until(&guest, |s| s.move_number == 1).await;
+        guest.play(p(4, 4)).await.unwrap();
+        until(&host, |s| s.move_number == 2).await;
+        for _ in 0..100 {
+            if !hrec.rated().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(hrec.rated().len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn online_resign_and_two_passes_end_the_game_on_both_sides() {
+        let ((host, _), (guest, _)) = online_pair(false, Mode::Instant).await;
+        host.pass().await.unwrap();
+        until(&guest, |s| s.move_number == 1).await;
+        guest.pass().await.unwrap();
+        // The fake KataGo gives no ownership, so the host's count fails and
+        // both keep the plain area score.
+        let h = until(&host, |s| s.result.is_some() && !s.counting).await;
+        let g = until(&guest, |s| s.result.is_some() && !s.counting).await;
+        assert_eq!(h.result, g.result);
+
+        let ((host, _), (guest, grec)) = online_pair(false, Mode::Instant).await;
+        host.resign().await.unwrap();
+        let g = until(&guest, |s| s.result.is_some()).await;
+        assert!(matches!(
+            g.result,
+            Some(GameResult::Resign {
+                winner: Color::White
+            })
+        ));
+        assert!(grec.errors().is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn online_friend_leaving_is_reported() {
+        let ((host, _), (guest, grec)) = online_pair(false, Mode::Instant).await;
+        host.new_game(NewGame::default()).await.unwrap(); // leaves the online game
+        let st = until(&guest, |s| !s.online.as_ref().unwrap().connected).await;
+        assert!(st.result.is_none());
+        assert_eq!(grec.errors().len(), 1);
+        guest.play(p(4, 4)).await.unwrap_err();
     }
 }

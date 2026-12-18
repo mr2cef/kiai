@@ -82,9 +82,12 @@ pub enum Msg {
     Resign {
         color: Color,
     },
-    /// The host's count after two passes: stones KataGo judged dead.
+    /// The host's count after two passes: stones KataGo judged dead and
+    /// the ownership (row-major, +1 = Black). Both empty when KataGo could
+    /// not count; the plain area score stands then.
     Count {
         dead: Vec<Point>,
+        ownership: Vec<f64>,
     },
 }
 
