@@ -29,6 +29,7 @@ crates/
   go_core/        # board, rules, ko, scoring, SGF. No I/O.
   engine/         # KataGo process mgmt + analysis JSON protocol
   coach/          # rating logic (FEEDBACK_MODEL.md), cues, AI strength styles
+  net/            # online games: invitation codes, game link over iroh (ADR 0007)
 src-tauri/        # Tauri app (crate `kiai`): commands, events, settings
   binaries/       # KataGo sidecar (fetched, gitignored)
 ui/               # SvelteKit (static adapter) + TS
@@ -36,7 +37,7 @@ ui/               # SvelteKit (static adapter) + TS
   src/lib/theme/     # palette generator, UI preferences (localStorage)
   src/lib/board/     # SVG board (kaya, stones)
   src/lib/feedback/  # grade labels, cue playback
-  src/lib/play/      # new-game form
+  src/lib/play/      # new-game form, online invite/join dialog
   src/lib/review/    # review screen, score graph
   src/lib/settings/  # the settings dialog (Feedback, Sound, Appearance, Engine)
   src/lib/setup/     # KataGo setup (first-start wizard, engine section)
@@ -87,6 +88,12 @@ Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 4
 - Ratings, the summary and the graph are derived from the analyses when the state is built. The UI renders `ReviewState` (sent as a `review` event) and calls `review_*` commands.
 - Handicap: `Game::with_setup` / `with_handicap` hold setup stones. KataGo gets them as `initialStones` + `initialPlayer`.
 - Not supported yet: setup stones after the root (`AB`/`AW`/`AE` in later nodes; the line stops there), non-square or other board sizes than 9/13/19.
+
+## Online games (M5)
+
+`crates/net` connects two apps with iroh (ADR 0007). The host's `Invite` shows a code (one-time token + iroh address); the guest's `join` reads the host's `GameSetup` and accepts or declines. Afterwards a `Link` carries JSON-line messages (`move`, `resign`, `count`).
+
+`Session::start_online` runs the game on a link: the human's moves are sent, the friend's moves arrive through a reader task and are checked by `go_core`. KataGo only rates the human's moves (if feedback was agreed) and, on the host, counts; the guest takes the host's dead stones. `GameState.online` tells the UI (`host`, `feedback`, `connected`). The Tauri commands `online_invite`, `online_join`, `online_accept` and `online_cancel` are in `src-tauri/src/online.rs`.
 
 ## The "single binary" question
 

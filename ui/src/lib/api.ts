@@ -13,7 +13,9 @@ import type {
   FeedbackConfig,
   GameEvent,
   GameState,
+  InviteOptions,
   NewGame,
+  OfferInfo,
   Point,
   Preset,
 } from "./types";
@@ -56,6 +58,12 @@ export const api = {
     invoke<ReviewState>("review_promote", { node }),
   reviewSave: (path: string) => invoke<ReviewState>("review_save", { path }),
   reviewClose: () => invoke<void>("review_close"),
+  onlineInvite: (options: InviteOptions) =>
+    invoke<string>("online_invite", { options }),
+  onlineCancel: () => invoke<void>("online_cancel"),
+  onlineJoin: (code: string) => invoke<OfferInfo>("online_join", { code }),
+  onlineAccept: (visits: number) =>
+    invoke<GameState>("online_accept", { visits }),
   downloadModel: () => invoke<void>("download_model"),
   applyEngineSettings: (settings: EngineSettings) =>
     invoke<void>("apply_engine_settings", { settings }),

@@ -1,5 +1,6 @@
 //! Kiai desktop app: Tauri commands and events around [`session::Session`].
 
+mod online;
 mod paths;
 mod review;
 mod session;
@@ -517,6 +518,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(EngineInfoState::default())
         .manage(EngineSlot::default())
+        .manage(online::OnlineSlot::default())
         .setup(|app| {
             let handle = app.handle().clone();
             let (feedback, load) = load_feedback(&handle);
@@ -559,6 +561,10 @@ pub fn run() {
             review_promote,
             review_save,
             review_close,
+            online::online_invite,
+            online::online_cancel,
+            online::online_join,
+            online::online_accept,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kiai");

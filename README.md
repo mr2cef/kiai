@@ -40,6 +40,7 @@ The Linux and Windows packages include KataGo and its neural net. The builds are
 | First-start wizard: GPU or CPU, model download | ✓ |
 | Review: whole-game analysis of both players, score graph, next mistake, summary, territory overlay | ✓ |
 | Variations in the review, SGF open/save (variations and comments kept) | ✓ |
+| Play a friend online with an invitation code, peer to peer, live feedback if both agree | ✓ |
 | SGF editor features (markup, annotations, NGF/GIB import) | later |
 
 ## Tech in one sentence

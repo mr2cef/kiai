@@ -1,0 +1,23 @@
+[package]
+name = "net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+go_core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
+tokio.workspace = true
+iroh = "1.7"
+iroh-tickets = "1"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }

@@ -14,6 +14,7 @@
   import Setup from "$lib/setup/Setup.svelte";
   import Board from "$lib/board/Board.svelte";
   import NewGameForm from "$lib/play/NewGame.svelte";
+  import Online from "$lib/play/Online.svelte";
   import { opponentTag } from "$lib/play/opponent";
   import Icon from "$lib/ui/Icon.svelte";
   import Menu, { type MenuItem } from "$lib/ui/Menu.svelte";
@@ -72,12 +73,18 @@
   /** The opponent of the game on the board (null: unknown, e.g. reload). */
   let playing = $state<string | null>(null);
   let newGameOpen = $state(false);
+  let onlineOpen = $state(false);
   let confirmResign = $state(false);
 
   let ready = $derived(engine?.status === "ready");
+  /** Against a friend over the internet. */
+  let online = $derived(game?.online ?? null);
+  /** KataGo is needed to play (online without feedback it is not). */
+  let canPlay = $derived(ready || (!!online && !online.feedback));
   let ghost = $derived<Color | null>(
     game &&
-      ready &&
+      canPlay &&
+      (!online || online.connected) &&
       !game.thinking &&
       !game.result &&
       game.toMove === game.human
@@ -88,6 +95,7 @@
 
   let menu = $derived<MenuItem[]>([
     { label: "New game", keys: "Ctrl N", disabled: !game, run: startNewGame },
+    { label: "Play a friend online…", run: () => (onlineOpen = true) },
     {
       label: "Review this game",
       disabled: !game || !ready,
@@ -126,6 +134,12 @@
     if (e.type === "state") {
       const { type: _, ...state } = e;
       const before = game?.moveNumber ?? 0;
+      if (state.online && !game?.online) {
+        // An online game just started (the friend accepted).
+        onlineOpen = false;
+        newGameOpen = false;
+        lastRated = null;
+      }
       game = state;
       if (!state.result) confirmResign = false;
       setHeartbeat(state.heartbeat);
@@ -170,7 +184,7 @@
     configureCustomSounds(api.readSound, showError);
 
     const keys = (e: KeyboardEvent) => {
-      if (mode !== "play" || settingsOpen) return;
+      if (mode !== "play" || settingsOpen || onlineOpen) return;
       if (!(e.ctrlKey || e.metaKey)) return;
       const k: Record<string, () => void> = {
         z: undo,
@@ -248,7 +262,7 @@
   const play = (p: Point) => api.play(p).catch(showError);
   const pass = () => api.pass().catch(showError);
   async function undo() {
-    if (!game || game.moveNumber === 0) return;
+    if (!game || game.moveNumber === 0 || game.online) return;
     lastRated = null;
     await api.undo().catch(showError);
   }
@@ -269,7 +283,8 @@
     }
   }
 
-  const name = (g: GameState, c: Color) => (c === g.human ? "You" : "KataGo");
+  const name = (g: GameState, c: Color) =>
+    c === g.human ? "You" : g.online ? "Friend" : "KataGo";
 
   function resultText(g: GameState): string {
     const r = g.result!;
@@ -372,7 +387,11 @@
             <div class="player" class:turn>
               <span class="stone {c}"></span>
               <span class="who">{name(game, c)}</span>
-              {#if c !== game.human && opponentTag(playing)}
+              {#if c !== game.human && online}
+                <span class="faint"
+                  >{online.connected ? "online" : "offline"}</span
+                >
+              {:else if c !== game.human && opponentTag(playing)}
                 <span class="faint">{opponentTag(playing)}</span>
               {/if}
               <span class="state faint small">
@@ -401,21 +420,29 @@
 
         <div class="verdict" aria-live="polite">
           {#if game.counting}
-            <p class="muted">KataGo is counting…</p>
+            <p class="muted">
+              {online && !online.host
+                ? "Your friend's KataGo is counting…"
+                : "KataGo is counting…"}
+            </p>
           {:else if game.result}
             <p class="result">{resultText(game)}</p>
             <p class="faint small num">
               Captured: You {game.human === "black"
                 ? game.capturesBlack
-                : game.capturesWhite} · KataGo {game.human === "black"
-                ? game.capturesWhite
-                : game.capturesBlack}
+                : game.capturesWhite} · {name(
+                game,
+                game.human === "black" ? "white" : "black",
+              )}
+              {game.human === "black" ? game.capturesWhite : game.capturesBlack}
             </p>
             <div class="after">
               <button class="primary" onclick={reviewThisGame} disabled={!ready}
                 >Review this game</button
               >
-              <button class="quiet" onclick={undo}>Undo last move</button>
+              {#if !online}
+                <button class="quiet" onclick={undo}>Undo last move</button>
+              {/if}
             </div>
           {:else if lastRated}
             {@const r = lastRated.rating}
@@ -443,7 +470,15 @@
             {/key}
           {/if}
           {#if !game.result && game.lastWasPass && game.toMove === game.human}
-            <p class="small passed">KataGo passed. Pass too to end the game.</p>
+            <p class="small passed">
+              {online ? "Your friend" : "KataGo"} passed. Pass too to end the game.
+            </p>
+          {/if}
+          {#if online && !online.connected && !game.result}
+            <p class="notice">
+              The connection to your friend is lost. Start a new game or invite
+              them again.
+            </p>
           {/if}
         </div>
 
@@ -460,9 +495,11 @@
             {:else}
               <div class="actions">
                 <button onclick={pass} disabled={!ghost}>Pass</button>
-                <button onclick={undo} disabled={game.moveNumber === 0}
-                  >Undo</button
-                >
+                {#if !online}
+                  <button onclick={undo} disabled={game.moveNumber === 0}
+                    >Undo</button
+                  >
+                {/if}
                 <button onclick={() => (confirmResign = true)}>Resign</button>
               </div>
             {/if}
@@ -523,6 +560,15 @@
         </div>
       </div>
     </div>
+  {/if}
+  {#if onlineOpen}
+    <Online
+      sizes={info?.boardSizes ?? [9, 13, 19]}
+      visits={prefs.visits}
+      komi={EVEN_KOMI}
+      onerror={showError}
+      onclose={() => (onlineOpen = false)}
+    />
   {/if}
   {#if setup && setupRequired}
     <Setup info={setup} {engine} ondone={setupDone} />
@@ -715,7 +761,8 @@
   }
   .actions {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
     gap: 8px;
   }
   .confirm {

@@ -46,19 +46,18 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - [ ] 4.7 Resign confirmation, end-of-game card, KataGo-pass notice done; a `?` shortcut overview is open
 - [ ] 4.8 Keep only the chosen sound sets
 
-## M5: Play strangers online, without our own server
-- [ ] 5.1 Spike: lobby over Nostr vs. iroh-gossip with Mainline-DHT bootstrap; ADR 0007
-- [ ] 5.2 Game protocol: moves, pass, resign, undo request, reconnect and resync
-- [ ] 5.3 Invite a friend by code (direct iroh connection)
-- [ ] 5.4 Open lobby: post and accept seeks (size, rank, time, feedback mode)
-- [ ] 5.5 Feedback modes agreed per game: both get feedback, or none and review afterwards
-- [ ] 5.6 Clock, block list, waiting seek while playing KataGo
-- [ ] 5.7 LAN discovery (mDNS)
+## M5: Play a friend online, without our own server
+- [x] 5.1 Spike: iroh connection with invitation code, also relay-only; ADR 0007
+- [x] 5.2 Game protocol: hello, setup, accept/decline, move, resign, count
+- [x] 5.3 Invite a friend by code, join by pasting it
+- [x] 5.4 Live feedback on or off, chosen in the invitation
+- [ ] 5.5 Test between two real networks (behind home routers)
 
 ## Later
 - SGF editor: markup (TR/SQ/CR/MA/LB, arrows, lines), editing comments, move annotations (BM/TE …), NGF/GIB import, encoding detection for Asian charsets, reading KaTrain's `KT` analysis
 - Continue playing against the AI from any review position
 - i18n (en, de)
-- Online "intuition mode" (both players get the inverted signal), after M5
+- Online: reconnect after a dropped connection; a lobby for strangers (Nostr or iroh-gossip)
+- Online "intuition mode" (both players get the inverted signal)
 - Auto-update
 - Thresholds scaled to player rank

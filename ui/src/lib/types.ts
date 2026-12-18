@@ -73,6 +73,37 @@ export type GameState = {
   ownership: number[] | null;
   /** After the count: stones judged dead. */
   dead: Point[];
+  /** Set in a game against a friend over the internet. */
+  online: OnlineInfo | null;
+};
+
+export type OnlineInfo = {
+  /** This app made the invitation. */
+  host: boolean;
+  /** Both players agreed to live feedback. */
+  feedback: boolean;
+  connected: boolean;
+};
+
+/** What the host offers in an invitation. */
+export type InviteOptions = {
+  size: number;
+  komi: number;
+  handicap: number;
+  /** The host's colour. */
+  color: Color;
+  feedback: boolean;
+  visits: number;
+};
+
+/** An invitation as the guest sees it. */
+export type OfferInfo = {
+  size: number;
+  komi: number;
+  handicap: number;
+  /** The guest's colour. */
+  you: Color;
+  feedback: boolean;
 };
 
 export type HeartbeatCue = { sound: string; bpm: number; volume: number };

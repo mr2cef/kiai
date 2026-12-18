@@ -161,10 +161,10 @@ pub fn pick_move(policy: &[f64], size: u8, rank: Rank, rng: &mut Rng) -> Move {
     // The top move (pass included) wins if it is obvious, or if it is pass:
     // a weak AI should not fill its own eyes at the end of the game.
     let top = (0..=cells).max_by(|&a, &b| at(a).total_cmp(&at(b)));
-    if let Some(t) = top {
-        if t == cells || at(t) >= OVERRIDE_POLICY {
-            return to_move(t);
-        }
+    if let Some(t) = top
+        && (t == cells || at(t) >= OVERRIDE_POLICY)
+    {
+        return to_move(t);
     }
 
     let mut legal: Vec<usize> = (0..cells).filter(|&i| at(i) >= 0.0).collect();
