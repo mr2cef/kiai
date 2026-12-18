@@ -2,8 +2,9 @@
 
 Every visible element of v0.2.0, with a proposal: **keep**, **move** (behind a
 menu, a toggle or "Advanced") or **drop**. Rule: the default view shows what is
-needed to play. Status: **proposal, waiting for approval.** Change the
-decision column where you disagree.
+needed to play. Status: **implemented** on `m4/frontend-rewrite` (ADR 0006). The win-chance
+bar is a switch in Settings → Appearance (off by default); the move list is gone
+from the play screen; prisoners show in the end-of-game card.
 
 Counted elements on the play screen during a game: about **20** now, **7**
 after the proposal (board aside).

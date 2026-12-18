@@ -3,6 +3,15 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- New frontend (ADR 0006). The play screen shows only the players, the last move's grade, Pass / Undo / Resign and New game; the rest is in a ☰ menu. Resigning asks first, the end of a game shows a result card, and a KataGo pass is spelled out.
+- One settings dialog (Feedback, Sound, Appearance, Engine) replaces the feedback settings, the sound menu and the engine dialog. Common choices up front, the rest under "Advanced"; every change is saved at once.
+- Colors are generated from a seed: harmonious, muted, contrast-checked, in light and dark (follows the OS). Settings → Appearance shuffles them.
+- Grade colors follow the theme (`color = "auto"`); the old built-in colors in saved configs are read as `auto`. A preset switch keeps volume and mute.
+- Review: graph, move, mistake jumps (↑/↓), accuracy and the biggest mistakes; the per-grade table is folded away.
+
+### Removed
+- The serif typeface (Cormorant Garamond), the gold accent and the logo in the panel.
 
 ## [0.2.0] - 2026-12-17
 ### Fixed

@@ -37,13 +37,13 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - [ ] AppImage plays no sound: WebKit finds no GStreamer elements (`appsrc`, `autoaudiosink`, `decodebin`, `giostreamsrc`). Installing GStreamer on the host does not help. Fix: `bundle.linux.appimage.bundleMediaFramework: true` in `src-tauri/tauri.release.conf.json`, plus `gstreamer1.0-plugins-base` and `gstreamer1.0-plugins-good` on the Ubuntu runner in `release.yml`. Done when the CI AppImage plays the stone sound on Arch. Check that the bundled libraries are not rpath-patched into breaking, like KataGo was.
 
 ## M4: Calm UI and new theme
-- [ ] 4.1 UI inventory: keep / move / drop for every element
-- [ ] 4.2 Theme direction from 2–3 mockups (ADR 0006)
-- [ ] 4.3 Play screen reduced to the essentials
-- [ ] 4.4 One settings dialog: presets and sound up front, the rest under "Advanced"
-- [ ] 4.5 Review screen reduced the same way
-- [ ] 4.6 Apply the new theme
-- [ ] 4.7 Resign confirmation, end-of-game card, KataGo-pass notice, shortcuts
+- [x] 4.1 UI inventory: keep / move / drop for every element
+- [x] 4.2 Theme: generated from a seed instead of mockups (ADR 0006)
+- [x] 4.3 Play screen reduced to the essentials
+- [x] 4.4 One settings dialog: presets and sound up front, the rest under "Advanced"
+- [x] 4.5 Review screen reduced the same way
+- [x] 4.6 Apply the new theme
+- [ ] 4.7 Resign confirmation, end-of-game card, KataGo-pass notice done; a `?` shortcut overview is open
 - [ ] 4.8 Keep only the chosen sound sets
 
 ## Later
