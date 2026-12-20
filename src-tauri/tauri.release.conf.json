@@ -13,7 +13,8 @@
       "appimage": {
         "bundleMediaFramework": true,
         "files": {
-          "/usr/share/kiai/katago": "binaries/katago-x86_64-unknown-linux-gnu"
+          "/usr/share/kiai/katago": "binaries/katago-x86_64-unknown-linux-gnu",
+          "/usr/share/kiai/katago-cpu/katago": "../katago/cpu/katago"
         }
       }
     }

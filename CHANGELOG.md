@@ -6,6 +6,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ### Added
 - Choose the neural net (ADR 0008): Settings → Engine lists Light (11 MB, for slow computers and the processor), Balanced, Standard and Strongest (271 MB). Each downloads on demand, verified against a pinned checksum, and can be cancelled. "Add a net file…" takes any KataGo net; downloaded and added nets can be removed. With the processor and no net installed, the wizard suggests Light.
 
+### Fixed
+- AppImage: the CPU build of KataGo crashed at once (exit 139, even `katago version`). linuxdeploy rewrites the ELF header of the KataGo AppImage under `usr/lib`, so its runtime looks for the SquashFS in the wrong place. The AppImage now also ships an untouched copy in `usr/share/kiai/katago-cpu/`, which the app prefers, like the GPU build since 0.2.0. The release workflow runs `katago version` for every bundled KataGo (`scripts/check-bundle.sh`).
+
 ## [0.4.0] - 2026-12-18
 ### Added
 - Play a friend online (ADR 0007): ☰ → Play a friend online. One side creates an invitation code (board, colour, live feedback on or off), the other pastes it and accepts. Peer to peer over iroh, no server of our own; n0's public relays help when no direct connection works. With feedback, each side rates its own moves with its own KataGo; the host's KataGo counts.

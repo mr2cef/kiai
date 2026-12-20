@@ -52,6 +52,7 @@ docs/
 
 ## KataGo integration
 
+- AppImage: linuxdeploy rewrites the ELF header of every binary under `usr/bin` and `usr/lib`, which breaks the KataGo builds (they are AppImages themselves). The release config therefore also puts both KataGo builds in `usr/share/kiai/` (`katago`, `katago-cpu/katago`), and `paths.rs` looks there first. `scripts/check-bundle.sh` runs `katago version` for every bundled KataGo; the release workflow calls it after bundling.
 - Sidecar naming: `src-tauri/binaries/katago-<target-triple>[.exe]`. It is registered as `externalBin` only in the release configs (`src-tauri/tauri.release*.conf.json`), so dev builds and CI work without KataGo. The release workflow runs the fetch script first. At runtime `src-tauri/src/paths.rs` searches: env override, next to the exe, dev sidecar, PATH, Homebrew. On Windows the release DLLs must ship next to the exe. macOS has no official binary, so we use Homebrew's for dev and build our own for release.
 - Start `katago analysis -config analysis.cfg -model <net>.bin.gz` as a long-lived child process (Tauri `externalBin` sidecar).
 - Send one JSON query per line on stdin and read JSON responses from stdout. Match them by `id`.

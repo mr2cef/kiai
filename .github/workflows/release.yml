@@ -63,3 +63,6 @@ jobs:
           releaseDraft: true
           prerelease: true
           args: ${{ matrix.args }}
+      - name: Check the bundled KataGo builds start (Linux)
+        if: runner.os == 'Linux'
+        run: scripts/check-bundle.sh target/release/bundle/appimage/*.AppImage target/release/bundle/deb/*.deb
