@@ -40,7 +40,7 @@ ui/               # SvelteKit (static adapter) + TS
   src/lib/play/      # new-game form, online invite/join dialog
   src/lib/review/    # review screen, score graph
   src/lib/settings/  # the settings dialog (Feedback, Sound, Appearance, Engine)
-  src/lib/setup/     # KataGo setup (first-start wizard, engine section)
+  src/lib/setup/     # KataGo setup (first-start wizard, engine section, net list)
   src/lib/ui/        # menu, icons
 scripts/
   fetch-katago.sh / .ps1   # download + verify KataGo and model
@@ -102,6 +102,7 @@ KataGo is C++ with GPU backends, so it cannot reasonably be linked into the Rust
 
 - **Installer bundles** (AppImage / .deb, .msi, .dmg) that contain the app binary and the KataGo sidecar.
 - The neural net is bundled as a resource (b18, ~98 MB). Without one (e.g. macOS/Homebrew), the first-start wizard downloads it, verified against the SHA-256 pin in `scripts/katago.lock` (ADR 0002).
+- **Nets** (ADR 0008, `src-tauri/src/models.rs`): Settings → Engine offers a pinned catalog (Light b10, Balanced b15, Standard b18, Strongest b28), any added `.bin.gz`, and removal of downloaded or added nets. The choice is `model` in `engine.toml`; `KIAI_KATAGO_MODEL` overrides it. Nets live in `<resources>/models` (bundled) and `<app data>/models` (downloaded, added).
 - Linux and Windows installers ship two KataGo builds: OpenCL (sidecar) and Eigen/CPU (resource `katago-cpu/`). The wizard (and "⚙ Engine") picks one, saved in `engine.toml`; switching restarts KataGo.
 
 From the user's point of view this is "one download, double-click, play".

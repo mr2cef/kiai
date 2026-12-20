@@ -90,7 +90,11 @@
   });
 
   function onkey(e: KeyboardEvent) {
-    if (e.key === "Escape") onclose();
+    if (e.key === "Escape") {
+      // Handled: the review under the dialog must not close as well.
+      e.preventDefault();
+      onclose();
+    }
   }
 </script>
 

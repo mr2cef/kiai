@@ -43,8 +43,8 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - [x] 4.4 One settings dialog: presets and sound up front, the rest under "Advanced"
 - [x] 4.5 Review screen reduced the same way
 - [x] 4.6 Apply the new theme
-- [ ] 4.7 Resign confirmation, end-of-game card, KataGo-pass notice done; a `?` shortcut overview is open
-- [ ] 4.8 Keep only the chosen sound sets
+- [x] 4.7 Resign confirmation, end-of-game card, KataGo-pass notice, `?` shortcut overview
+- [x] 4.8 Sound sets: all five stay, every set uses the Goban stone, all four heartbeats stay
 
 ## M5: Play a friend online, without our own server
 - [x] 5.1 Spike: iroh connection with invitation code, also relay-only; ADR 0007
@@ -52,6 +52,9 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - [x] 5.3 Invite a friend by code, join by pasting it
 - [x] 5.4 Live feedback on or off, chosen in the invitation
 - [ ] 5.5 Test between two real networks (behind home routers)
+
+## M6: Engine choices
+- [x] 6.1 Net manager: Light / Balanced / Standard / Strongest from a pinned catalog, add your own net file, remove nets, cancel downloads (ADR 0008)
 
 ## Later
 - SGF editor: markup (TR/SQ/CR/MA/LB, arrows, lines), editing comments, move annotations (BM/TE …), NGF/GIB import, encoding detection for Asian charsets, reading KaTrain's `KT` analysis
@@ -61,3 +64,4 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - Online "intuition mode" (both players get the inverted signal)
 - Auto-update
 - Thresholds scaled to player rank
+- Human-like net (`b18c384nbt-humanv0`) for rank-based AI play

@@ -97,7 +97,7 @@ direction are agreed.
 | 4.5 | S | **Review screen**: board, score graph and the summary. Variation tools and per-grade statistics only on demand | Same "≤ 5 controls" rule as 4.3 |
 | 4.6 | M | **Apply the theme** from 4.2: replace the tokens in `ui/src/app.css`, check every component, fewer fonts and sizes. Grade colors stay distinguishable (also with color blindness), text contrast WCAG AA. Check whether 6 grade colors can become 3 (good / doubtful / bad) plus brilliant | No hard-coded colors outside `app.css`; screenshots of play, review and settings approved by the user |
 | 4.7 | S | **Leftovers from the design checklist**: confirm before resigning, end-of-game card (result, "Review this game", "New game"), notice when KataGo passes, keyboard shortcuts shared by play and review with a `?` overlay | Each item works in the release build |
-| 4.8 | S | **Sound-set decision**: the user picks the sets and heartbeat to keep; the rest goes (files, `SoundSet` variant, `SOUND_SETS`, CREDITS). Fewer sets also means a shorter sound menu | `docs/CHECKLIST-design-refresh.md` is done and deleted |
+| 4.8 | S | **Sound-set decision**: the user picks the sets and heartbeat to keep; the rest goes (files, `SoundSet` variant, `SOUND_SETS`, CREDITS). Decided 2026-12-20: all five sets and all four heartbeats stay; every set plays the Goban stone | `docs/CHECKLIST-design-refresh.md` is done and deleted |
 
 ## M5: Play a friend online, without our own server (≈ 2 weeks)
 
@@ -113,6 +113,15 @@ a lobby for strangers, clocks, block lists, LAN discovery. Public Go servers
 | 5.3 | M | **Invite and join**: ☰ → Play a friend online → Invite (board, colour, feedback → code) or Join with a code (offer → Play / Decline). `Session::start_online` plays the friend's moves instead of KataGo's | Two sessions play over a local link to the end (count or resignation) |
 | 5.4 | S | **Feedback per game**: on (each side rates its own moves) or off (no rating, review afterwards), fixed in the invitation | Tests for both; teaching mode never takes a move back online |
 | 5.5 | S | **Real-world test** between two networks behind home routers | A full game between two machines in different places |
+
+## M6: Engine choices
+
+Goal: slow computers stay usable, fast ones can play stronger, and nobody
+needs to know what "b18c384nbt" means.
+
+| WP | Size | Content | Done when |
+|---|---|---|---|
+| 6.1 | M | **Net manager** (ADR 0008): catalog of pinned nets with plain labels and a recommendation per backend; download with progress and cancel; add any `.bin.gz`; remove downloaded or added nets; choice saved in `engine.toml` | Tests for resolution, add/remove and cancel; the Light net downloads, verifies and plays with the CPU build |
 
 ---
 

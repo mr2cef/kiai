@@ -1,9 +1,11 @@
 <script lang="ts">
-  // KataGo setup (WP 2.8): backend and neural network. Shown by the
+  // KataGo setup: backend and neural net (WP 2.8, ADR 0008). Shown by the
   // first-start wizard and under Settings → Engine.
   import { onMount } from "svelte";
-  import { api, onDownloadProgress } from "../api";
-  import type { Backend, EngineInfo, SetupInfo } from "../types";
+  import { api, onDownloadProgress, pickNetFile } from "../api";
+  import type { Backend, EngineInfo, ModelsInfo, SetupInfo } from "../types";
+  import Icon from "../ui/Icon.svelte";
+  import { initialNet, modelChoice, netRows } from "./nets";
   import { formatMb, percent } from "./progress";
 
   type Props = {
@@ -19,12 +21,19 @@
   // svelte-ignore state_referenced_locally
   let backend = $state<Backend>(info.backend);
   // svelte-ignore state_referenced_locally
-  let modelInstalled = $state(info.modelInstalled);
-  let downloading = $state(false);
+  let models = $state<ModelsInfo>(info.models);
+  // svelte-ignore state_referenced_locally
+  let selected = $state<string | null>(initialNet(info.models, info.backend));
+  /** The user picked a net; until then the selection follows the backend. */
+  let picked = $state(false);
+  /** Catalog id being downloaded. */
+  let downloading = $state<string | null>(null);
   let received = $state(0);
   let total = $state<number | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
+  /** File whose remove button was pressed: asks once more. */
+  let confirmRemove = $state<string | null>(null);
 
   const BACKENDS: { id: Backend; label: string; hint: string }[] = [
     {
@@ -39,12 +48,25 @@
     },
   ];
 
+  let rows = $derived(netRows(models, backend));
+  let current = $derived(rows.find((r) => r.file === selected) ?? null);
   let changed = $derived(
     backend !== info.backend ||
-      !info.modelInstalled ||
+      selected !== info.models.active ||
       info.firstStart ||
       engine?.status !== "ready",
   );
+
+  /** Nothing installed yet: offer the net that suits the backend. */
+  function chooseBackend(b: Backend) {
+    backend = b;
+    if (!picked && !models.active) selected = initialNet(models, b);
+  }
+
+  function choose(file: string) {
+    selected = file;
+    picked = true;
+  }
 
   onMount(() => {
     const un = onDownloadProgress((p) => {
@@ -54,17 +76,41 @@
     return () => void un.then((f) => f());
   });
 
-  async function download() {
-    downloading = true;
+  async function download(id: string, file: string) {
+    choose(file);
+    downloading = id;
     error = null;
     received = 0;
+    total = null;
     try {
-      await api.downloadModel();
-      modelInstalled = true;
+      models = await api.downloadModel(id);
+    } catch (e) {
+      if (!String(e).includes("cancelled")) error = String(e);
+    } finally {
+      downloading = null;
+    }
+  }
+
+  async function addFile() {
+    error = null;
+    const path = await pickNetFile();
+    if (!path) return;
+    try {
+      models = await api.addModel(path);
+      choose(path.split(/[\\/]/).pop() ?? path);
     } catch (e) {
       error = String(e);
-    } finally {
-      downloading = false;
+    }
+  }
+
+  async function remove(file: string) {
+    confirmRemove = null;
+    error = null;
+    try {
+      models = await api.removeModel(file);
+      if (selected === file) selected = initialNet(models, backend);
+    } catch (e) {
+      error = String(e);
     }
   }
 
@@ -72,7 +118,10 @@
     error = null;
     busy = true;
     try {
-      await api.applyEngineSettings({ backend });
+      await api.applyEngineSettings({
+        backend,
+        model: modelChoice(models, selected),
+      });
       ondone();
     } catch (e) {
       error = String(e);
@@ -88,6 +137,9 @@
       {engine.message}
       {#if engine.backend === "gpu" && info.backends.includes("cpu")}
         If your graphics card is not supported, choose Processor.
+      {/if}
+      {#if current?.catalogId !== "b10"}
+        A lighter net also helps on slow computers.
       {/if}
     </p>
   {/if}
@@ -106,7 +158,8 @@
             type="radio"
             name="backend"
             value={b.id}
-            bind:group={backend}
+            checked={backend === b.id}
+            onchange={() => chooseBackend(b.id)}
             disabled={!available}
           />
           <span>
@@ -120,32 +173,101 @@
 
   <section>
     <h3>Neural network</h3>
-    {#if modelInstalled}
-      <p class="muted">Installed.</p>
-    {:else}
-      <p class="muted">
-        About 100 MB, downloaded once from katagotraining.org and checked
-        against a pinned checksum.
+    <p class="muted small">
+      Bigger nets play stronger but think slower. Kiai rates your moves with the
+      same net, so a light one also gives faster feedback.
+    </p>
+    {#if models.envOverride}
+      <p class="notice">
+        KIAI_KATAGO_MODEL is set, so KataGo uses that file whatever you choose
+        here.
       </p>
-      {#if downloading}
-        <progress value={received} max={total ?? undefined}></progress>
-        <p class="faint small num">
-          {formatMb(received)}{total ? ` of ${formatMb(total)}` : ""}
-          {total ? `· ${percent(received, total)} %` : ""}
-        </p>
-      {:else}
-        <button onclick={download}>Download</button>
-      {/if}
     {/if}
+    <div class="nets" role="radiogroup" aria-label="Neural network">
+      {#each rows as r (r.file)}
+        {@const isDownloading = downloading === r.catalogId && !!r.catalogId}
+        <div class="net" class:on={selected === r.file}>
+          <label>
+            <input
+              type="radio"
+              name="net"
+              value={r.file}
+              checked={selected === r.file}
+              onchange={() => choose(r.file)}
+            />
+            <span class="text">
+              <span class="title">
+                <strong>{r.label}</strong>
+                {#if r.recommended}<span class="tag">Recommended</span>{/if}
+                {#if engine?.status === "ready" && engine.model === r.file}
+                  <span class="tag running">In use</span>
+                {/if}
+              </span>
+              <small>{r.hint}</small>
+            </span>
+          </label>
+          <span class="state">
+            {#if isDownloading}
+              <span class="progress">
+                <progress value={received} max={total ?? undefined}></progress>
+                <small class="num"
+                  >{total
+                    ? `${percent(received, total)} %`
+                    : formatMb(received)}</small
+                >
+              </span>
+              <button class="quiet" onclick={() => api.cancelDownload()}
+                >Cancel</button
+              >
+            {:else if !r.installed && r.catalogId}
+              <button
+                onclick={() => download(r.catalogId!, r.file)}
+                disabled={!!downloading}
+                aria-label={`Download ${r.label}, ${r.sizeMb} MB`}
+                ><Icon name="download" size={14} />
+                <span class="num">{r.sizeMb} MB</span></button
+              >
+            {:else if r.removable && confirmRemove === r.file}
+              <small>Remove?</small>
+              <button onclick={() => remove(r.file)}>Remove</button>
+              <button class="quiet" onclick={() => (confirmRemove = null)}
+                >Keep</button
+              >
+            {:else if r.removable}
+              <button
+                class="icon"
+                onclick={() => (confirmRemove = r.file)}
+                disabled={!!downloading}
+                aria-label={`Remove ${r.label}`}
+                title="Remove from this computer"
+                ><Icon name="trash" size={16} /></button
+              >
+            {/if}
+          </span>
+        </div>
+      {/each}
+    </div>
+    <div class="add">
+      <button class="quiet" onclick={addFile} disabled={!!downloading}
+        ><Icon name="plus" size={14} /> Add a net file…</button
+      >
+      <small class="faint"
+        >Any KataGo net (.bin.gz), e.g. from katagotraining.org/networks.
+        Downloads above are checked against a pinned checksum.</small
+      >
+    </div>
   </section>
 
   {#if error}<p class="notice">{error}</p>{/if}
 
   <div class="actions">
+    {#if current && !current.installed && !downloading}
+      <span class="faint small">Download the net first.</span>
+    {/if}
     <button
       class="primary"
       onclick={apply}
-      disabled={!modelInstalled || downloading || busy || !changed}
+      disabled={!current?.installed || !!downloading || busy || !changed}
       >{action}</button
     >
   </div>
@@ -167,16 +289,20 @@
     grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
+  .choice,
+  .net {
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+  }
   .choice {
     display: flex;
     gap: 10px;
     align-items: flex-start;
     padding: 12px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
     cursor: pointer;
   }
-  .choice.on {
+  .choice.on,
+  .net.on {
     border-color: var(--accent);
     background: var(--accent-soft);
   }
@@ -184,17 +310,87 @@
     opacity: 0.5;
     cursor: default;
   }
-  .choice input {
+  input[type="radio"] {
     accent-color: var(--accent);
     margin: 3px 0 0;
   }
-  .choice span {
+  .choice span,
+  .text {
     display: flex;
     flex-direction: column;
   }
-  .choice small {
+  small {
     color: var(--text-3);
     font-size: var(--fs-sm);
+  }
+  .nets {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .net {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+  }
+  .net label {
+    flex: 1;
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .text small {
+    overflow-wrap: anywhere;
+  }
+  .title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .tag {
+    font-size: var(--fs-xs);
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+  }
+  .tag.running {
+    border-color: var(--line-strong);
+    color: var(--text-2);
+  }
+  .state {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .state button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .progress {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+  .progress progress {
+    width: 96px;
+  }
+  .add {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .add button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
   .notice {
     padding: 10px 12px;
@@ -207,5 +403,7 @@
   .actions {
     display: flex;
     justify-content: flex-end;
+    align-items: center;
+    gap: 12px;
   }
 </style>
