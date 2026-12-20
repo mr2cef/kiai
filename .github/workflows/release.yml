@@ -65,4 +65,8 @@ jobs:
           args: ${{ matrix.args }}
       - name: Check the bundled KataGo builds start (Linux)
         if: runner.os == 'Linux'
-        run: scripts/check-bundle.sh target/release/bundle/appimage/*.AppImage target/release/bundle/deb/*.deb
+        # The OpenCL build links libOpenCL.so.1 (the ICD loader, no GPU
+        # needed for `katago version`); user systems with a GPU driver have it.
+        run: |
+          sudo apt-get install -y ocl-icd-libopencl1
+          scripts/check-bundle.sh target/release/bundle/appimage/*.AppImage target/release/bundle/deb/*.deb

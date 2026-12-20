@@ -18,10 +18,11 @@ check() {
   if [[ ! -f "$bin" ]]; then
     echo "MISSING $label"
     fail=1
-  elif out=$("$bin" version 2>&1 | head -1); then
-    echo "ok      $label: $out"
+  elif out=$("$bin" version 2>&1); then
+    echo "ok      $label: ${out%%$'\n'*}"
   else
-    echo "BROKEN  $label (exit ${PIPESTATUS[0]:-?})"
+    echo "BROKEN  $label (exit $?)"
+    echo "$out" | tail -5 | sed 's/^/        /'
     fail=1
   fi
 }
