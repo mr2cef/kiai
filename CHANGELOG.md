@@ -3,10 +3,17 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.5.0] - 2026-12-20
 ### Added
+- Keyboard shortcut overview: press `?` (or ☰ → Keyboard shortcuts). Ctrl , opens Settings from the review too.
 - Choose the neural net (ADR 0008): Settings → Engine lists Light (11 MB, for slow computers and the processor), Balanced, Standard and Strongest (271 MB). Each downloads on demand, verified against a pinned checksum, and can be cancelled. "Add a net file…" takes any KataGo net; downloaded and added nets can be removed. With the processor and no net installed, the wizard suggests Light.
 
+### Changed
+- Every sound set plays the Goban stone, so the click on each move stays the same when the set changes. All five sets and four heartbeats stay.
+
 ### Fixed
+- Review: Escape in Settings no longer also leaves the review, and the review's keys stay quiet while a dialog is open.
 - AppImage: the CPU build of KataGo crashed at once (exit 139, even `katago version`). linuxdeploy rewrites the ELF header of the KataGo AppImage under `usr/lib`, so its runtime looks for the SquashFS in the wrong place. The AppImage now also ships an untouched copy in `usr/share/kiai/katago-cpu/`, which the app prefers, like the GPU build since 0.2.0. The release workflow runs `katago version` for every bundled KataGo (`scripts/check-bundle.sh`).
 
 ## [0.4.0] - 2026-12-18
@@ -78,7 +85,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Sounds: 58 CC0 recordings replace the synthesized cues; every cue, the heartbeat and the new stone-placement sound can use any of them (settings list with ▶ preview).
 - Fix: the feedback settings dialog crashed on open. Audio device errors are shown; Linux packages depend on the GStreamer good plugins.
 
-[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/mr2cef/kiai/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mr2cef/kiai/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mr2cef/kiai/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mr2cef/kiai/compare/v0.1.0...v0.2.0
