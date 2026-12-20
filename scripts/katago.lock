@@ -11,5 +11,11 @@ windows-opencl    1710db1903ab921aa6837a9599c8474f8a59f057650217c5d9bc125ee393a9
 windows-eigen     074485cf150c38aa3bb14ac9f54f2952ffefbceb44673709bbb8a83650bf95d6 https://github.com/lightvector/KataGo/releases/download/v1.18.1/katago-v1.18.1-eigen-windows-x64.zip
 windows-eigenavx2 0d62ffa41ee04dd89dd1b80fe45e306c837231cb1e2dccb4f5780d0ca7c313db https://github.com/lightvector/KataGo/releases/download/v1.18.1/katago-v1.18.1-eigenavx2-windows-x64.zip
 windows-cuda      2d88fc26f7a64ae02278240eca87d7c56f149a88674f76b716faf5fc4690f5ac https://github.com/lightvector/KataGo/releases/download/v1.18.2/katago-v1.18.2-cuda12.5-cudnn9.8.0-windows-x64.zip
-# Neural net (kata1 run, MIT-style KataGo Neural Network License).
+# Neural nets (MIT-style KataGo Neural Network License). The app offers these
+# in Settings -> Engine (ADR 0008); the installers bundle only model-b18.
+# No SHA-256 is published for them: the pins are the files as downloaded on
+# 2026-12-20 from katagoarchive.org (g170 run) and katagotraining.org (kata1).
+model-b10 1a8e05a4ea3fca20dab79410cbb566c760767fcdd2fa0b701cfe259a84cc8b04 https://katagoarchive.org/g170/neuralnets/g170e-b10c128-s1141046784-d204142634.bin.gz
+model-b15 1579a64e6190c3a8d73eeb96feb4dee1879f9e5e114279b15d6c56dbab3b0f78 https://katagoarchive.org/g170/neuralnets/g170e-b15c192-s1672170752-d466197061.bin.gz
+model-b28 c5bca453d7b08ea8df6546439325d4dd681e77d975e1da3f7593d771147b73bc https://media.katagotraining.org/uploaded/networks/models/kata1/kata1-b28c512nbt-s13255194368-d5935380940.bin.gz
 model-b18 9d7a6afed8ff5b74894727e156f04f0cd36060a24824892008fbb6e0cba51f1d https://media.katagotraining.org/uploaded/networks/models/kata1/kata1-b18c384nbt-s9996604416-d4316597426.bin.gz

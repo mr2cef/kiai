@@ -53,6 +53,9 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - [x] 5.4 Live feedback on or off, chosen in the invitation
 - [ ] 5.5 Test between two real networks (behind home routers)
 
+## M6: Engine choices
+- [x] 6.1 Net manager: Light / Balanced / Standard / Strongest from a pinned catalog, add your own net file, remove nets, cancel downloads (ADR 0008)
+
 ## Later
 - SGF editor: markup (TR/SQ/CR/MA/LB, arrows, lines), editing comments, move annotations (BM/TE …), NGF/GIB import, encoding detection for Asian charsets, reading KaTrain's `KT` analysis
 - Continue playing against the AI from any review position
@@ -61,3 +64,4 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - Online "intuition mode" (both players get the inverted signal)
 - Auto-update
 - Thresholds scaled to player rank
+- Human-like net (`b18c384nbt-humanv0`) for rank-based AI play

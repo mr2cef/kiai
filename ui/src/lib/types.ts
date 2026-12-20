@@ -192,6 +192,8 @@ export type EngineInfo = {
   status: "starting" | "ready" | "error" | "setup";
   message: string | null;
   backend: Backend;
+  /** File name of the net KataGo runs with. */
+  model: string | null;
 };
 
 export type SetupInfo = {
@@ -201,10 +203,43 @@ export type SetupInfo = {
   backend: Backend;
   /** Backends whose KataGo build is installed. */
   backends: Backend[];
-  model: { url: string; sha256: string };
+  models: ModelsInfo;
 };
 
-export type EngineSettings = { backend: Backend };
+/** `model`: file name of the chosen net; null = the default net. */
+export type EngineSettings = { backend: Backend; model?: string | null };
+
+/** A net Kiai offers to download (pinned in `katago.lock`, ADR 0008). */
+export type CatalogNet = {
+  id: string;
+  label: string;
+  hint: string;
+  sizeMb: number;
+  file: string;
+  recommendedFor: Backend | null;
+  installed: boolean;
+};
+
+/** A net file on this computer that is not in the catalog. */
+export type InstalledNet = {
+  file: string;
+  path: string;
+  catalog: string | null;
+  label: string;
+  origin: "bundled" | "user" | "dev" | "external";
+  bytes: number;
+};
+
+export type ModelsInfo = {
+  catalog: CatalogNet[];
+  others: InstalledNet[];
+  /** File names the user may remove. */
+  removable: string[];
+  /** File name of the net that runs with the saved choice. */
+  active: string | null;
+  /** KIAI_KATAGO_MODEL is set and wins over the choice. */
+  envOverride: boolean;
+};
 
 export type DownloadProgress = { received: number; total: number | null };
 

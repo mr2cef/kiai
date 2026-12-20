@@ -19,7 +19,9 @@
     | "volume"
     | "mute"
     | "menu"
-    | "back";
+    | "back"
+    | "download"
+    | "trash";
   let { name, size = 16 }: { name: Name; size?: number } = $props();
 
   const PATHS: Record<Name, string> = {
@@ -44,6 +46,8 @@
     mute: "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5M21 9.5l-5 5",
     menu: "M4 7h16M4 12h16M4 17h16",
     back: "M19 12H5M11 6l-6 6 6 6",
+    download: "M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14",
+    trash: "M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.5 10.5v5M13.5 10.5v5",
   };
 </script>
 

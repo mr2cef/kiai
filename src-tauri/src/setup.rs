@@ -1,8 +1,8 @@
-//! First-start setup: which KataGo backend to run, and downloading the
-//! neural net when none is installed.
+//! Engine setup: which KataGo backend and net to run (`engine.toml`), and
+//! downloading a net.
 //!
-//! The model URL and SHA-256 come from `scripts/katago.lock` (embedded at
-//! compile time), the same pin the fetch scripts use. A download is written
+//! Net URLs and SHA-256 come from `scripts/katago.lock` (embedded at
+//! compile time, see `models.rs`), the same pins the fetch scripts use. A download is written
 //! to `<name>.part` and only renamed to its final name once the checksum
 //! matches, so a broken or tampered file is never loaded.
 
@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Which KataGo build to run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -27,6 +28,10 @@ pub enum Backend {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct EngineSettings {
     pub backend: Backend,
+    /// The chosen net: a file name among the installed nets, or an absolute
+    /// path. `None`: the default net (ADR 0008).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 const SETTINGS_FILE: &str = "engine.toml";
@@ -49,8 +54,6 @@ pub fn save_settings(config_dir: &Path, s: &EngineSettings) -> Result<(), String
     std::fs::write(config_dir.join(SETTINGS_FILE), text).map_err(|e| e.to_string())
 }
 
-const LOCK: &str = include_str!("../../scripts/katago.lock");
-
 /// A pinned download.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,7 +68,7 @@ impl ModelSource {
     }
 }
 
-fn parse_lock(text: &str, key: &str) -> Option<ModelSource> {
+pub(crate) fn parse_lock(text: &str, key: &str) -> Option<ModelSource> {
     text.lines()
         .map(str::split_whitespace)
         .find_map(|mut f| match (f.next(), f.next(), f.next()) {
@@ -75,11 +78,6 @@ fn parse_lock(text: &str, key: &str) -> Option<ModelSource> {
             }),
             _ => None,
         })
-}
-
-/// The default net (`model-b18` in `katago.lock`).
-pub fn default_model() -> ModelSource {
-    parse_lock(LOCK, "model-b18").expect("katago.lock pins model-b18")
 }
 
 /// A file being downloaded: written to `<dest>.part` and hashed on the way.
@@ -143,12 +141,23 @@ impl VerifiedFile {
         std::fs::rename(&part, &dest).map_err(|e| e.to_string())?;
         Ok(dest)
     }
+
+    /// Stops the download and deletes the partial file.
+    pub fn abort(self) {
+        drop(self.file);
+        let _ = std::fs::remove_file(&self.part);
+    }
 }
 
+/// Error text of a download stopped with [`download`]'s `cancel` flag.
+pub const CANCELLED: &str = "download cancelled";
+
 /// Downloads `src` into `dir`, reporting `(bytes so far, total if known)`.
+/// Setting `cancel` stops it and leaves nothing behind.
 pub async fn download(
     src: &ModelSource,
     dir: &Path,
+    cancel: &AtomicBool,
     mut progress: impl FnMut(u64, Option<u64>),
 ) -> Result<PathBuf, String> {
     let net = |e: reqwest::Error| format!("download failed: {e}");
@@ -158,8 +167,23 @@ pub async fn download(
         .map_err(net)?;
     let total = resp.content_length();
     let mut file = VerifiedFile::create(dir.join(src.file_name()))?;
-    while let Some(chunk) = resp.chunk().await.map_err(net)? {
-        file.write(&chunk)?;
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            file.abort();
+            return Err(CANCELLED.into());
+        }
+        let chunk = match resp.chunk().await {
+            Ok(Some(c)) => c,
+            Ok(None) => break,
+            Err(e) => {
+                file.abort();
+                return Err(net(e));
+            }
+        };
+        if let Err(e) = file.write(&chunk) {
+            file.abort();
+            return Err(e);
+        }
         progress(file.written, total);
     }
     file.finish(&src.sha256)
@@ -185,11 +209,9 @@ mod tests {
     }
 
     #[test]
-    fn lock_pins_the_default_model() {
-        let m = default_model();
-        assert!(m.url.starts_with("https://"));
-        assert!(m.file_name().ends_with(".bin.gz"));
-        assert_eq!(m.sha256.len(), 64);
+    fn lock_lines_parse() {
+        let m = parse_lock("# x\nfoo abc http://a/b.bin.gz\n", "foo").unwrap();
+        assert_eq!(m.file_name(), "b.bin.gz");
         assert_eq!(parse_lock("# x\nfoo abc http://a/b.bin.gz\n", "bar"), None);
     }
 
@@ -199,9 +221,22 @@ mod tests {
         assert_eq!(load_settings(&d), None, "first start");
         let s = EngineSettings {
             backend: Backend::Cpu,
+            model: None,
         };
         save_settings(&d, &s).unwrap();
         assert_eq!(load_settings(&d), Some(s));
+        let s = EngineSettings {
+            backend: Backend::Gpu,
+            model: Some("light.bin.gz".into()),
+        };
+        save_settings(&d, &s).unwrap();
+        assert_eq!(load_settings(&d), Some(s));
+        std::fs::write(d.join(SETTINGS_FILE), "backend = \"cpu\"").unwrap();
+        assert_eq!(
+            load_settings(&d).map(|s| s.model),
+            Some(None),
+            "files from before ADR 0008 load"
+        );
         std::fs::write(d.join(SETTINGS_FILE), "backend = \"quantum\"").unwrap();
         assert_eq!(load_settings(&d), None, "invalid file = ask again");
     }
@@ -249,7 +284,8 @@ mod tests {
             sha256: sha_hex(BODY),
         };
         let mut seen = Vec::new();
-        let p = download(&src, &d, |n, total| seen.push((n, total)))
+        let no = AtomicBool::new(false);
+        let p = download(&src, &d, &no, |n, total| seen.push((n, total)))
             .await
             .unwrap();
         assert_eq!(p, d.join("test.bin.gz"));
@@ -261,11 +297,21 @@ mod tests {
             sha256: sha_hex(b"something else"),
         };
         let d2 = tmp("download-bad");
-        assert!(download(&bad, &d2, |_, _| {}).await.is_err());
+        assert!(download(&bad, &d2, &no, |_, _| {}).await.is_err());
         assert!(
             std::fs::read_dir(&d2).unwrap().next().is_none(),
             "nothing left behind"
         );
+
+        let stop = AtomicBool::new(true);
+        let src = ModelSource {
+            url: serve_once(BODY).await,
+            sha256: sha_hex(BODY),
+        };
+        let d3 = tmp("download-cancel");
+        let e = download(&src, &d3, &stop, |_, _| {}).await.unwrap_err();
+        assert_eq!(e, CANCELLED);
+        assert!(std::fs::read_dir(&d3).unwrap().next().is_none());
     }
 
     /// WP 2.8 acceptance, minus the UI: a fresh data dir without a model,
@@ -282,13 +328,14 @@ mod tests {
             resource_dir: None,
             data_dir: data.clone(),
         };
-        let src = default_model();
+        let src = crate::models::source("b10").unwrap();
         let mut last = 0;
-        let path = download(&src, &crate::paths::download_dir(&d), |n, _| last = n)
+        let no = AtomicBool::new(false);
+        let path = download(&src, &crate::models::user_dir(&d), &no, |n, _| last = n)
             .await
             .unwrap();
         eprintln!("downloaded {last} bytes to {}", path.display());
-        let cfg = crate::paths::katago_config(&d, Backend::Cpu).unwrap();
+        let cfg = crate::paths::katago_config(&d, Backend::Cpu, Some(src.file_name())).unwrap();
         assert_eq!(cfg.model, path, "the downloaded net is used");
         let kg = engine::KataGo::spawn(&cfg).unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(300), kg.wait_ready())
