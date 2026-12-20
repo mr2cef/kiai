@@ -134,6 +134,11 @@ impl SoundSet {
                 SoundSet::Mist => "heartbeat_far",
             });
         }
+        // Every set shares Goban's stone (WP 4.8): the click is heard on
+        // every move, so it stays the same when the cues change.
+        if role == "stone" {
+            return Some("goban_stone");
+        }
         let file = format!("{}_{role}", self.id());
         SOUND_LIBRARY.iter().find(|n| **n == file).copied()
     }
@@ -160,28 +165,24 @@ pub const SOUND_LIBRARY: &[&str] = &[
     "goban_mistake",
     "goban_blunder",
     "goban_urgent",
-    "temple_stone",
     "temple_excellent",
     "temple_brilliant",
     "temple_inaccuracy",
     "temple_mistake",
     "temple_blunder",
     "temple_urgent",
-    "crystal_stone",
     "crystal_excellent",
     "crystal_brilliant",
     "crystal_inaccuracy",
     "crystal_mistake",
     "crystal_blunder",
     "crystal_urgent",
-    "mist_stone",
     "mist_excellent",
     "mist_brilliant",
     "mist_inaccuracy",
     "mist_mistake",
     "mist_blunder",
     "mist_urgent",
-    "silence_stone",
     "silence_brilliant",
     "silence_blunder",
     "heartbeat_natural",
@@ -269,6 +270,10 @@ const RETIRED_SOUNDS: &[(&str, &str)] = &[
     ("temple_bell", "blunder"),
     ("bowl_low", "urgent"),
     ("heartbeat_soft", "heartbeat"),
+    ("temple_stone", "stone"),
+    ("crystal_stone", "stone"),
+    ("mist_stone", "stone"),
+    ("silence_stone", "stone"),
     ("cosmos_stone", "stone"),
     ("cosmos_tick", "stone"),
     ("cosmos_chime", "excellent"),
@@ -726,6 +731,19 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), SOUND_LIBRARY.len());
+    }
+
+    #[test]
+    fn every_set_shares_the_goban_stone() {
+        for set in SoundSet::ALL {
+            assert_eq!(set.sound("stone"), Some("goban_stone"), "{set:?}");
+        }
+        // Configs saved before WP 4.8 name a set's own stone.
+        let old = Sound::Builtin("mist_stone".into());
+        assert_eq!(
+            old.resolved_in(SoundSet::Mist).as_deref(),
+            Some("goban_stone")
+        );
     }
 
     #[test]
