@@ -266,7 +266,7 @@ mod tests {
             Some("temple_blunder")
         );
         assert_eq!(sound(resolve_urgent(&c)).as_deref(), Some("temple_urgent"));
-        assert_eq!(sound(resolve_stone(&c)).as_deref(), Some("temple_stone"));
+        assert_eq!(sound(resolve_stone(&c)).as_deref(), Some("goban_stone"));
         assert_eq!(
             resolve_heartbeat(&c, 0.5).map(|h| h.sound).as_deref(),
             Some("heartbeat_low")

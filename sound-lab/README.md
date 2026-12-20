@@ -29,6 +29,10 @@ Heartbeats (`out/heartbeats/`): A echt, B tief, C Körper (sub layer), D fern.
 The heartbeats inside the five sets (pitched wood and gong hits) were judged
 "komisch"; use one of A–D instead.
 
+The app ships every set, but only Goban's stone: since WP 4.8 every set plays
+`goban_stone`, so the other sets' stones from `build.py` are not copied into
+`ui/static/sounds/`.
+
 ## Rebuild
 
 ```bash

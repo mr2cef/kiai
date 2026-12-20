@@ -23,3 +23,7 @@ The user judged every synthesized sound (Kaya and Kosmos, `scripts/synth-sounds.
 - The KaTrain and Sabaki stones are MIT: their notices must ship with the files (`ui/static/sounds/CREDITS.md`).
 - About 2 MB of sound files. Rebuilding them needs the raw recordings (`sound-lab/fetch-raw.sh`, ~310 MB, not in the repo), numpy and ffmpeg.
 - A new set is a new `SoundSet` variant, its files, and an entry in the UI list (`SOUND_SETS` in `soundList.ts`).
+
+## Update 2026-12-20 (WP 4.8)
+
+The user kept all five sets and all four heartbeats, but wants the stone to sound the same everywhere. Every set now plays `goban_stone` for the `stone` role. The files `temple_stone`, `crystal_stone`, `mist_stone` and `silence_stone` are gone; their names stay as retired aliases for the stone role, so saved configs still load. The Sabaki recording was only used for `mist_stone`, so its notice left `CREDITS.md`.

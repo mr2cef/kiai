@@ -97,7 +97,7 @@ direction are agreed.
 | 4.5 | S | **Review screen**: board, score graph and the summary. Variation tools and per-grade statistics only on demand | Same "≤ 5 controls" rule as 4.3 |
 | 4.6 | M | **Apply the theme** from 4.2: replace the tokens in `ui/src/app.css`, check every component, fewer fonts and sizes. Grade colors stay distinguishable (also with color blindness), text contrast WCAG AA. Check whether 6 grade colors can become 3 (good / doubtful / bad) plus brilliant | No hard-coded colors outside `app.css`; screenshots of play, review and settings approved by the user |
 | 4.7 | S | **Leftovers from the design checklist**: confirm before resigning, end-of-game card (result, "Review this game", "New game"), notice when KataGo passes, keyboard shortcuts shared by play and review with a `?` overlay | Each item works in the release build |
-| 4.8 | S | **Sound-set decision**: the user picks the sets and heartbeat to keep; the rest goes (files, `SoundSet` variant, `SOUND_SETS`, CREDITS). Fewer sets also means a shorter sound menu | `docs/CHECKLIST-design-refresh.md` is done and deleted |
+| 4.8 | S | **Sound-set decision**: the user picks the sets and heartbeat to keep; the rest goes (files, `SoundSet` variant, `SOUND_SETS`, CREDITS). Decided 2026-12-20: all five sets and all four heartbeats stay; every set plays the Goban stone | `docs/CHECKLIST-design-refresh.md` is done and deleted |
 
 ## M5: Play a friend online, without our own server (≈ 2 weeks)
 
