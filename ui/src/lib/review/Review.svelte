@@ -7,6 +7,7 @@
   import Board from "../board/Board.svelte";
   import ScoreGraph from "./ScoreGraph.svelte";
   import Icon from "../ui/Icon.svelte";
+  import { isTyping } from "../ui/shortcuts";
   import { GRADE_LABEL, formatLoss } from "../feedback/grades";
   import { gradeColor } from "../theme/prefs.svelte";
   import { findMistake, step, variationLabels } from "./nav";
@@ -18,8 +19,10 @@
     onupdate: (r: ReviewState) => void;
     onerror: (e: unknown) => void;
     onclose: () => void;
+    /** A dialog is open over the review: its keys stay quiet. */
+    paused?: boolean;
   };
-  let { review, onupdate, onerror, onclose }: Props = $props();
+  let { review, onupdate, onerror, onclose, paused = false }: Props = $props();
 
   let showOwnership = $state(true);
   let showHint = $state(false);
@@ -102,7 +105,8 @@
 
   onMount(() => {
     const keys = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.closest("input, select, textarea")) return;
+      if (paused || e.defaultPrevented || isTyping(e)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const k: Record<string, () => void> = {
         ArrowLeft: () => move(-1),
         ArrowRight: () => move(1),

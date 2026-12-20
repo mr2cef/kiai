@@ -43,7 +43,7 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - [x] 4.4 One settings dialog: presets and sound up front, the rest under "Advanced"
 - [x] 4.5 Review screen reduced the same way
 - [x] 4.6 Apply the new theme
-- [ ] 4.7 Resign confirmation, end-of-game card, KataGo-pass notice done; a `?` shortcut overview is open
+- [x] 4.7 Resign confirmation, end-of-game card, KataGo-pass notice, `?` shortcut overview
 - [x] 4.8 Sound sets: all five stay, every set uses the Goban stone, all four heartbeats stay
 
 ## M5: Play a friend online, without our own server

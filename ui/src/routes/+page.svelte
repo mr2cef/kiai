@@ -18,6 +18,8 @@
   import { opponentTag } from "$lib/play/opponent";
   import Icon from "$lib/ui/Icon.svelte";
   import Menu, { type MenuItem } from "$lib/ui/Menu.svelte";
+  import Shortcuts from "$lib/ui/Shortcuts.svelte";
+  import { isHelpKey, isTyping } from "$lib/ui/shortcuts";
   import { GRADE_LABEL, formatPercent } from "$lib/feedback/grades";
   import { gradeColor, prefs } from "$lib/theme/prefs.svelte";
   import {
@@ -75,6 +77,11 @@
   let newGameOpen = $state(false);
   let onlineOpen = $state(false);
   let confirmResign = $state(false);
+  let shortcutsOpen = $state(false);
+  /** A dialog has the keyboard: screen shortcuts stay quiet. */
+  let dialogOpen = $derived(
+    settingsOpen || onlineOpen || newGameOpen || shortcutsOpen || setupRequired,
+  );
 
   let ready = $derived(engine?.status === "ready");
   /** Against a friend over the internet. */
@@ -104,6 +111,11 @@
     { label: "Open SGF file…", keys: "Ctrl O", disabled: !ready, run: openSgf },
     "separator",
     { label: "Settings", keys: "Ctrl ,", run: () => openSettings() },
+    {
+      label: "Keyboard shortcuts",
+      keys: "?",
+      run: () => (shortcutsOpen = true),
+    },
   ]);
 
   function openSettings(tab: Tab = settingsTab) {
@@ -184,14 +196,18 @@
     configureCustomSounds(api.readSound, showError);
 
     const keys = (e: KeyboardEvent) => {
-      if (mode !== "play" || settingsOpen || onlineOpen) return;
+      if (dialogOpen || isTyping(e)) return;
+      if (isHelpKey(e)) {
+        e.preventDefault();
+        shortcutsOpen = true;
+        return;
+      }
       if (!(e.ctrlKey || e.metaKey)) return;
-      const k: Record<string, () => void> = {
-        z: undo,
-        n: startNewGame,
-        o: openSgf,
-        ",": () => openSettings(),
-      };
+      // Ctrl , works in review too; the rest belongs to the play screen.
+      const k: Record<string, () => void> =
+        mode === "play"
+          ? { z: undo, n: startNewGame, o: openSgf, ",": () => openSettings() }
+          : { ",": () => openSettings() };
       const run = k[e.key.toLowerCase()];
       if (run) {
         e.preventDefault();
@@ -312,6 +328,7 @@
       onupdate={(r) => (review = r)}
       onerror={showError}
       onclose={leaveReview}
+      paused={dialogOpen}
     />
   {:else}
     <section class="stage">
@@ -569,6 +586,9 @@
       onerror={showError}
       onclose={() => (onlineOpen = false)}
     />
+  {/if}
+  {#if shortcutsOpen}
+    <Shortcuts onclose={() => (shortcutsOpen = false)} />
   {/if}
   {#if setup && setupRequired}
     <Setup info={setup} {engine} ondone={setupDone} />
