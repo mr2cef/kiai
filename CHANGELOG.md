@@ -3,6 +3,8 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- AppImage: the CPU build of KataGo crashed at once (exit 139, even `katago version`). linuxdeploy rewrites the ELF header of the KataGo AppImage under `usr/lib`, so its runtime looks for the SquashFS in the wrong place. The AppImage now also ships an untouched copy in `usr/share/kiai/katago-cpu/`, which the app prefers, like the GPU build since 0.2.0. The release workflow runs `katago version` for every bundled KataGo (`scripts/check-bundle.sh`).
 
 ## [0.4.0] - 2026-12-18
 ### Added

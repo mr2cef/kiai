@@ -5,7 +5,8 @@
 //!   the app executable (bundled sidecar),
 //!   dev sidecar `src-tauri/binaries/katago-<triple>` (debug builds), `katago` on PATH,
 //!   Homebrew locations on macOS
-//! - CPU binary: `KIAI_KATAGO_CPU_BIN`, `<resources>/katago-cpu/`, dev
+//! - CPU binary: `KIAI_KATAGO_CPU_BIN`, `<exe>/../share/kiai/katago-cpu/`
+//!   (AppImage), `<resources>/katago-cpu/`, dev
 //!   `katago/cpu/` (debug builds). Not available on macOS.
 //! - model: `KIAI_KATAGO_MODEL`, `<resources>/models`, `<app data>/models`,
 //!   dev `katago/models` (debug builds)
@@ -43,6 +44,14 @@ fn find_cpu_binary(d: &Dirs) -> Option<PathBuf> {
         return Some(PathBuf::from(p));
     }
     let mut candidates = Vec::new();
+    if let Some(dir) = &d.exe_dir {
+        // AppImage: the copy under usr/lib (resources) has its ELF header
+        // rewritten by linuxdeploy and crashes; usr/share stays untouched.
+        candidates.push(
+            dir.join("../share/kiai/katago-cpu")
+                .join(exe_name(SIDECAR_NAME)),
+        );
+    }
     if let Some(r) = &d.resource_dir {
         candidates.push(r.join("katago-cpu").join(exe_name(SIDECAR_NAME)));
     }
@@ -214,6 +223,28 @@ mod tests {
         std::fs::create_dir_all(&cpu).unwrap();
         std::fs::write(cpu.join(exe_name(SIDECAR_NAME)), b"").unwrap();
         assert!(available_backends(&d).contains(&Backend::Cpu));
+    }
+
+    #[test]
+    fn appimage_cpu_copy_wins_over_the_patched_resource() {
+        let mut d = dirs("appimage-cpu");
+        let res = d.resource_dir.clone().unwrap().join("katago-cpu");
+        let bin = d.data_dir.join("usr/bin");
+        let share = d.data_dir.join("usr/share/kiai/katago-cpu");
+        for dir in [&res, &bin, &share] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(res.join(exe_name(SIDECAR_NAME)), b"").unwrap();
+        d.exe_dir = Some(bin);
+        if std::env::var_os("KIAI_KATAGO_CPU_BIN").is_some() {
+            return;
+        }
+        assert_eq!(find_cpu_binary(&d), Some(res.join(exe_name(SIDECAR_NAME))));
+        std::fs::write(share.join(exe_name(SIDECAR_NAME)), b"").unwrap();
+        assert_eq!(
+            find_cpu_binary(&d).unwrap().canonicalize().unwrap(),
+            share.join(exe_name(SIDECAR_NAME)).canonicalize().unwrap()
+        );
     }
 
     #[test]
