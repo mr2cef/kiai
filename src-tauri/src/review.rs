@@ -1079,7 +1079,7 @@ mod tests {
             resource_dir: None,
             data_dir: std::env::temp_dir().join("kiai-live-test"),
         };
-        let cfg = crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu).unwrap();
+        let cfg = crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu, None).unwrap();
         let kg = engine::KataGo::spawn(&cfg).unwrap();
         kg.wait_ready().await.unwrap();
         let rec = Arc::new(Recorder::default());

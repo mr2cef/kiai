@@ -6,6 +6,7 @@ import type {
   Cue,
   DownloadProgress,
   EngineSettings,
+  ModelsInfo,
   SetupInfo,
   ReviewState,
   Grade,
@@ -64,7 +65,10 @@ export const api = {
   onlineJoin: (code: string) => invoke<OfferInfo>("online_join", { code }),
   onlineAccept: (visits: number) =>
     invoke<GameState>("online_accept", { visits }),
-  downloadModel: () => invoke<void>("download_model"),
+  downloadModel: (id: string) => invoke<ModelsInfo>("download_model", { id }),
+  cancelDownload: () => invoke<void>("cancel_download"),
+  addModel: (path: string) => invoke<ModelsInfo>("add_model", { path }),
+  removeModel: (file: string) => invoke<ModelsInfo>("remove_model", { file }),
   applyEngineSettings: (settings: EngineSettings) =>
     invoke<void>("apply_engine_settings", { settings }),
 };
@@ -103,6 +107,16 @@ export async function pickSgfToSave(suggested: string): Promise<string | null> {
 }
 
 /** Opens a file picker for a custom cue sound. */
+/** Asks for a KataGo net file (`.bin.gz` / `.txt.gz`). */
+export async function pickNetFile(): Promise<string | null> {
+  const r = await open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: "KataGo net", extensions: ["gz"] }],
+  });
+  return typeof r === "string" ? r : null;
+}
+
 export async function pickSoundFile(): Promise<string | null> {
   const r = await open({
     multiple: false,

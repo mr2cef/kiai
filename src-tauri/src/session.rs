@@ -1952,7 +1952,7 @@ mod tests {
             resource_dir: None,
             data_dir: std::env::temp_dir().join("kiai-live-test"),
         };
-        let cfg = crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu)
+        let cfg = crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu, None)
             .expect("katago available");
         assert!(cfg.binary.starts_with(&root) || cfg.binary.is_file());
         let kg = engine::KataGo::spawn(&cfg).unwrap();
@@ -2024,7 +2024,7 @@ mod tests {
             data_dir: std::env::temp_dir().join("kiai-live-test"),
         };
         let kg = engine::KataGo::spawn(
-            &crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu).unwrap(),
+            &crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu, None).unwrap(),
         )
         .unwrap();
         kg.wait_ready().await.unwrap();

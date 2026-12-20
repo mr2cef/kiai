@@ -7,8 +7,7 @@
 //!   Homebrew locations on macOS
 //! - CPU binary: `KIAI_KATAGO_CPU_BIN`, `<resources>/katago-cpu/`, dev
 //!   `katago/cpu/` (debug builds). Not available on macOS.
-//! - model: `KIAI_KATAGO_MODEL`, `<resources>/models`, `<app data>/models`,
-//!   dev `katago/models` (debug builds)
+//! - model: see `models.rs` (env override, the chosen net, the default)
 //! - config: the embedded `resources/analysis.cfg`, written to the app data dir
 
 use crate::setup::Backend;
@@ -124,37 +123,6 @@ fn find_gpu_binary(d: &Dirs) -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-fn first_model_in(dir: &Path) -> Option<PathBuf> {
-    let mut models: Vec<PathBuf> = std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.to_string_lossy().ends_with(".bin.gz"))
-        .collect();
-    models.sort();
-    models.pop()
-}
-
-/// Where downloaded models go.
-pub fn download_dir(d: &Dirs) -> PathBuf {
-    d.data_dir.join("models")
-}
-
-pub fn find_model(d: &Dirs) -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("KIAI_KATAGO_MODEL") {
-        return Some(PathBuf::from(p));
-    }
-    let mut dirs = Vec::new();
-    if let Some(r) = &d.resource_dir {
-        dirs.push(r.join("models"));
-    }
-    dirs.push(d.data_dir.join("models"));
-    if cfg!(debug_assertions) {
-        dirs.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../katago/models"));
-    }
-    dirs.iter().find_map(|d| first_model_in(d))
-}
-
 /// Why KataGo cannot start.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum ConfigError {
@@ -168,7 +136,12 @@ pub enum ConfigError {
 }
 
 /// Resolves everything needed to start KataGo, or explains what is missing.
-pub fn katago_config(d: &Dirs, backend: Backend) -> Result<KataGoConfig, ConfigError> {
+/// `model` is the net chosen in `engine.toml` (see `models::resolve`).
+pub fn katago_config(
+    d: &Dirs,
+    backend: Backend,
+    model: Option<&str>,
+) -> Result<KataGoConfig, ConfigError> {
     let binary = find_binary(d, backend).ok_or_else(|| {
         ConfigError::NoBinary(match backend {
             Backend::Gpu => "KataGo was not found. macOS: run `brew install katago`. \
@@ -179,7 +152,7 @@ pub fn katago_config(d: &Dirs, backend: Backend) -> Result<KataGoConfig, ConfigE
                 .into(),
         })
     })?;
-    let model = find_model(d).ok_or(ConfigError::NoModel)?;
+    let model = crate::models::resolve(d, model).ok_or(ConfigError::NoModel)?;
     let io = |e: std::io::Error| ConfigError::Io(e.to_string());
     std::fs::create_dir_all(&d.data_dir).map_err(io)?;
     let binary = ensure_executable(binary, &d.data_dir).map_err(ConfigError::Io)?;
@@ -232,16 +205,6 @@ mod tests {
             found.canonicalize().unwrap(),
             share.join(exe_name(SIDECAR_NAME)).canonicalize().unwrap()
         );
-    }
-
-    #[test]
-    fn downloaded_model_is_found() {
-        let d = dirs("model");
-        let models = download_dir(&d);
-        std::fs::create_dir_all(&models).unwrap();
-        std::fs::write(models.join("net.bin.gz"), b"").unwrap();
-        std::fs::write(models.join("net.part"), b"").unwrap();
-        assert_eq!(find_model(&d), Some(models.join("net.bin.gz")));
     }
 
     #[cfg(unix)]

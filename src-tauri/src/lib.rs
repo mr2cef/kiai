@@ -1,5 +1,6 @@
 //! Kiai desktop app: Tauri commands and events around [`session::Session`].
 
+mod models;
 mod online;
 mod paths;
 mod review;
@@ -9,10 +10,11 @@ mod setup;
 use coach::{Cue, FeedbackConfig, Grade, Preset};
 use engine::{EngineStatus, KataGo};
 use go_core::Point;
+use models::ModelsInfo;
 use review::{ReviewState, Reviewer};
 use serde::Serialize;
 use session::{Event, EventSink, GameState, NewGame, Session, Timing};
-use setup::{Backend, EngineSettings, ModelSource};
+use setup::{Backend, EngineSettings};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -42,6 +44,8 @@ struct EngineInfo {
     status: &'static str,
     message: Option<String>,
     backend: Backend,
+    /// File name of the net KataGo runs with.
+    model: Option<String>,
 }
 
 /// The running KataGo. Restarting bumps `generation`, so the old process's
@@ -51,6 +55,8 @@ struct EngineSlot {
     generation: AtomicU64,
     current: Mutex<Option<Arc<KataGo>>>,
     downloading: AtomicBool,
+    /// Set by `cancel_download`; the running download stops.
+    cancel: AtomicBool,
 }
 
 /// What the first-start wizard needs to know.
@@ -63,7 +69,8 @@ struct SetupInfo {
     backend: Backend,
     /// Backends whose KataGo build is installed.
     backends: Vec<Backend>,
-    model: ModelSource,
+    /// The nets: catalog, installed, chosen (ADR 0008).
+    models: ModelsInfo,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -351,29 +358,38 @@ fn engine_settings(app: &AppHandle) -> (EngineSettings, bool) {
 fn setup_info(app: AppHandle) -> SetupInfo {
     let d = dirs(&app);
     let (settings, first_start) = engine_settings(&app);
+    let models = models::info(&d, settings.model.as_deref());
     SetupInfo {
         first_start,
-        model_installed: paths::find_model(&d).is_some(),
+        model_installed: models.active.is_some(),
         backend: settings.backend,
         backends: paths::available_backends(&d),
-        model: setup::default_model(),
+        models,
     }
 }
 
-/// Downloads the default net (progress on `kiai://download`), then
-/// restarts the engine.
+fn models_info(app: &AppHandle) -> ModelsInfo {
+    models::info(&dirs(app), engine_settings(app).0.model.as_deref())
+}
+
+/// Downloads catalog net `id` (default: the standard net), with progress
+/// on `kiai://download`. Choosing it is a separate step
+/// (`apply_engine_settings`).
 #[tauri::command]
 async fn download_model(
     app: AppHandle,
     slot: State<'_, EngineSlot>,
-    session: State<'_, Session>,
-) -> CmdResult<()> {
+    id: Option<String>,
+) -> CmdResult<ModelsInfo> {
+    let id = id.unwrap_or_else(|| models::DEFAULT_ID.to_string());
+    let src = models::source(&id).ok_or_else(|| format!("unknown net {id}"))?;
     if slot.downloading.swap(true, Ordering::SeqCst) {
         return Err("a download is already running".into());
     }
-    let dir = paths::download_dir(&dirs(&app));
+    slot.cancel.store(false, Ordering::SeqCst);
+    let dir = models::user_dir(&dirs(&app));
     let mut last = 0u64;
-    let result = setup::download(&setup::default_model(), &dir, |received, total| {
+    let result = setup::download(&src, &dir, &slot.cancel, |received, total| {
         // About 200 updates for the whole file, not one per chunk.
         let step = total.map_or(1 << 20, |t| (t / 200).max(1));
         if received - last >= step || Some(received) == total {
@@ -385,8 +401,49 @@ async fn download_model(
     slot.downloading.store(false, Ordering::SeqCst);
     let path = result?;
     log::info!("downloaded model to {}", path.display());
-    start_engine(app, session.inner().clone());
-    Ok(())
+    Ok(models_info(&app))
+}
+
+/// Stops a running download.
+#[tauri::command]
+fn cancel_download(slot: State<'_, EngineSlot>) {
+    slot.cancel.store(true, Ordering::SeqCst);
+}
+
+/// Copies a net file the user picked into the app's nets.
+#[tauri::command]
+fn add_model(app: AppHandle, path: String) -> CmdResult<ModelsInfo> {
+    let file = models::add(&dirs(&app), std::path::Path::new(&path))?;
+    log::info!("added net {file}");
+    Ok(models_info(&app))
+}
+
+/// Deletes a downloaded or added net. If KataGo runs with it, the choice
+/// goes back to the default and KataGo restarts.
+#[tauri::command]
+fn remove_model(
+    app: AppHandle,
+    session: State<'_, Session>,
+    file: String,
+) -> CmdResult<ModelsInfo> {
+    let d = dirs(&app);
+    let (mut settings, first_start) = engine_settings(&app);
+    let was_active = models::info(&d, settings.model.as_deref())
+        .active
+        .as_deref()
+        == Some(&file);
+    models::remove(&d, &file)?;
+    log::info!("removed net {file}");
+    if settings.model.as_deref() == Some(file.as_str()) {
+        settings.model = None;
+        if !first_start {
+            setup::save_settings(&config_dir(&app)?, &settings)?;
+        }
+    }
+    if was_active && !first_start {
+        start_engine(app.clone(), session.inner().clone());
+    }
+    Ok(models_info(&app))
 }
 
 /// Saves the backend choice (ends the first start) and restarts KataGo.
@@ -442,7 +499,10 @@ fn start_engine(app: AppHandle, session: Session) {
         old.shutdown();
     }
     tauri::async_runtime::spawn(async move {
-        let backend = engine_settings(&app).0.backend;
+        let settings = engine_settings(&app).0;
+        let backend = settings.backend;
+        let model = models::resolve(&dirs(&app), settings.model.as_deref())
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
         let current = |app: &AppHandle| {
             app.state::<EngineSlot>().generation.load(Ordering::SeqCst) == generation
         };
@@ -454,11 +514,12 @@ fn start_engine(app: AppHandle, session: Session) {
                         status,
                         message,
                         backend,
+                        model: model.clone(),
                     },
                 );
             }
         };
-        let cfg = match paths::katago_config(&dirs(&app), backend) {
+        let cfg = match paths::katago_config(&dirs(&app), backend, settings.model.as_deref()) {
             Ok(c) => c,
             Err(e @ paths::ConfigError::NoModel) => {
                 report(&app, "setup", Some(e.to_string()));
@@ -550,6 +611,9 @@ pub fn run() {
             read_sound,
             setup_info,
             download_model,
+            cancel_download,
+            add_model,
+            remove_model,
             apply_engine_settings,
             review_current_game,
             review_open,

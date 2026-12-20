@@ -3,6 +3,8 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- Choose the neural net (ADR 0008): Settings → Engine lists Light (11 MB, for slow computers and the processor), Balanced, Standard and Strongest (271 MB). Each downloads on demand, verified against a pinned checksum, and can be cancelled. "Add a net file…" takes any KataGo net; downloaded and added nets can be removed. With the processor and no net installed, the wizard suggests Light.
 
 ## [0.4.0] - 2026-12-18
 ### Added

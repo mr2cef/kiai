@@ -114,6 +114,15 @@ a lobby for strangers, clocks, block lists, LAN discovery. Public Go servers
 | 5.4 | S | **Feedback per game**: on (each side rates its own moves) or off (no rating, review afterwards), fixed in the invitation | Tests for both; teaching mode never takes a move back online |
 | 5.5 | S | **Real-world test** between two networks behind home routers | A full game between two machines in different places |
 
+## M6: Engine choices
+
+Goal: slow computers stay usable, fast ones can play stronger, and nobody
+needs to know what "b18c384nbt" means.
+
+| WP | Size | Content | Done when |
+|---|---|---|---|
+| 6.1 | M | **Net manager** (ADR 0008): catalog of pinned nets with plain labels and a recommendation per backend; download with progress and cancel; add any `.bin.gz`; remove downloaded or added nets; choice saved in `engine.toml` | Tests for resolution, add/remove and cancel; the Light net downloads, verifies and plays with the CPU build |
+
 ---
 
 ## Testing strategy
