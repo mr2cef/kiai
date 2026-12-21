@@ -11,7 +11,7 @@ normalised). All sets share `goban_stone` (WP 4.8). Rebuild them with the steps 
 | Used in                                                                                                    | Source                                                                                                      | License                                          |
 | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | crotales, gongs and tamtams, granite blocks, woodblocks, claves: every sound of every set except the stone | University of Iowa Electronic Music Studios, Musical Instrument Samples (theremin.music.uiowa.edu/MIS.html) | Free to use for any project without restrictions |
-| `goban_stone` (the stone of every set)                                                                     | KaTrain, `katrain/sounds/stone3.wav` (stone sounds by Jordan Seaward), github.com/sanderland/katrain        | MIT, notice below                                |
+| `goban_stone`, `goban_stone_2` … `_5` (the stone of every set, five takes), `goban_capture` | KaTrain, `katrain/sounds/stone1.wav` … `stone5.wav` and `capturing.wav` (stone sounds by Jordan Seaward), github.com/sanderland/katrain; built by `sound-lab/stones.py` | MIT, notice below |
 | `heartbeat_natural`, `heartbeat_low`, `heartbeat_body`, `heartbeat_far`                                    | "Heartbeat sounds" by bart, opengameart.org/content/heartbeat-sounds (`heartbeat_slow_0.wav`)               | CC0 1.0                                          |
 
 ## Other library sounds
@@ -27,7 +27,7 @@ All files are Ogg Vorbis.
 
 ## License notices
 
-### KaTrain (`goban_stone`)
+### KaTrain (`goban_stone*`, `goban_capture`)
 
 ```
 Copyright 2020 Sander Land and/or other authors of the content in this repository.

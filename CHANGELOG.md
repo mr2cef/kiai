@@ -3,6 +3,8 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- The stone sound comes in five takes of a real stone (KaTrain's recordings, loudness-matched), so consecutive moves no longer sound identical. A capture is heard as stones being taken off the board.
 ### Changed
 - Settings: everything you hear is under Sound (stone, each grade's sound, urgent move, heartbeat, with the details under "Advanced"); Feedback keeps when Kiai reacts, the marks and the thresholds. The win chance bar moved from Appearance to Feedback and now also shows the lead in points.
 

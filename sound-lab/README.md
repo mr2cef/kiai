@@ -31,13 +31,18 @@ The heartbeats inside the five sets (pitched wood and gong hits) were judged
 
 The app ships every set, but only Goban's stone: since WP 4.8 every set plays
 `goban_stone`, so the other sets' stones from `build.py` are not copied into
-`ui/static/sounds/`.
+`ui/static/sounds/`. `stones.py` builds that stone in five takes
+(`goban_stone`, `goban_stone_2` … `_5`, KaTrain's `stone1`–`stone5`) and the
+capture sound (`goban_capture`, KaTrain's `capturing.wav`), in Goban's room and
+matched to the same loudness. Shared DSP (room, loudness, limiter) is in
+`dsp.py`.
 
 ## Rebuild
 
 ```bash
 ./fetch-raw.sh                   # ~310 MB into raw/ (gitignored)
 python3 build.py raw out         # the five sets (takes ~10 min)
+python3 stones.py raw out        # the stone takes and the capture
 python3 hb.py                    # heartbeats (run from this folder)
 python3 page.py                  # index.html
 ```

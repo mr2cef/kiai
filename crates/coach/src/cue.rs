@@ -120,6 +120,52 @@ pub fn resolve_stone(cfg: &FeedbackConfig) -> Option<Cue> {
     })
 }
 
+/// The takes of the shared stone (`sound-lab/stones.py`). Move `n` plays
+/// one of them, never the same take twice in a row.
+pub const STONE_TAKES: [&str; 5] = [
+    "goban_stone",
+    "goban_stone_2",
+    "goban_stone_3",
+    "goban_stone_4",
+    "goban_stone_5",
+];
+
+/// Which take move `n` plays: a fixed pseudo-random walk, so a game sounds
+/// the same when replayed, and no take follows itself.
+pub fn stone_take(n: usize) -> usize {
+    let mut take = 0;
+    let mut h: u64 = 0x4B49_4149_5354_4F4E; // "KIAISTON"
+    for _ in 0..n {
+        h ^= h >> 33;
+        h = h.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+        h ^= h >> 29;
+        let step = 1 + (h % (STONE_TAKES.len() as u64 - 1)) as usize;
+        take = (take + step) % STONE_TAKES.len();
+    }
+    take
+}
+
+/// [`resolve_stone`] for move `n`: Goban's stone becomes one of its takes.
+/// A custom stone sound stays as it is.
+pub fn resolve_stone_for(cfg: &FeedbackConfig, n: usize) -> Option<Cue> {
+    let mut cue = resolve_stone(cfg)?;
+    if cue.sound.as_deref() == Some(STONE_TAKES[0]) {
+        cue.sound = Some(STONE_TAKES[stone_take(n)].to_string());
+    }
+    Some(cue)
+}
+
+/// The sound of captured stones, played after the stone when a move
+/// captures. Only with Kiai's own stone sound (a custom stone has no
+/// matching capture), and as loud as the stone.
+pub fn resolve_capture(cfg: &FeedbackConfig) -> Option<Cue> {
+    let mut cue = resolve_stone(cfg)?;
+    (cue.sound.as_deref() == Some(STONE_TAKES[0])).then(|| {
+        cue.sound = Some("goban_capture".into());
+        cue
+    })
+}
+
 /// Heartbeat speed for the player's winrate (0..1): `base_bpm` at 50 %,
 /// faster when losing, slower when winning, clamped to `min..max`.
 pub fn heartbeat_bpm(cfg: &FeedbackConfig, winrate: f64) -> Option<f32> {
@@ -244,6 +290,36 @@ mod tests {
         assert_eq!(heartbeat_bpm(&c, 1.0), Some(45.0));
         assert!(heartbeat_bpm(&c, 0.3).unwrap() > 60.0);
         assert_eq!(heartbeat_bpm(&FeedbackConfig::default(), 0.5), None);
+    }
+
+    #[test]
+    fn stone_takes_vary_and_never_repeat() {
+        let takes: Vec<usize> = (0..200).map(stone_take).collect();
+        assert!(takes.windows(2).all(|w| w[0] != w[1]));
+        for t in 0..STONE_TAKES.len() {
+            assert!(takes.contains(&t), "take {t} is used");
+        }
+        let c = FeedbackConfig::default();
+        let sounds: Vec<String> = (1..6)
+            .map(|n| resolve_stone_for(&c, n).unwrap().sound.unwrap())
+            .collect();
+        assert!(sounds.iter().all(|s| STONE_TAKES.contains(&s.as_str())));
+        assert_eq!(
+            resolve_capture(&c).unwrap().sound.as_deref(),
+            Some("goban_capture")
+        );
+
+        let mut own = FeedbackConfig::default();
+        own.stone.sound = crate::config::Sound::File("/x/click.wav".into());
+        assert_eq!(
+            resolve_stone_for(&own, 3).unwrap().sound.as_deref(),
+            Some("/x/click.wav")
+        );
+        assert_eq!(resolve_capture(&own), None);
+        assert_eq!(
+            resolve_capture(&FeedbackConfig::preset(Preset::Silent)),
+            None
+        );
     }
 
     #[test]

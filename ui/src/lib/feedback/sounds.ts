@@ -135,6 +135,19 @@ export function playCue(cue: Cue, vary = 0): void {
   void playFile(cue, cue.sound, vary);
 }
 
+/**
+ * Kiai's stone takes and the capture (`coach::STONE_TAKES`), decoded at
+ * start: each move picks a different take, so none may wait for decoding.
+ */
+export const STONE_SOUNDS = [
+  "goban_stone",
+  "goban_stone_2",
+  "goban_stone_3",
+  "goban_stone_4",
+  "goban_stone_5",
+  "goban_capture",
+];
+
 /** Decodes a sound ahead of time so the first play has no delay. */
 export function preload(name: string): void {
   void decode(audio(), name).catch(() => {});

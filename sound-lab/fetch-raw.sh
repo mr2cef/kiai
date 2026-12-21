@@ -16,6 +16,7 @@ for n in 1 3 5; do get "$B/hand%20percussion/graniteblocks/graniteblock$n.pp.aif
 for w in 5.5wb 7wb 10wb; do get "$B/hand%20percussion/woodblocks/$w.pp.aif" "wb_$w.aif"; done
 for c in 1 3 5; do get "$B/hand%20percussion/claves/clave$c.pp.aif" "clave$c.aif"; done
 for i in 1 2 3 4 5; do get "https://raw.githubusercontent.com/sanderland/katrain/master/katrain/sounds/stone$i.wav" "kt_stone$i.wav"; done
+get "https://raw.githubusercontent.com/sanderland/katrain/master/katrain/sounds/capturing.wav" "kt_capturing.wav"
 for i in 0 1 2 3 4; do get "https://raw.githubusercontent.com/SabakiHQ/Sabaki/master/data/$i.mp3" "sab_$i.mp3"; done
 for f in heartbeat_slow_0.wav heartbeat_fast_0.wav heartbeat.mp3_.flac; do
   get "https://opengameart.org/sites/default/files/$f" "hb_$f"; done

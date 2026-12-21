@@ -12,3 +12,4 @@ katago/
 
 # raw recordings for sound-lab (fetched)
 sound-lab/raw/
+__pycache__/
