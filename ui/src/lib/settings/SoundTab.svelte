@@ -1,10 +1,22 @@
 <script lang="ts">
-  // Settings → Sound: set, volume and the sounds outside the per-move cues
-  // (stone, heartbeat, urgent move). Every change is saved at once.
+  // Settings → Sound: everything you hear. Volume, the sound set, and which
+  // sounds play: the stone, one per grade, the urgent move, the heartbeat.
+  // When Kiai reacts and what it shows is under Settings → Feedback.
+  // Every change is saved at once.
+  import { api } from "../api";
+  import { GRADE_LABEL } from "../feedback/grades";
   import { playCue } from "../feedback/sounds";
+  import { gradeColor } from "../theme/prefs.svelte";
   import Icon from "../ui/Icon.svelte";
   import SoundSelect from "./SoundSelect.svelte";
-  import type { AppInfo, Cue, FeedbackConfig, SoundSet } from "../types";
+  import {
+    GRADES,
+    type AppInfo,
+    type Cue,
+    type FeedbackConfig,
+    type Grade,
+    type SoundSet,
+  } from "../types";
   import { HEARTBEATS, SOUND_SETS, type SetSounds } from "./soundList";
 
   type Props = {
@@ -12,8 +24,9 @@
     info: AppInfo;
     save: (change: (c: FeedbackConfig) => void, custom?: boolean) => void;
     onpickfile: () => Promise<string | null>;
+    onerror: (e: unknown) => void;
   };
-  let { config, info, save, onpickfile }: Props = $props();
+  let { config, info, save, onpickfile, onerror }: Props = $props();
 
   const setSounds = (id: SoundSet): SetSounds =>
     info.soundSets.find((s) => s.id === id)?.sounds ?? {};
@@ -75,6 +88,31 @@
     id === "heartbeat" ? active.heartbeat : id;
 
   $effect(() => stop);
+
+  /** Grades below `min_grade` never sound (Feedback decides). */
+  const reacts = (g: Grade) =>
+    GRADES.indexOf(g) >= GRADES.indexOf(config.min_grade) &&
+    config.mode !== "off";
+
+  /** The set's sound for a grade; "good" has none and borrows "excellent". */
+  const gradeRole = (g: Grade) => (info.setRoles.includes(g) ? g : "excellent");
+
+  async function listen(g: Grade) {
+    try {
+      const c = await api.previewCue($state.snapshot(config), g);
+      playCue({ ...c, visual: "none" });
+    } catch (e) {
+      onerror(e);
+    }
+  }
+
+  /** `onchange` handler for a number input that writes `set`. */
+  const num =
+    (set: (c: FeedbackConfig, v: number) => void) =>
+    (e: Event & { currentTarget: HTMLInputElement }) => {
+      const v = Number(e.currentTarget.value);
+      if (Number.isFinite(v)) save((c) => set(c, v));
+    };
 </script>
 
 <section>
@@ -144,15 +182,63 @@
 </section>
 
 <section>
-  <h3>During the game</h3>
+  <h3>What you hear</h3>
   <label class="setting">
-    <span>Stone sound <small>When a stone is placed</small></span>
+    <span>Stone <small>Each time a stone is placed</small></span>
     <input
       type="checkbox"
       checked={config.stone.enabled}
       onchange={(e) => {
         const on = e.currentTarget.checked;
         save((c) => (c.stone.enabled = on));
+      }}
+    />
+  </label>
+  {#each GRADES as g (g)}
+    {@const on = config.cues[g].sound !== "none"}
+    <div class="setting" class:off={!reacts(g)}>
+      <span>
+        <span style:color={gradeColor(g, config.cues[g].color)}
+          >{GRADE_LABEL[g]}</span
+        >
+        <small
+          >{reacts(g)
+            ? "After a move with this grade"
+            : config.mode === "off"
+              ? "Feedback is off (Settings → Feedback)"
+              : `Feedback starts at ${GRADE_LABEL[config.min_grade]} (Settings → Feedback)`}</small
+        >
+      </span>
+      <span class="row">
+        <button
+          class="icon"
+          aria-label={`Listen to ${GRADE_LABEL[g]}`}
+          disabled={!on}
+          onclick={() => listen(g)}><Icon name="play" size={14} /></button
+        >
+        <input
+          type="checkbox"
+          checked={on}
+          aria-label={`${GRADE_LABEL[g]} sound`}
+          onchange={(e) => {
+            const v = e.currentTarget.checked;
+            save((c) => (c.cues[g].sound = v ? gradeRole(g) : "none"));
+          }}
+        />
+      </span>
+    </div>
+  {/each}
+  <label class="setting">
+    <span
+      >Urgent move <small>Before you move, when one move is clearly best</small
+      ></span
+    >
+    <input
+      type="checkbox"
+      checked={config.urgent_cue.enabled}
+      onchange={(e) => {
+        const on = e.currentTarget.checked;
+        save((c) => (c.urgent_cue.enabled = on));
       }}
     />
   </label>
@@ -164,21 +250,6 @@
       onchange={(e) => {
         const on = e.currentTarget.checked;
         save((c) => (c.heartbeat.enabled = on));
-      }}
-    />
-  </label>
-  <label class="setting">
-    <span
-      >Urgent move <small
-        >A sound before you move when one move is clearly best</small
-      ></span
-    >
-    <input
-      type="checkbox"
-      checked={config.urgent_cue.enabled}
-      onchange={(e) => {
-        const on = e.currentTarget.checked;
-        save((c) => (c.urgent_cue.enabled = on));
       }}
     />
   </label>
@@ -216,6 +287,55 @@
           save((c) => (c.stone.volume = v));
         }}
       />
+    </div>
+    <div class="grades">
+      <div class="ghead faint small">
+        <span>Grade</span><span>Sound</span><span>Volume</span><span
+          title="Pitch in semitones">Pitch</span
+        ><span title="How often it plays">Beats</span>
+      </div>
+      {#each GRADES as g (g)}
+        {@const c = config.cues[g]}
+        <div class="grow" class:off={!reacts(g) || c.sound === "none"}>
+          <span style:color={gradeColor(g, c.color)}>{GRADE_LABEL[g]}</span>
+          <SoundSelect
+            value={c.sound}
+            sounds={info.sounds}
+            roles={info.setRoles}
+            setSounds={active}
+            aliases={info.soundAliases}
+            volume={c.volume}
+            {onpickfile}
+            listen={false}
+            onchange={(v) => save((x) => (x.cues[g].sound = v))}
+          />
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            value={c.volume}
+            aria-label={`${GRADE_LABEL[g]} volume`}
+            onchange={num((x, v) => (x.cues[g].volume = v))}
+          />
+          <input
+            type="number"
+            min="-24"
+            max="24"
+            value={c.pitch}
+            aria-label={`${GRADE_LABEL[g]} pitch`}
+            onchange={num((x, v) => (x.cues[g].pitch = v))}
+          />
+          <input
+            type="number"
+            min="0"
+            max="5"
+            value={c.repeat}
+            aria-label={`${GRADE_LABEL[g]} beats`}
+            onchange={num((x, v) => (x.cues[g].repeat = v))}
+          />
+        </div>
+      {/each}
     </div>
     <div class="setting" class:off={!config.heartbeat.enabled}>
       <span>Heartbeat</span>
@@ -380,5 +500,29 @@
   }
   .advanced input[type="number"] {
     width: 4.5rem;
+  }
+  .grades {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 8px 0 16px;
+    overflow-x: auto;
+  }
+  .ghead,
+  .grow {
+    display: grid;
+    grid-template-columns: 6.5rem minmax(8rem, 1fr) 5rem 3.25rem 3.25rem;
+    gap: 8px;
+    align-items: center;
+  }
+  .grow.off {
+    opacity: 0.5;
+  }
+  .grow input[type="number"] {
+    width: 100%;
+    padding: 0 6px;
+  }
+  .grow :global(select) {
+    width: 100%;
   }
 </style>

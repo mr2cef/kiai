@@ -3,6 +3,8 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- Settings: everything you hear is under Sound (stone, each grade's sound, urgent move, heartbeat, with the details under "Advanced"); Feedback keeps when Kiai reacts, the marks and the thresholds. The win chance bar moved from Appearance to Feedback and now also shows the lead in points.
 
 ## [0.5.0] - 2026-12-20
 ### Added

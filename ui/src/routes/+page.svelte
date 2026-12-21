@@ -20,7 +20,7 @@
   import Menu, { type MenuItem } from "$lib/ui/Menu.svelte";
   import Shortcuts from "$lib/ui/Shortcuts.svelte";
   import { isHelpKey, isTyping } from "$lib/ui/shortcuts";
-  import { GRADE_LABEL, formatPercent } from "$lib/feedback/grades";
+  import { GRADE_LABEL, formatLead, formatPercent } from "$lib/feedback/grades";
   import { gradeColor, prefs } from "$lib/theme/prefs.svelte";
   import {
     configureCustomSounds,
@@ -430,7 +430,8 @@
               <span style:width={formatPercent(black)}></span>
             </div>
             <span class="small muted num"
-              >You {formatPercent(game.winrate)}</span
+              >You {formatPercent(game.winrate)}{#if game.scoreLead != null}
+                · {formatLead(game.scoreLead)}{/if}</span
             >
           </div>
         {/if}
