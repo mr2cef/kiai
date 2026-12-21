@@ -5,6 +5,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 ### Added
 - The stone sound comes in five takes of a real stone (KaTrain's recordings, loudness-matched), so consecutive moves no longer sound identical. A capture is heard as stones being taken off the board.
+
+### Fixed
+- Late feedback sounds: some cues of the Mist and Temple sets swelled in for up to 3.6 s before they could be heard (Mist brilliant, urgent and blunder; Temple blunder and inaccuracy). They now sound within 0.12 s. Temple's and Mist's mistake sounds were 2.5 dB too quiet.
 ### Changed
 - Settings: everything you hear is under Sound (stone, each grade's sound, urgent move, heartbeat, with the details under "Advanced"); Feedback keeps when Kiai reacts, the marks and the thresholds. The win chance bar moved from Appearance to Feedback and now also shows the lead in points.
 

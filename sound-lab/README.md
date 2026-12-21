@@ -37,12 +37,20 @@ capture sound (`goban_capture`, KaTrain's `capturing.wav`), in Goban's room and
 matched to the same loudness. Shared DSP (room, loudness, limiter) is in
 `dsp.py`.
 
+`polish.py` holds the fixes from the sound audit of 2026-12-21, applied to
+the shipped files: the reversed swells of `mist_blunder`, `mist_brilliant`,
+`mist_urgent`, `temple_blunder` and `temple_inaccuracy` became audible only
+after 0.3–3.6 s, so their lead-in is cut to 0.12 s; `temple_mistake` and
+`mist_mistake` sat 2.5 dB under their target and are lifted (limiter at
+−1 dBFS). Run it again after rebuilding the sets.
+
 ## Rebuild
 
 ```bash
 ./fetch-raw.sh                   # ~310 MB into raw/ (gitignored)
 python3 build.py raw out         # the five sets (takes ~10 min)
 python3 stones.py raw out        # the stone takes and the capture
+python3 polish.py ../ui/static/sounds   # audit fixes on the shipped files
 python3 hb.py                    # heartbeats (run from this folder)
 python3 page.py                  # index.html
 ```
