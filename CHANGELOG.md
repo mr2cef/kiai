@@ -3,13 +3,16 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.6.0] - 2026-12-21
 ### Added
 - The stone sound comes in five takes of a real stone (KaTrain's recordings, loudness-matched), so consecutive moves no longer sound identical. A capture is heard as stones being taken off the board.
 
-### Fixed
-- Late feedback sounds: some cues of the Mist and Temple sets swelled in for up to 3.6 s before they could be heard (Mist brilliant, urgent and blunder; Temple blunder and inaccuracy). They now sound within 0.12 s. Temple's and Mist's mistake sounds were 2.5 dB too quiet.
 ### Changed
 - Settings: everything you hear is under Sound (stone, each grade's sound, urgent move, heartbeat, with the details under "Advanced"); Feedback keeps when Kiai reacts, the marks and the thresholds. The win chance bar moved from Appearance to Feedback and now also shows the lead in points.
+
+### Fixed
+- Late feedback sounds: some cues of the Mist and Temple sets swelled in for up to 3.6 s before they could be heard (Mist brilliant, urgent and blunder; Temple blunder and inaccuracy). They now sound within 0.12 s. Temple's and Mist's mistake sounds were 2.5 dB too quiet.
 
 ## [0.5.0] - 2026-12-20
 ### Added
@@ -92,7 +95,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Sounds: 58 CC0 recordings replace the synthesized cues; every cue, the heartbeat and the new stone-placement sound can use any of them (settings list with ▶ preview).
 - Fix: the feedback settings dialog crashed on open. Audio device errors are shown; Linux packages depend on the GStreamer good plugins.
 
-[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/mr2cef/kiai/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/mr2cef/kiai/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mr2cef/kiai/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mr2cef/kiai/compare/v0.2.0...v0.3.0
