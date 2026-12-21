@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Settings → Appearance: light/dark, the generated colors, what the play
-  // screen shows. Stored in this window only (prefs).
+  // Settings → Appearance: light/dark and the generated colors. Stored in
+  // this window only (prefs).
   import { GRADE_LABEL } from "../feedback/grades";
   import { DEFAULT_SEED, newSeed } from "../theme/palette";
   import { prefs, type Scheme } from "../theme/prefs.svelte";
@@ -67,14 +67,6 @@
     >
     <span class="faint small num seed">No. {prefs.seed}</span>
   </div>
-</section>
-
-<section>
-  <h3>While playing</h3>
-  <label class="setting">
-    <span>Show the win chance <small>A bar with KataGo's estimate</small></span>
-    <input type="checkbox" bind:checked={prefs.showWinrate} />
-  </label>
 </section>
 
 <style>

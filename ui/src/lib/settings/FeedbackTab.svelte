@@ -1,12 +1,13 @@
 <script lang="ts">
-  // Settings → Feedback: a preset up front; mode, timing, per-grade cues and
-  // thresholds under "Advanced". Every change is saved at once.
+  // Settings → Feedback: what Kiai shows about your moves. A preset up front,
+  // KataGo's estimate on the play screen; mode, timing, marks per grade and
+  // thresholds under "Advanced". What you hear is under Settings → Sound.
+  // Every change is saved at once.
   import { api } from "../api";
   import { GRADE_LABEL } from "../feedback/grades";
   import { playCue } from "../feedback/sounds";
-  import { gradeColor } from "../theme/prefs.svelte";
+  import { gradeColor, prefs } from "../theme/prefs.svelte";
   import Icon from "../ui/Icon.svelte";
-  import SoundSelect from "./SoundSelect.svelte";
   import {
     GRADES,
     type AppInfo,
@@ -21,10 +22,9 @@
     info: AppInfo;
     save: (change: (c: FeedbackConfig) => void, custom?: boolean) => void;
     onpreset: (p: Preset) => void;
-    onpickfile: () => Promise<string | null>;
     onerror: (e: unknown) => void;
   };
-  let { config, info, save, onpreset, onpickfile, onerror }: Props = $props();
+  let { config, save, onpreset, onerror }: Props = $props();
 
   const PRESETS: { id: Preset; label: string; hint: string }[] = [
     {
@@ -67,9 +67,6 @@
     { id: "flash", label: "Flash" },
   ] as const;
 
-  let setSounds = $derived(
-    info.soundSets.find((s) => s.id === config.sound_set)?.sounds ?? null,
-  );
   let ownColors = $derived(
     GRADES.some((g) => config.cues[g].color.startsWith("#")),
   );
@@ -111,10 +108,27 @@
   </div>
   {#if config.preset === "custom"}
     <p class="faint small custom">
-      You changed the details below, so no preset is selected. Choosing one
-      replaces your changes.
+      You changed the details, so no preset is selected. Choosing one replaces
+      your changes to marks and sounds.
+    </p>
+  {:else}
+    <p class="faint small custom">
+      A preset sets marks and sounds together. Change what you hear under Sound.
     </p>
   {/if}
+</section>
+
+<section>
+  <h3>KataGo's estimate</h3>
+  <label class="setting">
+    <span
+      >Show who is ahead <small
+        >A bar with the win chance and the lead in points, updated after each of
+        your moves</small
+      ></span
+    >
+    <input type="checkbox" bind:checked={prefs.showWinrate} />
+  </label>
 </section>
 
 <details>
@@ -193,12 +207,12 @@
     </div>
 
     <div class="block">
-      <h3>Per grade</h3>
+      <h3>Marks per grade</h3>
       <div class="grades">
         <div class="ghead faint small">
-          <span>Grade</span><span>Sound</span><span>Volume</span><span
-            title="Pitch in semitones">Pitch</span
-          ><span>Beats</span><span>Mark</span><span>Note</span><span></span>
+          <span>Grade</span><span>Mark on the stone</span><span
+            >Note in the panel</span
+          ><span></span>
         </div>
         {#each GRADES as g (g)}
           {@const c = config.cues[g]}
@@ -220,42 +234,6 @@
               />
               <span style:color>{GRADE_LABEL[g]}</span>
             </span>
-            <SoundSelect
-              value={c.sound}
-              sounds={info.sounds}
-              roles={info.setRoles}
-              {setSounds}
-              aliases={info.soundAliases}
-              volume={c.volume}
-              {onpickfile}
-              listen={false}
-              onchange={(v) => save((x) => (x.cues[g].sound = v))}
-            />
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step="0.05"
-              value={c.volume}
-              aria-label={`${GRADE_LABEL[g]} volume`}
-              onchange={num((x, v) => (x.cues[g].volume = v))}
-            />
-            <input
-              type="number"
-              min="-24"
-              max="24"
-              value={c.pitch}
-              aria-label={`${GRADE_LABEL[g]} pitch`}
-              onchange={num((x, v) => (x.cues[g].pitch = v))}
-            />
-            <input
-              type="number"
-              min="0"
-              max="5"
-              value={c.repeat}
-              aria-label={`${GRADE_LABEL[g]} beats`}
-              onchange={num((x, v) => (x.cues[g].repeat = v))}
-            />
             <select
               value={c.visual}
               aria-label={`${GRADE_LABEL[g]} mark`}
@@ -280,7 +258,8 @@
             <button
               class="icon"
               onclick={() => preview(g)}
-              aria-label={`Listen to ${GRADE_LABEL[g]}`}
+              aria-label={`Try ${GRADE_LABEL[g]}`}
+              title="Play the mark and sound"
               ><Icon name="play" size={14} /></button
             >
           </div>
@@ -379,18 +358,12 @@
   .ghead,
   .grow {
     display: grid;
-    grid-template-columns:
-      7.5rem minmax(8rem, 1fr)
-      4.5rem 3rem 3rem 4.75rem 2.25rem 2.25rem;
+    grid-template-columns: 7.5rem 8rem 1fr 2.25rem;
     gap: 8px;
     align-items: center;
   }
   .grow.inactive {
     opacity: 0.5;
-  }
-  .grow input[type="number"] {
-    width: 100%;
-    padding: 0 6px;
   }
   .grow :global(select) {
     width: 100%;

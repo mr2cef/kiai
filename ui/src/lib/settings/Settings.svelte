@@ -132,11 +132,10 @@
             {info}
             {save}
             onpreset={choosePreset}
-            {onpickfile}
             {onerror}
           />
         {:else if tab === "sound"}
-          <SoundTab {config} {info} {save} {onpickfile} />
+          <SoundTab {config} {info} {save} {onpickfile} {onerror} />
         {:else if tab === "appearance"}
           <AppearanceTab />
         {:else}

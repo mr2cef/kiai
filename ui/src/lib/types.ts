@@ -65,6 +65,8 @@ export type GameState = {
   heartbeat: HeartbeatCue | null;
   /** Played when moveNumber grows (not on a pass). */
   stoneSound: Cue | null;
+  /** Played after the stone when the last move captured. */
+  captureSound: Cue | null;
   /** Empty points the human may not play because of ko. */
   ko: Point[];
   /** KataGo is counting a game that ended by two passes. */

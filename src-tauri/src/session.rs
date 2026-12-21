@@ -92,6 +92,8 @@ pub struct GameState {
     pub heartbeat: Option<HeartbeatCue>,
     /// Played by the UI when `move_number` grows and the move was not a pass.
     pub stone_sound: Option<Cue>,
+    /// Played after the stone when the last move captured.
+    pub capture_sound: Option<Cue>,
     /// Empty points the human may not play because of ko.
     pub ko: Vec<Point>,
     /// KataGo is counting a game that ended by two passes.
@@ -1234,7 +1236,10 @@ fn snapshot(inner: &Inner) -> Option<GameState> {
         score_lead: last_rating.map(|r| r.score_lead_after),
         urgent,
         heartbeat,
-        stone_sound: coach::resolve_stone(&inner.feedback),
+        stone_sound: coach::resolve_stone_for(&inner.feedback, game.move_count()),
+        capture_sound: (game.last_captured() > 0)
+            .then(|| coach::resolve_capture(&inner.feedback))
+            .flatten(),
         ko: if human_turn {
             ko_points(game)
         } else {

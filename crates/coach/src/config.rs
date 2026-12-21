@@ -159,6 +159,11 @@ pub fn sound_in_set(name: &str, set: SoundSet) -> Option<&str> {
 /// `ui/static/sounds/CREDITS.md`).
 pub const SOUND_LIBRARY: &[&str] = &[
     "goban_stone",
+    "goban_stone_2",
+    "goban_stone_3",
+    "goban_stone_4",
+    "goban_stone_5",
+    "goban_capture",
     "goban_excellent",
     "goban_brilliant",
     "goban_inaccuracy",

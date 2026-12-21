@@ -18,8 +18,8 @@ pub use config::{
     SoundSet, library_sound, sound_in_set,
 };
 pub use cue::{
-    Cue, HeartbeatCue, heartbeat_bpm, resolve, resolve_heartbeat, resolve_preview, resolve_stone,
-    resolve_urgent, should_undo,
+    Cue, HeartbeatCue, STONE_TAKES, heartbeat_bpm, resolve, resolve_capture, resolve_heartbeat,
+    resolve_preview, resolve_stone, resolve_stone_for, resolve_urgent, should_undo, stone_take,
 };
 pub use rater::{Confidence, MoveRating, is_urgent, rate};
 

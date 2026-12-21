@@ -226,6 +226,11 @@ impl Game {
     }
 
     /// Stones captured *by* `color`.
+    /// Stones the last move captured (0 after a pass or before any move).
+    pub fn last_captured(&self) -> usize {
+        self.steps.last().map_or(0, |s| s.captured)
+    }
+
     pub fn captures_by(&self, color: Color) -> usize {
         self.steps
             .iter()
@@ -484,6 +489,7 @@ mod tests {
             &["C5", "E6", "D6", "E4", "D4", "F5", "A1", "D5", "E5"],
         );
         assert_eq!(g.board().get(pt("D5", 9)), None, "black captured D5");
+        assert_eq!(g.last_captured(), 1);
         // White retaking at D5 immediately repeats the position -> ko.
         assert_eq!(
             g.play(pt("D5", 9)),

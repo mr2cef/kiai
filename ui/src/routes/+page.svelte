@@ -20,7 +20,7 @@
   import Menu, { type MenuItem } from "$lib/ui/Menu.svelte";
   import Shortcuts from "$lib/ui/Shortcuts.svelte";
   import { isHelpKey, isTyping } from "$lib/ui/shortcuts";
-  import { GRADE_LABEL, formatPercent } from "$lib/feedback/grades";
+  import { GRADE_LABEL, formatLead, formatPercent } from "$lib/feedback/grades";
   import { gradeColor, prefs } from "$lib/theme/prefs.svelte";
   import {
     configureCustomSounds,
@@ -28,6 +28,7 @@
     playCue,
     preload,
     setHeartbeat,
+    STONE_SOUNDS,
   } from "$lib/feedback/sounds";
   import type {
     AppInfo,
@@ -65,6 +66,8 @@
     strength: { type: "full" },
     handicap: 0,
   });
+  /** The captured stones are heard just after the stone lands. */
+  const CAPTURE_DELAY_MS = 120;
   /** Komi for even games; handicap games use 0.5. */
   const EVEN_KOMI = 7.5;
   const HANDICAP_KOMI = 0.5;
@@ -161,8 +164,11 @@
         state.moveNumber > before &&
         state.lastMove &&
         !state.lastWasPass
-      )
+      ) {
         playCue(state.stoneSound, 1);
+        const capture = state.captureSound;
+        if (capture) setTimeout(() => playCue(capture, 1), CAPTURE_DELAY_MS);
+      }
     } else if (e.type === "moveRated") {
       const { type: _, ...rated } = e;
       lastRated = rated;
@@ -194,6 +200,7 @@
     api.gameState().then((g) => g && (game = g), showError);
     api.feedbackConfig().then((c) => (feedback = c), showError);
     configureCustomSounds(api.readSound, showError);
+    STONE_SOUNDS.forEach(preload);
 
     const keys = (e: KeyboardEvent) => {
       if (dialogOpen || isTyping(e)) return;
@@ -430,7 +437,8 @@
               <span style:width={formatPercent(black)}></span>
             </div>
             <span class="small muted num"
-              >You {formatPercent(game.winrate)}</span
+              >You {formatPercent(game.winrate)}{#if game.scoreLead != null}
+                · {formatLead(game.scoreLead)}{/if}</span
             >
           </div>
         {/if}
