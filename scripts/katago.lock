@@ -19,3 +19,6 @@ model-b10 1a8e05a4ea3fca20dab79410cbb566c760767fcdd2fa0b701cfe259a84cc8b04 https
 model-b15 1579a64e6190c3a8d73eeb96feb4dee1879f9e5e114279b15d6c56dbab3b0f78 https://katagoarchive.org/g170/neuralnets/g170e-b15c192-s1672170752-d466197061.bin.gz
 model-b28 c5bca453d7b08ea8df6546439325d4dd681e77d975e1da3f7593d771147b73bc https://media.katagotraining.org/uploaded/networks/models/kata1/kata1-b28c512nbt-s13255194368-d5935380940.bin.gz
 model-b18 9d7a6afed8ff5b74894727e156f04f0cd36060a24824892008fbb6e0cba51f1d https://media.katagotraining.org/uploaded/networks/models/kata1/kata1-b18c384nbt-s9996604416-d4316597426.bin.gz
+# KataGo's net trained on human games, for the human-like opponents (ADR 0009).
+# Same license. Not a main net: it runs next to one (-human-model).
+model-human 637746e44f0efe00ad1245a50aa9bbf0716efe364c43965ead97bd6835d84ab5 https://github.com/lightvector/KataGo/releases/download/v1.15.0/b18c384nbt-humanv0.bin.gz

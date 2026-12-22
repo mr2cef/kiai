@@ -55,3 +55,9 @@ max_bpm = 120
 enabled = true
 sound = "stone"
 volume = 1.0
+
+[thinking]            # how long the AI waits before it answers
+steps = [0, 2, 5, 10, 20, 30, 60, 120, 180]   # slider: longest wait, seconds
+exponent = 3.0        # higher = fewer moves count as difficult
+opening_moves = 20    # the first moves (19x19) are quicker
+variation = 0.3       # random, +-30 %

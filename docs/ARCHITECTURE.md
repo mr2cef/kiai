@@ -37,11 +37,11 @@ ui/               # SvelteKit (static adapter) + TS
   src/lib/theme/     # palette generator, UI preferences (localStorage)
   src/lib/board/     # SVG board (kaya, stones)
   src/lib/feedback/  # grade labels, cue playback
-  src/lib/play/      # new-game form, online invite/join dialog
+  src/lib/play/      # new-game dialog: computer or friend online
   src/lib/review/    # review screen, score graph
-  src/lib/settings/  # the settings dialog (Feedback, Sound, Appearance, Engine)
+  src/lib/settings/  # the settings dialog (Feedback, Sound, Appearance, Engine, Help)
   src/lib/setup/     # KataGo setup (first-start wizard, engine section, net list)
-  src/lib/ui/        # menu, icons
+  src/lib/ui/        # dialog, top bar, icons (UI_STRUCTURE.md)
 scripts/
   fetch-katago.sh / .ps1   # download + verify KataGo and model
   katago.lock              # pinned URLs + SHA-256
@@ -74,6 +74,7 @@ Two passes end the game. The session then asks KataGo for the ownership of the f
   - kyu: `0.6 × 2^(-(k − 1)/5)`, i.e. 0.6 at 1k, halving every 5 ranks (≈ 0.04 at 20k)
   - dan: linear from 0.6 (1k) to 1.0 (9d). 9d sees every move, so it plays the raw policy without search. Only "full strength" adds search.
 - The rank labels are rough. They are not calibrated against human players.
+- **Human-like** (`rank_…`, `preaz_…`) and **past pros** (`proyear_…`), ADR 0009: moves come from KataGo's net trained on human games, which runs next to the main net in the same KataGo (`-human-model`), loaded with the first game that needs it. After the rating, the session sends a second query with `Query::human` (1 visit, `humanSLProfile`, recent moves included) and `coach::ai_styles::pick_human_move` draws a move at random, weighted by `humanPolicy`. It passes when the main net's best move is a pass. The rating query stays the same.
 
 Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 40 moves per sampled level, point loss judged at 100 visits). The kyu range separates clearly. Below about 1 point per move (1k and stronger), 4 games on 9×9 are too noisy to order the dan ranks; a 19×19 calibration with more games is open work.
 
@@ -81,12 +82,24 @@ Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 4
 |---|---|---|---|---|---|---|---|---|---|
 | Points lost per move | 6.7 | 3.6 | 2.6 | 2.0 | 0.4 | 0.16 | 0.42 | 0.03 | 0.02 |
 
+### Response time
+
+KataGo spends the same effort on every position, so Kiai adds the wait itself (`coach::pacing`, issue #24):
+
+`wait = longest × (1 − p)^exponent × opening × chance`, never more than `longest`, the "Response time" the player picks (0 = instant, up to 3 min).
+
+- `p` is how obvious the reply is: the policy share of KataGo's move at full strength, of the policy's **top** move for the rank levels (they often play an unlikely move by chance and would think longest about their worst moves).
+- The first moves are quicker, because many are equally good and the policy alone would call them difficult.
+- Only the reply waits. The player's move is rated at once, and computing time counts towards the wait. `Session::hurry` ("Play now"), undo, resign and a new game end it.
+- Slider steps, exponent, opening and variation are `[thinking]` in `feedback.toml`; changing the preset keeps them.
+
 ## Review (M3)
 
 - `go_core::sgf` reads and writes SGF. It is pure, like the rest of `go_core`. A file becomes an `SgfTree` (an arena of nodes with properties); the first child is the main line.
 - `src-tauri/src/review.rs` uses that tree as the review tree, so comments, unknown properties and variations survive a save. Next to each node it stores KataGo's analysis of the position after it, with ownership.
 - Analysis runs per line in one query (`analyzeTurns`), and only for positions without an analysis. Opening a game analyses the main line with progress events. A new variation is usually one position.
 - Ratings, the summary and the graph are derived from the analyses when the state is built. The UI renders `ReviewState` (sent as a `review` event) and calls `review_*` commands.
+- The `Reviewer` keeps two reviews, the game on the play screen and one SGF file, and shows one of them (`ReviewState.source`). Opening the review of a running game again appends its new moves, drops moves that were taken back, and keeps the user's variations.
 - Handicap: `Game::with_setup` / `with_handicap` hold setup stones. KataGo gets them as `initialStones` + `initialPlayer`.
 - Not supported yet: setup stones after the root (`AB`/`AW`/`AE` in later nodes; the line stops there), non-square or other board sizes than 9/13/19.
 
@@ -95,6 +108,16 @@ Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 4
 `crates/net` connects two apps with iroh (ADR 0007). The host's `Invite` shows a code (one-time token + iroh address); the guest's `join` reads the host's `GameSetup` and accepts or declines. Afterwards a `Link` carries JSON-line messages (`move`, `resign`, `count`).
 
 `Session::start_online` runs the game on a link: the human's moves are sent, the friend's moves arrive through a reader task and are checked by `go_core`. KataGo only rates the human's moves (if feedback was agreed) and, on the host, counts; the guest takes the host's dead stones. `GameState.online` tells the UI (`host`, `feedback`, `connected`). The Tauri commands `online_invite`, `online_join`, `online_accept` and `online_cancel` are in `src-tauri/src/online.rs`.
+
+## Language
+
+Kiai is English only (issue #25). Parts that the system draws follow the system language unless told otherwise:
+
+- **Linux:** `main` restarts the process with `LANGUAGE=en` (via `exec`, as setting the variable in place would need `unsafe`) before GTK and WebKitGTK start, so file dialogs and the text-field menu are English. Number and character handling keep the system locale (KataGo still reads and writes decimal points).
+- **Windows:** WebView2 starts with `--lang=en-US` (`additionalBrowserArgs` in `tauri.conf.json`, which also has to repeat wry's default `--disable-features` list). The installers are English. The system file dialogs follow the Windows language; that is a known exception.
+- **macOS:** `src-tauri/Info.plist` declares English as the only localization, so system panels use English.
+- The web view's right-click menu is off outside text fields (`ui/src/lib/ui/contextmenu.ts`).
+- Our own errors start with an English sentence; a system message appears at most in brackets after it.
 
 ## The "single binary" question
 

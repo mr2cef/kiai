@@ -1,4 +1,4 @@
-// Keyboard shortcuts (WP 4.7). The `?` overlay lists them from here, so
+// Keyboard shortcuts (WP 4.7). Settings → Help lists them from here, so
 // the list and the handlers in the play and review screens stay together.
 
 export type Shortcut = { keys: string[]; label: string };
@@ -8,17 +8,21 @@ export const SHORTCUTS: ShortcutGroup[] = [
   {
     title: "Everywhere",
     items: [
-      { keys: ["?"], label: "Show or hide this overview" },
+      { keys: ["Ctrl", "1"], label: "Play" },
+      { keys: ["Ctrl", "2"], label: "Review" },
+      { keys: ["Ctrl", "N"], label: "New game…" },
+      { keys: ["Ctrl", "O"], label: "Open SGF…" },
+      { keys: ["Ctrl", "S"], label: "Save SGF…" },
       { keys: ["Ctrl", ","], label: "Settings" },
+      { keys: ["?"], label: "Show or hide this list" },
       { keys: ["Esc"], label: "Close a dialog" },
     ],
   },
   {
-    title: "Playing",
+    title: "Play",
     items: [
       { keys: ["Ctrl", "Z"], label: "Take back your last move" },
-      { keys: ["Ctrl", "N"], label: "New game" },
-      { keys: ["Ctrl", "O"], label: "Open an SGF file" },
+      { keys: ["Space"], label: "Play now, while your opponent waits" },
     ],
   },
   {
@@ -29,7 +33,6 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { keys: ["Home", "End"], label: "Start or end of the line" },
       { keys: ["↑", "↓"], label: "Previous or next mistake" },
       { keys: ["P"], label: "Pass" },
-      { keys: ["Esc"], label: "Back to the game" },
     ],
   },
 ];

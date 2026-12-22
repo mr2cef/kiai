@@ -2,7 +2,7 @@
 // and what the play screen shows. Feedback and sound settings live in
 // feedback.toml (Rust).
 
-import type { Grade } from "../types";
+import type { AiStrength, Color, Grade } from "../types";
 import { DEFAULT_SEED, palette, type Mode } from "./palette";
 
 export type Scheme = "system" | "light" | "dark";
@@ -13,6 +13,16 @@ type Stored = {
   showWinrate: boolean;
   /** KataGo visits per analysed position (play and review). */
   visits: number;
+  /** Longest wait of the AI before a difficult move, in seconds. */
+  thinkingSecs: number;
+  /** The same for human-like opponents, who think by default. */
+  thinkingSecsHuman: number;
+  /** The last opponent; null: nothing chosen yet. */
+  opponent: AiStrength | null;
+  /** The other choices of the last new game. */
+  size: number;
+  color: Color;
+  handicap: number;
 };
 
 const KEY = "kiai.prefs";
@@ -21,6 +31,12 @@ const DEFAULTS: Stored = {
   scheme: "system",
   showWinrate: false,
   visits: 200,
+  thinkingSecs: 0,
+  thinkingSecsHuman: 10,
+  opponent: null,
+  size: 9,
+  color: "black",
+  handicap: 0,
 };
 
 function load(): Stored {
@@ -39,6 +55,12 @@ class Prefs {
   scheme = $state<Scheme>("system");
   showWinrate = $state(false);
   visits = $state(200);
+  thinkingSecs = $state(0);
+  thinkingSecsHuman = $state(10);
+  opponent = $state<AiStrength | null>(null);
+  size = $state(9);
+  color = $state<Color>("black");
+  handicap = $state(0);
   systemDark = $state(darkQuery()?.matches ?? true);
 
   mode: Mode = $derived(
@@ -56,6 +78,12 @@ class Prefs {
     this.scheme = s.scheme;
     this.showWinrate = s.showWinrate;
     this.visits = s.visits;
+    this.thinkingSecs = s.thinkingSecs;
+    this.thinkingSecsHuman = s.thinkingSecsHuman;
+    this.opponent = s.opponent;
+    this.size = s.size;
+    this.color = s.color;
+    this.handicap = s.handicap;
   }
 
   save() {
@@ -64,6 +92,12 @@ class Prefs {
       scheme: this.scheme,
       showWinrate: this.showWinrate,
       visits: this.visits,
+      thinkingSecs: this.thinkingSecs,
+      thinkingSecsHuman: this.thinkingSecsHuman,
+      opponent: this.opponent,
+      size: this.size,
+      color: this.color,
+      handicap: this.handicap,
     };
     try {
       globalThis.localStorage?.setItem(KEY, JSON.stringify(s));

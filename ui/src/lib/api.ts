@@ -28,6 +28,8 @@ export const api = {
   gameState: () => invoke<GameState | null>("game_state"),
   play: (p: Point) => invoke<void>("play", { x: p.x, y: p.y }),
   pass: () => invoke<void>("pass"),
+  /** "Play now": ends the wait before the AI's reply. */
+  hurry: () => invoke<void>("hurry"),
   undo: () => invoke<GameState>("undo"),
   resign: () => invoke<GameState>("resign"),
   feedbackConfig: () => invoke<FeedbackConfig>("feedback_config"),
@@ -58,7 +60,8 @@ export const api = {
   reviewPromote: (node: number) =>
     invoke<ReviewState>("review_promote", { node }),
   reviewSave: (path: string) => invoke<ReviewState>("review_save", { path }),
-  reviewClose: () => invoke<void>("review_close"),
+  /** Shows the opened SGF file again, after a look at the game. */
+  reviewShowFile: () => invoke<ReviewState>("review_show_file"),
   onlineInvite: (options: InviteOptions) =>
     invoke<string>("online_invite", { options }),
   onlineCancel: () => invoke<void>("online_cancel"),

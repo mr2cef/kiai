@@ -4,9 +4,10 @@
 #   src-tauri/binaries/katago-<target-triple>   (Tauri sidecar naming)
 #   katago/<backend>/                            (full extracted release)
 #   katago/models/<net>.bin.gz
+#   katago/extras/<human net>.bin.gz             (--human: for human-like opponents)
 #   katago/cpu/katago                            (--cpu: CPU build for the backend choice)
 #
-# Usage: scripts/fetch-katago.sh [--backend opencl|eigen|eigenavx2|cuda] [--model b18] [--no-model] [--no-binary] [--cpu]
+# Usage: scripts/fetch-katago.sh [--backend opencl|eigen|eigenavx2|cuda] [--model b18] [--no-model] [--no-binary] [--cpu] [--human]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,6 +17,7 @@ MODEL="b18"
 WITH_MODEL=1
 WITH_BINARY=1
 WITH_CPU=0
+WITH_HUMAN=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -24,7 +26,8 @@ while [[ $# -gt 0 ]]; do
     --no-model) WITH_MODEL=0; shift ;;
     --no-binary) WITH_BINARY=0; shift ;;
     --cpu) WITH_CPU=1; shift ;;
-    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+    --human) WITH_HUMAN=1; shift ;;
+    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -106,6 +109,11 @@ fi
 if [[ "$WITH_MODEL" == 1 ]]; then
   read -r SHA URL < <(lock_entry "model-$MODEL")
   fetch "$URL" "$SHA" "$KG_DIR/models/$(basename "$URL")"
+fi
+if [[ "$WITH_HUMAN" == 1 ]]; then
+  mkdir -p "$KG_DIR/extras"
+  read -r SHA URL < <(lock_entry "model-human")
+  fetch "$URL" "$SHA" "$KG_DIR/extras/$(basename "$URL")"
 fi
 
 echo "done."

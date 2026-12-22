@@ -50,6 +50,8 @@ export type GameState = {
   stones: (Color | null)[][];
   toMove: Color;
   human: Color;
+  /** Name of the AI opponent, e.g. "Human-like 5k". */
+  opponent: string;
   moveNumber: number;
   lastMove: Point | null;
   lastWasPass: boolean;
@@ -57,6 +59,8 @@ export type GameState = {
   capturesWhite: number;
   result: GameResult | null;
   thinking: boolean;
+  /** The AI takes its time and can be told to play now. */
+  canHurry: boolean;
   ratings: RatedMove[];
   winrate: number | null;
   scoreLead: number | null;
@@ -154,6 +158,12 @@ export type PlayerSummary = {
 };
 
 export type ReviewState = {
+  /** The game on the play screen, or an SGF file. Both are kept. */
+  source: "game" | "file";
+  /** The open SGF file, also while the game is shown. */
+  openFile: string | null;
+  /** Variations that are not in a file yet. */
+  unsaved: { game: boolean; file: boolean };
   info: {
     size: number;
     komi: number;
@@ -241,6 +251,16 @@ export type ModelsInfo = {
   active: string | null;
   /** KIAI_KATAGO_MODEL is set and wins over the choice. */
   envOverride: boolean;
+  human: HumanNet;
+};
+
+/** The extra net for human-like opponents (ADR 0009). */
+export type HumanNet = {
+  id: string;
+  file: string;
+  sizeMb: number;
+  installed: boolean;
+  removable: boolean;
 };
 
 export type DownloadProgress = { received: number; total: number | null };
@@ -269,10 +289,18 @@ export type NewGame = {
   strength: AiStrength;
   /** 0 or 2–9 handicap stones for Black. */
   handicap: number;
+  /** Longest wait before a difficult move, in seconds (0 = instant). */
+  thinkingSecs: number;
 };
 
 /** `rank` is e.g. "15k" or "2d". */
-export type AiStrength = { type: "full" } | { type: "rank"; rank: string };
+export type AiStrength =
+  | { type: "full" }
+  | { type: "rank"; rank: string }
+  /** Like a person of this rank; `classic`: openings before AlphaZero. */
+  | { type: "human"; rank: string; classic: boolean }
+  /** Like professionals around this year. */
+  | { type: "pro"; year: number };
 
 export type CueSpec = {
   sound: string;
@@ -334,4 +362,11 @@ export type FeedbackConfig = {
     volume: number;
   };
   stone: { enabled: boolean; sound: string; volume: number };
+  /** How long the AI waits before it answers. */
+  thinking: {
+    steps: number[];
+    exponent: number;
+    opening_moves: number;
+    variation: number;
+  };
 };

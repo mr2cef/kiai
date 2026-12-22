@@ -188,6 +188,7 @@ mod tests {
                 current_player: to_move.into(),
             },
             policy: None,
+            human_policy: None,
             ownership: None,
         }
     }

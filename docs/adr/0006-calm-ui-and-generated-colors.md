@@ -6,7 +6,7 @@ Accepted, 2026-12-18. Supersedes the design part of ADR 0004.
 
 ## Context
 
-After v0.2.0 the user found the UI too busy ("nobody finds their way around") and the "ink & kaya" palette (dark brown, gold, a serif display face, uppercase eyebrows) looked generic. They asked for "less is more", clearly grouped menus, and colors that come from an algorithm with a random generator: harmonious, refined, not flashy. A full rewrite of the frontend was allowed. The inventory of every element is in `docs/UI_INVENTORY.md`.
+After v0.2.0 the user found the UI too busy ("nobody finds their way around") and the "ink & kaya" palette (dark brown, gold, a serif display face, uppercase eyebrows) looked generic. They asked for "less is more", clearly grouped menus, and colors that come from an algorithm with a random generator: harmonious, refined, not flashy. A full rewrite of the frontend was allowed. The inventory of every element was in `docs/UI_INVENTORY.md`; `docs/UI_STRUCTURE.md` replaced it.
 
 ## Decision
 

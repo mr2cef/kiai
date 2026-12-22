@@ -9,6 +9,16 @@
       "../katago/opencl/*.dll": "./",
       "../katago/cpu/*": "katago-cpu/",
       "resources/licenses/*": "licenses/"
+    },
+    "windows": {
+      "wix": {
+        "language": "en-US"
+      },
+      "nsis": {
+        "languages": [
+          "English"
+        ]
+      }
     }
   }
 }

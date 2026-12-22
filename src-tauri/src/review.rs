@@ -14,10 +14,10 @@
 use crate::session::{Event, Session, SessionError};
 use coach::summary::{PlayerSummary, summarize};
 use coach::{FeedbackConfig, MoveRating};
-use engine::{Engine, Query, Response};
+use engine::{Query, Response};
 use go_core::sgf::{self, GameInfo, SgfTree};
 use go_core::{Color, Game, Move, Point, Setup, from_gtp, to_gtp};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -45,6 +45,25 @@ impl From<SessionError> for ReviewError {
     fn from(e: SessionError) -> Self {
         ReviewError::Other(e.to_string())
     }
+}
+
+/// What a review looks at. Both are kept side by side, so switching between
+/// the game and a file loses nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Source {
+    /// The game on the play screen.
+    #[default]
+    Game,
+    /// An SGF file.
+    File,
+}
+
+/// Reviews with variations that are not in a file yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct Unsaved {
+    pub game: bool,
+    pub file: bool,
 }
 
 /// One node as the UI sees it.
@@ -108,6 +127,10 @@ pub struct ReviewInfo {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewState {
+    pub source: Source,
+    /// The open SGF file, also while the game is shown.
+    pub open_file: Option<String>,
+    pub unsaved: Unsaved,
     pub info: ReviewInfo,
     /// The file the game came from or was saved to.
     pub file: Option<String>,
@@ -152,6 +175,47 @@ struct Review {
     running: BTreeSet<String>,
     main_done: usize,
     main_total: usize,
+    /// Changed by the user since it was opened or saved.
+    unsaved: bool,
+    /// For [`Source::Game`]: which game, and the nodes of its moves.
+    game_id: u64,
+    game_path: Vec<usize>,
+}
+
+/// The review of the game and of a file, and which one is shown.
+#[derive(Default)]
+struct Reviews {
+    game: Option<Review>,
+    file: Option<Review>,
+    active: Source,
+}
+
+impl Reviews {
+    fn slot(&mut self, source: Source) -> &mut Option<Review> {
+        match source {
+            Source::Game => &mut self.game,
+            Source::File => &mut self.file,
+        }
+    }
+
+    fn active(&self) -> Option<&Review> {
+        match self.active {
+            Source::Game => self.game.as_ref(),
+            Source::File => self.file.as_ref(),
+        }
+    }
+
+    fn active_mut(&mut self) -> Option<&mut Review> {
+        self.slot(self.active).as_mut()
+    }
+
+    /// The review an analysis belongs to, unless it was replaced.
+    fn by_generation(&mut self, generation: u64) -> Option<&mut Review> {
+        [self.game.as_mut(), self.file.as_mut()]
+            .into_iter()
+            .flatten()
+            .find(|r| r.generation == generation)
+    }
 }
 
 impl Review {
@@ -180,7 +244,80 @@ impl Review {
             running: BTreeSet::new(),
             main_done: 0,
             main_total: 0,
+            unsaved: false,
+            game_id: 0,
+            game_path: vec![0],
         })
+    }
+
+    fn add_move(&mut self, at: usize, color: Color, mv: Move) -> usize {
+        self.data.push(NodeData::default());
+        self.tree.add_child(at, sgf::move_props(color, mv))
+    }
+
+    fn child_with(&self, at: usize, color: Color, mv: Move) -> Option<usize> {
+        self.tree.nodes[at]
+            .children
+            .iter()
+            .copied()
+            .find(|&c| self.mv(c) == Some((color, mv)))
+    }
+
+    /// Detaches a node and everything after it. The cursor leaves the branch.
+    fn detach(&mut self, id: usize, parent: usize) {
+        self.tree.nodes[parent].children.retain(|&c| c != id);
+        self.tree.nodes[id].parent = None; // no longer written
+        if self.tree.path_to(self.cursor).first() != Some(&0) {
+            self.cursor = parent;
+        }
+    }
+
+    fn make_first(&mut self, id: usize, parent: usize) {
+        let children = &mut self.tree.nodes[parent].children;
+        children.retain(|&c| c != id);
+        children.insert(0, id);
+    }
+
+    /// Brings the review of a running game up to date. The user's variations
+    /// stay. Moves the player took back go, unless a variation starts there.
+    fn follow_game(&mut self, game: &Game) {
+        let result = game.result().map(|r| sgf::result_string(&r));
+        self.tree
+            .root_mut()
+            .set("RE", result.clone().into_iter().collect());
+        self.info.result = result;
+
+        let moves: Vec<(Color, Move)> = game.moves().collect();
+        let same = self.game_path[1..]
+            .iter()
+            .zip(&moves)
+            .take_while(|(id, m)| self.mv(**id) == Some(**m))
+            .count();
+        if same == moves.len() && same + 1 == self.game_path.len() {
+            return;
+        }
+        let at_end = self.cursor == *self.game_path.last().expect("has the root");
+        let old = self.game_path.split_off(same + 1);
+        if let Some(&first) = old.first()
+            && old.iter().all(|&n| self.tree.nodes[n].children.len() <= 1)
+            && old
+                .last()
+                .is_some_and(|&n| self.tree.nodes[n].children.is_empty())
+        {
+            self.detach(first, self.game_path[same]);
+        }
+        for &(color, mv) in &moves[same..] {
+            let at = *self.game_path.last().expect("has the root");
+            let id = match self.child_with(at, color, mv) {
+                Some(id) => id,
+                None => self.add_move(at, color, mv),
+            };
+            self.make_first(id, at);
+            self.game_path.push(id);
+        }
+        if at_end {
+            self.cursor = *self.game_path.last().expect("has the root");
+        }
     }
 
     fn mv(&self, id: usize) -> Option<(Color, Move)> {
@@ -319,6 +456,10 @@ impl Review {
             })
         });
         ReviewState {
+            // The reviewer fills in what lies outside this review.
+            source: Source::File,
+            open_file: None,
+            unsaved: Unsaved::default(),
             info: ReviewInfo {
                 size,
                 komi: self.info.komi,
@@ -482,7 +623,7 @@ pub fn tree_from_game(game: &Game, human: Color, opponent: &str) -> SgfTree {
 /// The review, shared between Tauri commands and analysis tasks.
 #[derive(Clone)]
 pub struct Reviewer {
-    inner: Arc<Mutex<Option<Review>>>,
+    inner: Arc<Mutex<Reviews>>,
     session: Session,
     generation: Arc<std::sync::atomic::AtomicU64>,
     /// Analyses spawned but not finished (counted before they start, so
@@ -508,14 +649,25 @@ impl Reviewer {
 
     pub async fn state(&self) -> Result<ReviewState, ReviewError> {
         let cfg = self.session.feedback().await;
+        let game_id = self.session.game_id().await;
         let inner = self.inner.lock().await;
-        let mut s = inner.as_ref().ok_or(ReviewError::NoReview)?.state(&cfg);
+        let mut s = inner.active().ok_or(ReviewError::NoReview)?.state(&cfg);
+        s.source = inner.active;
+        s.open_file = inner.file.as_ref().and_then(|r| r.file.clone());
+        s.unsaved = Unsaved {
+            // Variations of an earlier game are not asked about again.
+            game: inner
+                .game
+                .as_ref()
+                .is_some_and(|r| r.unsaved && r.game_id == game_id),
+            file: inner.file.as_ref().is_some_and(|r| r.unsaved),
+        };
         s.progress.running |= self.queued.load(std::sync::atomic::Ordering::SeqCst) > 0;
         Ok(s)
     }
 
-    /// Starts reviewing `tree` (replacing any current review) and analyses
-    /// its main line.
+    /// Starts reviewing `tree` as a file (replacing the last one) and
+    /// analyses its main line.
     pub async fn open(
         &self,
         tree: SgfTree,
@@ -523,13 +675,22 @@ impl Reviewer {
         file: Option<String>,
         visits: u32,
     ) -> Result<ReviewState, ReviewError> {
-        let mut review = Review::new(tree, human, file, visits)?;
+        self.put(Review::new(tree, human, file, visits)?, Source::File)
+            .await
+    }
+
+    async fn put(&self, mut review: Review, source: Source) -> Result<ReviewState, ReviewError> {
         let generation = self
             .generation
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
             + 1;
         review.generation = generation;
-        let old = self.inner.lock().await.replace(review);
+        let main_end = *review.tree.main_line().last().expect("non-empty");
+        let old = {
+            let mut inner = self.inner.lock().await;
+            inner.active = source;
+            inner.slot(source).replace(review)
+        };
         if let Some(old) = old
             && let Ok(e) = self.session.engine().await
         {
@@ -537,31 +698,72 @@ impl Reviewer {
                 e.terminate(id);
             }
         }
-        let main_end = *self
-            .inner
-            .lock()
-            .await
-            .as_ref()
-            .expect("just set")
-            .tree
-            .main_line()
-            .last()
-            .expect("non-empty");
-        self.spawn_analysis(main_end, true);
+        self.spawn_analysis(generation, main_end, true);
         let s = self.state().await?;
         self.session.sink().emit(Event::Review(Box::new(s.clone())));
         Ok(s)
     }
 
-    /// Reviews the game in progress (or just finished) in the session.
+    /// Shows the review of the game in progress (or just finished). A review
+    /// that exists already follows the game and keeps its variations.
     pub async fn open_current_game(&self, visits: u32) -> Result<ReviewState, ReviewError> {
-        let (game, opts) = self.session.game().await.ok_or(ReviewError::NoReview)?;
-        let opponent = match opts.strength {
-            coach::AiStrength::Full => "KataGo".to_string(),
-            coach::AiStrength::Rank { rank } => format!("KataGo ({rank})"),
+        let current = self
+            .session
+            .current_game()
+            .await
+            .ok_or(ReviewError::NoReview)?;
+        let follow = {
+            let mut inner = self.inner.lock().await;
+            match inner.game.as_mut().filter(|r| r.game_id == current.id) {
+                Some(r) => {
+                    r.visits = visits;
+                    r.follow_game(&current.game);
+                    inner.active = Source::Game;
+                    true
+                }
+                None => false,
+            }
         };
-        let tree = tree_from_game(&game, opts.human, &opponent);
-        self.open(tree, Some(opts.human), None, visits).await
+        if follow {
+            return self.resume().await;
+        }
+        let tree = tree_from_game(&current.game, current.human, &current.opponent);
+        let mut review = Review::new(tree, Some(current.human), None, visits)?;
+        review.game_id = current.id;
+        review.game_path = review.tree.main_line();
+        if current.game.result().is_none() {
+            // A running game opens at the latest move.
+            review.cursor = *review.game_path.last().expect("has the root");
+        }
+        self.put(review, Source::Game).await
+    }
+
+    /// Shows the opened file again.
+    pub async fn show_file(&self) -> Result<ReviewState, ReviewError> {
+        {
+            let mut inner = self.inner.lock().await;
+            if inner.file.is_none() {
+                return Err(ReviewError::NoReview);
+            }
+            inner.active = Source::File;
+        }
+        self.resume().await
+    }
+
+    /// Analyses what is still missing in the shown review, e.g. new moves of
+    /// a running game, or everything if KataGo was not ready before.
+    async fn resume(&self) -> Result<ReviewState, ReviewError> {
+        let (generation, main_end, idle) = {
+            let inner = self.inner.lock().await;
+            let r = inner.active().ok_or(ReviewError::NoReview)?;
+            let end = *r.tree.main_line().last().expect("non-empty");
+            (r.generation, end, r.running.is_empty())
+        };
+        if idle {
+            self.spawn_analysis(generation, main_end, true);
+        }
+        self.emit().await;
+        self.state().await
     }
 
     /// Opens the first game of an SGF file. Returns the state and how many
@@ -586,10 +788,11 @@ impl Reviewer {
         let cfg = self.session.feedback().await;
         {
             let mut inner = self.inner.lock().await;
-            let r = inner.as_mut().ok_or(ReviewError::NoReview)?;
+            let r = inner.active_mut().ok_or(ReviewError::NoReview)?;
             let text = r.write_sgf(&cfg);
             std::fs::write(path, text).map_err(|e| ReviewError::Other(format!("{path}: {e}")))?;
             r.file = Some(path.to_string());
+            r.unsaved = false;
         }
         self.emit().await;
         self.state().await
@@ -598,7 +801,7 @@ impl Reviewer {
     pub async fn goto(&self, id: usize) -> Result<ReviewState, ReviewError> {
         {
             let mut inner = self.inner.lock().await;
-            let r = inner.as_mut().ok_or(ReviewError::NoReview)?;
+            let r = inner.active_mut().ok_or(ReviewError::NoReview)?;
             if id >= r.tree.nodes.len() {
                 return Err(ReviewError::Other(format!("no node {id}")));
             }
@@ -614,27 +817,21 @@ impl Reviewer {
     pub async fn play(&self, mv: Move) -> Result<ReviewState, ReviewError> {
         let target = {
             let mut inner = self.inner.lock().await;
-            let r = inner.as_mut().ok_or(ReviewError::NoReview)?;
+            let r = inner.active_mut().ok_or(ReviewError::NoReview)?;
             let mut game = r.game_at(r.cursor)?;
             let color = game.to_move();
             game.apply(color, mv)?; // legality
-            let existing = r.tree.nodes[r.cursor]
-                .children
-                .iter()
-                .copied()
-                .find(|&c| r.mv(c) == Some((color, mv)));
-            let id = match existing {
+            let id = match r.child_with(r.cursor, color, mv) {
                 Some(c) => c,
                 None => {
-                    let id = r.tree.add_child(r.cursor, sgf::move_props(color, mv));
-                    r.data.push(NodeData::default());
-                    id
+                    r.unsaved = true;
+                    r.add_move(r.cursor, color, mv)
                 }
             };
             r.cursor = id;
-            id
+            (r.generation, id)
         };
-        self.spawn_analysis(target, false);
+        self.spawn_analysis(target.0, target.1, false);
         self.emit().await;
         self.state().await
     }
@@ -644,18 +841,15 @@ impl Reviewer {
     pub async fn delete(&self, id: usize) -> Result<ReviewState, ReviewError> {
         {
             let mut inner = self.inner.lock().await;
-            let r = inner.as_mut().ok_or(ReviewError::NoReview)?;
+            let r = inner.active_mut().ok_or(ReviewError::NoReview)?;
             let parent = r
                 .tree
                 .nodes
                 .get(id)
                 .and_then(|n| n.parent)
                 .ok_or_else(|| ReviewError::Other("cannot delete the root".into()))?;
-            r.tree.nodes[parent].children.retain(|&c| c != id);
-            r.tree.nodes[id].parent = None; // detached: no longer written
-            if r.tree.path_to(r.cursor).first() != Some(&0) {
-                r.cursor = parent;
-            }
+            r.detach(id, parent);
+            r.unsaved = true;
         }
         self.emit().await;
         self.state().await
@@ -665,39 +859,26 @@ impl Reviewer {
     pub async fn promote(&self, id: usize) -> Result<ReviewState, ReviewError> {
         {
             let mut inner = self.inner.lock().await;
-            let r = inner.as_mut().ok_or(ReviewError::NoReview)?;
+            let r = inner.active_mut().ok_or(ReviewError::NoReview)?;
             let parent = r
                 .tree
                 .nodes
                 .get(id)
                 .and_then(|n| n.parent)
                 .ok_or_else(|| ReviewError::Other("the root has no siblings".into()))?;
-            let children = &mut r.tree.nodes[parent].children;
-            children.retain(|&c| c != id);
-            children.insert(0, id);
+            r.make_first(id, parent);
+            r.unsaved = true;
         }
         self.emit().await;
         self.state().await
     }
 
-    pub async fn close(&self) {
-        self.generation
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        if let Some(old) = self.inner.lock().await.take()
-            && let Ok(e) = self.session.engine().await
-        {
-            for id in &old.running {
-                e.terminate(id);
-            }
-        }
-    }
-
-    fn spawn_analysis(&self, leaf: usize, main: bool) {
+    fn spawn_analysis(&self, generation: u64, leaf: usize, main: bool) {
         use std::sync::atomic::Ordering;
         let this = self.clone();
         self.queued.fetch_add(1, Ordering::SeqCst);
         tokio::spawn(async move {
-            let result = this.analyze(leaf, main).await;
+            let result = this.analyze(generation, leaf, main).await;
             this.queued.fetch_sub(1, Ordering::SeqCst);
             if let Err(e) = result {
                 log::warn!("review analysis failed: {e}");
@@ -711,11 +892,14 @@ impl Reviewer {
     }
 
     /// Analyses the positions on the path to `leaf` that have no analysis yet.
-    async fn analyze(&self, leaf: usize, main: bool) -> Result<(), ReviewError> {
-        let engine: Arc<dyn Engine> = self.session.engine().await?;
-        let (query, generation, path, turns) = {
+    /// Without KataGo it does nothing; `resume` catches up later.
+    async fn analyze(&self, generation: u64, leaf: usize, main: bool) -> Result<(), ReviewError> {
+        let Ok(engine) = self.session.engine().await else {
+            return Ok(());
+        };
+        let (query, path, turns) = {
             let mut inner = self.inner.lock().await;
-            let Some(r) = inner.as_mut() else {
+            let Some(r) = inner.by_generation(generation) else {
                 return Ok(());
             };
             let (path, turns) = r.playable_path(leaf);
@@ -741,7 +925,7 @@ impl Reviewer {
                 r.main_done = 0;
                 r.main_total = missing.len();
             }
-            (q, r.generation, path, turns)
+            (q, path, turns)
         };
         let qid = query.id.clone();
         let mut stream = engine
@@ -759,7 +943,7 @@ impl Reviewer {
             };
             {
                 let mut inner = self.inner.lock().await;
-                let Some(r) = inner.as_mut().filter(|r| r.generation == generation) else {
+                let Some(r) = inner.by_generation(generation) else {
                     return Ok(()); // review replaced
                 };
                 for (id, &t) in path.iter().zip(&turns) {
@@ -773,13 +957,7 @@ impl Reviewer {
             }
             self.emit().await;
         }
-        if let Some(r) = self
-            .inner
-            .lock()
-            .await
-            .as_mut()
-            .filter(|r| r.generation == generation)
-        {
+        if let Some(r) = self.inner.lock().await.by_generation(generation) {
             r.running.remove(&qid);
         }
         result
@@ -842,6 +1020,7 @@ mod tests {
                             current_player: to_move,
                         },
                         policy: None,
+                        human_policy: None,
                         ownership: q.include_ownership.then(|| vec![0.5; 81]),
                     }
                 })
@@ -1058,6 +1237,113 @@ mod tests {
         assert!(s.nodes.iter().all(|n| n.score_lead == Some(0.0)));
     }
 
+    async fn wait_for_ai(s: &Session, moves: usize) {
+        for _ in 0..500 {
+            let st = s.state().await.unwrap();
+            if st.move_number == moves && !st.thinking {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        panic!("the AI did not move");
+    }
+
+    fn point(x: u8, y: u8) -> Move {
+        Move::Play {
+            point: Point::new(x, y),
+        }
+    }
+
+    /// The fake AI always plays E5, so it can reply once per game.
+    #[tokio::test]
+    async fn the_game_review_follows_the_game_and_keeps_variations() {
+        let (r, _) = reviewer(fake()).await;
+        let s = r.session.clone();
+        s.new_game(crate::session::NewGame::default())
+            .await
+            .unwrap();
+        r.open_current_game(50).await.unwrap();
+        let st = done(&r).await;
+        assert_eq!((st.source, st.main_line.len()), (Source::Game, 1));
+        assert!(!st.unsaved.game);
+
+        // A variation at the start, then the real game goes on.
+        let own = r.play(point(2, 2)).await.unwrap();
+        assert!(own.unsaved.game);
+        r.goto(0).await.unwrap();
+        s.play(Point::new(6, 6)).await.unwrap();
+        wait_for_ai(&s, 2).await;
+        r.open_current_game(50).await.unwrap();
+        let st = done(&r).await;
+        assert_eq!(st.nodes[0].children.len(), 2, "variation kept");
+        assert_eq!(st.main_line.len(), 3, "the game is the main line");
+        assert_eq!(st.nodes[st.main_line[1]].gtp.as_deref(), Some("G3"));
+        assert!(st.main_line.iter().all(|&n| st.nodes[n].winrate.is_some()));
+        assert_eq!(st.cursor, st.main_line[2], "stays at the latest move");
+
+        // Moves taken back leave the review.
+        s.undo().await.unwrap();
+        let st = r.open_current_game(50).await.unwrap();
+        assert_eq!(st.nodes[0].children, vec![own.cursor]);
+        assert_eq!(st.cursor, 0);
+
+        // A new game gets a review of its own.
+        s.new_game(crate::session::NewGame::default())
+            .await
+            .unwrap();
+        assert!(!r.state().await.unwrap().unsaved.game, "an earlier game");
+        let st = r.open_current_game(50).await.unwrap();
+        assert_eq!(st.nodes.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn game_and_file_are_kept_side_by_side() {
+        let (r, _) = reviewer(fake()).await;
+        assert!(r.show_file().await.is_err(), "no file yet");
+        r.session
+            .new_game(crate::session::NewGame::default())
+            .await
+            .unwrap();
+        r.open_current_game(50).await.unwrap();
+        r.play(point(2, 2)).await.unwrap();
+        let tree = sgf::parse(GAME).unwrap().remove(0);
+        let st = r.open(tree, None, Some("a.sgf".into()), 50).await.unwrap();
+        assert_eq!(st.source, Source::File);
+        assert_eq!(
+            st.unsaved,
+            Unsaved {
+                game: true,
+                file: false
+            }
+        );
+        r.play(point(8, 8)).await.unwrap();
+
+        let st = r.open_current_game(50).await.unwrap();
+        assert_eq!((st.source, st.nodes.len()), (Source::Game, 2));
+        assert_eq!(st.open_file.as_deref(), Some("a.sgf"));
+        assert!(st.unsaved.file);
+        let st = r.show_file().await.unwrap();
+        assert_eq!(st.nodes.len(), 8, "the file's variation is still there");
+        let st = done(&r).await;
+        assert!(st.nodes[st.cursor].winrate.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_review_opened_before_katago_is_ready_catches_up() {
+        let s = Session::new(
+            Arc::new(Recorder::default()),
+            FeedbackConfig::default(),
+            Timing::default(),
+        );
+        let r = Reviewer::new(s.clone());
+        let tree = sgf::parse(GAME).unwrap().remove(0);
+        r.open(tree, None, None, 50).await.unwrap();
+        assert!(done(&r).await.nodes[0].winrate.is_none());
+        s.set_engine(Arc::new(fake())).await;
+        r.show_file().await.unwrap();
+        assert!(done(&r).await.nodes[0].winrate.is_some());
+    }
+
     #[test]
     fn dates_and_generated_comments() {
         let d = today();
@@ -1079,7 +1365,8 @@ mod tests {
             resource_dir: None,
             data_dir: std::env::temp_dir().join("kiai-live-test"),
         };
-        let cfg = crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu, None).unwrap();
+        let cfg =
+            crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu, None, false).unwrap();
         let kg = engine::KataGo::spawn(&cfg).unwrap();
         kg.wait_ready().await.unwrap();
         let rec = Arc::new(Recorder::default());

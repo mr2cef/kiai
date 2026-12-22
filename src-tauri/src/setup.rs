@@ -49,9 +49,10 @@ pub fn load_settings(config_dir: &Path) -> Option<EngineSettings> {
 }
 
 pub fn save_settings(config_dir: &Path, s: &EngineSettings) -> Result<(), String> {
-    std::fs::create_dir_all(config_dir).map_err(|e| e.to_string())?;
-    let text = toml::to_string(s).map_err(|e| e.to_string())?;
-    std::fs::write(config_dir.join(SETTINGS_FILE), text).map_err(|e| e.to_string())
+    let fail = |e: &dyn std::fmt::Display| format!("Could not save the engine settings ({e}).");
+    std::fs::create_dir_all(config_dir).map_err(|e| fail(&e))?;
+    let text = toml::to_string(s).map_err(|e| fail(&e))?;
+    std::fs::write(config_dir.join(SETTINGS_FILE), text).map_err(|e| fail(&e))
 }
 
 /// A pinned download.
@@ -92,10 +93,12 @@ pub struct VerifiedFile {
 impl VerifiedFile {
     pub fn create(dest: PathBuf) -> Result<Self, String> {
         if let Some(dir) = dest.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(dir)
+                .map_err(|e| format!("Could not create {} ({e}).", dir.display()))?;
         }
         let part = dest.with_extension("part");
-        let file = std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?;
+        let file = std::fs::File::create(&part)
+            .map_err(|e| format!("Could not create {} ({e}).", part.display()))?;
         Ok(VerifiedFile {
             part,
             dest,
@@ -108,7 +111,9 @@ impl VerifiedFile {
     pub fn write(&mut self, chunk: &[u8]) -> Result<(), String> {
         self.hasher.update(chunk);
         self.written += chunk.len() as u64;
-        self.file.write_all(chunk).map_err(|e| e.to_string())
+        self.file
+            .write_all(chunk)
+            .map_err(|e| format!("Could not write the download ({e})."))
     }
 
     /// Moves the file into place if its SHA-256 is `expected` (hex);
@@ -130,7 +135,7 @@ impl VerifiedFile {
             .collect();
         if let Err(e) = flushed {
             let _ = std::fs::remove_file(&part);
-            return Err(e.to_string());
+            return Err(format!("Could not write the download ({e})."));
         }
         if !got.eq_ignore_ascii_case(expected) {
             let _ = std::fs::remove_file(&part);
@@ -138,7 +143,8 @@ impl VerifiedFile {
                 "the download is damaged (checksum {got}, expected {expected}). Please try again."
             ));
         }
-        std::fs::rename(&part, &dest).map_err(|e| e.to_string())?;
+        std::fs::rename(&part, &dest)
+            .map_err(|e| format!("Could not move the download into place ({e})."))?;
         Ok(dest)
     }
 
@@ -335,7 +341,8 @@ mod tests {
             .await
             .unwrap();
         eprintln!("downloaded {last} bytes to {}", path.display());
-        let cfg = crate::paths::katago_config(&d, Backend::Cpu, Some(src.file_name())).unwrap();
+        let cfg =
+            crate::paths::katago_config(&d, Backend::Cpu, Some(src.file_name()), false).unwrap();
         assert_eq!(cfg.model, path, "the downloaded net is used");
         let kg = engine::KataGo::spawn(&cfg).unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(300), kg.wait_ready())

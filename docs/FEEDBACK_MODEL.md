@@ -125,6 +125,12 @@ volume = 1.0
 enabled = true
 sound = "stone"
 volume = 1.0
+
+[thinking]              # wait before the AI's reply, see ARCHITECTURE.md
+steps = [0, 2, 5, 10, 20, 30, 60, 120, 180]   # seconds
+exponent = 3.0
+opening_moves = 20
+variation = 0.3
 ```
 
 Validation: thresholds must increase, volumes must be in [0, 1], and unknown keys produce a warning (not a crash). An invalid file falls back to the default preset and shows a notice in the UI.

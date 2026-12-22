@@ -37,6 +37,8 @@ The Linux and Windows packages include KataGo and its neural net. The builds are
 | Signal for every grade (sound/visual), fully configurable per grade, custom sounds | ✓ |
 | Feedback modes: off / instant / delayed / teaching, presets, heartbeat, urgent cue | ✓ |
 | AI strength at every rank from 20k to 9d, or full strength | ✓ |
+| Human-like opponents from 20k to 9d, or in the style of past professionals | ✓ |
+| Response time: the AI answers obvious moves at once and thinks longer over difficult ones | ✓ |
 | First-start wizard: GPU or CPU, model download | ✓ |
 | Review: whole-game analysis of both players, score graph, next mistake, summary, territory overlay | ✓ |
 | Variations in the review, SGF open/save (variations and comments kept) | ✓ |

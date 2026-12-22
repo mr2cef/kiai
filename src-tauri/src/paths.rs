@@ -77,19 +77,16 @@ pub fn available_backends(d: &Dirs) -> Vec<Backend> {
 #[cfg(unix)]
 fn ensure_executable(bin: PathBuf, data_dir: &Path) -> Result<PathBuf, String> {
     use std::os::unix::fs::PermissionsExt;
-    let mode = std::fs::metadata(&bin)
-        .map_err(|e| e.to_string())?
-        .permissions()
-        .mode();
+    let fail = |e: std::io::Error| format!("Could not prepare KataGo to run ({e}).");
+    let mode = std::fs::metadata(&bin).map_err(fail)?.permissions().mode();
     if mode & 0o111 != 0 {
         return Ok(bin);
     }
     let dir = data_dir.join("bin");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(fail)?;
     let copy = dir.join(bin.file_name().unwrap_or_default());
-    std::fs::copy(&bin, &copy).map_err(|e| e.to_string())?;
-    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o755))
-        .map_err(|e| e.to_string())?;
+    std::fs::copy(&bin, &copy).map_err(fail)?;
+    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o755)).map_err(fail)?;
     Ok(copy)
 }
 
@@ -145,11 +142,13 @@ pub enum ConfigError {
 }
 
 /// Resolves everything needed to start KataGo, or explains what is missing.
-/// `model` is the net chosen in `engine.toml` (see `models::resolve`).
+/// `model` is the net chosen in `engine.toml` (see `models::resolve`). `human`
+/// also loads the human net, if it is installed.
 pub fn katago_config(
     d: &Dirs,
     backend: Backend,
     model: Option<&str>,
+    human: bool,
 ) -> Result<KataGoConfig, ConfigError> {
     let binary = find_binary(d, backend).ok_or_else(|| {
         ConfigError::NoBinary(match backend {
@@ -170,6 +169,7 @@ pub fn katago_config(
     Ok(KataGoConfig {
         binary,
         model,
+        human_model: human.then(|| crate::models::human_net(d)).flatten(),
         config,
         working_dir: Some(d.data_dir.clone()),
     })
@@ -178,6 +178,25 @@ pub fn katago_config(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn human_net_is_loaded_only_on_request() {
+        let d = dirs("human-net");
+        let r = d.resource_dir.clone().unwrap();
+        let human = crate::models::source(crate::models::HUMAN_ID)
+            .expect("pinned")
+            .file_name()
+            .to_string();
+        let cpu = format!("katago-cpu/{}", exe_name(SIDECAR_NAME));
+        for p in ["models/main.bin.gz", &format!("models/{human}"), &cpu] {
+            std::fs::create_dir_all(r.join(p).parent().unwrap()).unwrap();
+            std::fs::write(r.join(p), "x").unwrap();
+        }
+        let cfg = |human| katago_config(&d, Backend::Cpu, Some("main.bin.gz"), human).unwrap();
+        assert_eq!(cfg(false).human_model, None);
+        assert!(cfg(true).human_model.unwrap().ends_with(&human));
+        assert!(cfg(true).model.ends_with("main.bin.gz"));
+    }
 
     fn dirs(name: &str) -> Dirs {
         let root = std::env::temp_dir().join(format!("kiai-paths-{name}-{}", std::process::id()));

@@ -54,6 +54,8 @@ struct EngineInfo {
 struct EngineSlot {
     generation: AtomicU64,
     current: Mutex<Option<Arc<KataGo>>>,
+    /// KataGo also loads the human net: set by the first game that needs it.
+    with_human: AtomicBool,
     downloading: AtomicBool,
     /// Set by `cancel_download`; the running download stops.
     cancel: AtomicBool,
@@ -160,7 +162,22 @@ fn engine_info(state: State<'_, EngineInfoState>) -> Option<EngineInfo> {
 }
 
 #[tauri::command]
-async fn new_game(session: State<'_, Session>, options: NewGame) -> CmdResult<GameState> {
+async fn new_game(
+    app: AppHandle,
+    session: State<'_, Session>,
+    options: NewGame,
+) -> CmdResult<GameState> {
+    if options.strength.human_profile().is_some() {
+        if models::human_net(&dirs(&app)).is_none() {
+            return Err("Human-like opponents need the human net. Download it first.".into());
+        }
+        // KataGo cannot load a net while it runs, so it restarts once. The
+        // game starts right away; its queries wait for KataGo.
+        let slot = app.state::<EngineSlot>();
+        if !slot.with_human.swap(true, Ordering::SeqCst) {
+            let _ = start_engine(app.clone(), session.inner().clone()).await;
+        }
+    }
     session.new_game(options).await.map_err(err)
 }
 
@@ -177,6 +194,13 @@ async fn play(session: State<'_, Session>, x: u8, y: u8) -> CmdResult<()> {
 #[tauri::command]
 async fn pass(session: State<'_, Session>) -> CmdResult<()> {
     session.pass().await.map_err(err)
+}
+
+/// "Play now": ends the wait before the AI's reply.
+#[tauri::command]
+async fn hurry(session: State<'_, Session>) -> CmdResult<()> {
+    session.hurry().await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -225,12 +249,13 @@ async fn set_feedback_preset(
     session: State<'_, Session>,
     preset: Preset,
 ) -> CmdResult<FeedbackConfig> {
-    // Sound set and volume are a taste, not part of a preset: keep them.
+    // Sound set, volume and pacing are a taste, not part of a preset.
     let old = session.feedback().await;
     let config = FeedbackConfig {
         sound_set: old.sound_set,
         master_volume: old.master_volume,
         mute: old.mute,
+        thinking: old.thinking,
         ..FeedbackConfig::preset(preset)
     };
     save_feedback_config(app, session, config).await
@@ -323,10 +348,10 @@ async fn review_save(reviewer: State<'_, Reviewer>, path: String) -> CmdResult<R
     reviewer.save(&path).await.map_err(err)
 }
 
+/// Shows the opened SGF file again, after a look at the game.
 #[tauri::command]
-async fn review_close(reviewer: State<'_, Reviewer>) -> CmdResult<()> {
-    reviewer.close().await;
-    Ok(())
+async fn review_show_file(reviewer: State<'_, Reviewer>) -> CmdResult<ReviewState> {
+    reviewer.show_file().await.map_err(err)
 }
 
 fn dirs(app: &AppHandle) -> paths::Dirs {
@@ -374,7 +399,8 @@ fn models_info(app: &AppHandle) -> ModelsInfo {
 
 /// Downloads catalog net `id` (default: the standard net), with progress
 /// on `kiai://download`. Choosing it is a separate step
-/// (`apply_engine_settings`).
+/// (`apply_engine_settings`). The human net is loaded by the first game that
+/// needs it.
 #[tauri::command]
 async fn download_model(
     app: AppHandle,
@@ -404,6 +430,13 @@ async fn download_model(
     Ok(models_info(&app))
 }
 
+/// In the first-start wizard KataGo is not set up yet and starts later.
+fn restart_unless_first_start(app: &AppHandle, session: &Session) {
+    if !engine_settings(app).1 {
+        drop(start_engine(app.clone(), session.clone()));
+    }
+}
+
 /// Stops a running download.
 #[tauri::command]
 fn cancel_download(slot: State<'_, EngineSlot>) {
@@ -413,7 +446,8 @@ fn cancel_download(slot: State<'_, EngineSlot>) {
 /// Copies a net file the user picked into the app's nets.
 #[tauri::command]
 fn add_model(app: AppHandle, path: String) -> CmdResult<ModelsInfo> {
-    let file = models::add(&dirs(&app), std::path::Path::new(&path))?;
+    let d = dirs(&app);
+    let file = models::add(&d, std::path::Path::new(&path))?;
     log::info!("added net {file}");
     Ok(models_info(&app))
 }
@@ -433,6 +467,12 @@ fn remove_model(
         .as_deref()
         == Some(&file);
     models::remove(&d, &file)?;
+    // KataGo runs with the human net and it is gone: restart without it.
+    let human_gone = models::human_net(&d).is_none()
+        && app
+            .state::<EngineSlot>()
+            .with_human
+            .swap(false, Ordering::SeqCst);
     log::info!("removed net {file}");
     if settings.model.as_deref() == Some(file.as_str()) {
         settings.model = None;
@@ -440,8 +480,8 @@ fn remove_model(
             setup::save_settings(&config_dir(&app)?, &settings)?;
         }
     }
-    if was_active && !first_start {
-        start_engine(app.clone(), session.inner().clone());
+    if was_active || human_gone {
+        restart_unless_first_start(&app, session.inner());
     }
     Ok(models_info(&app))
 }
@@ -454,7 +494,7 @@ fn apply_engine_settings(
     settings: EngineSettings,
 ) -> CmdResult<()> {
     setup::save_settings(&config_dir(&app)?, &settings)?;
-    start_engine(app, session.inner().clone());
+    drop(start_engine(app, session.inner().clone()));
     Ok(())
 }
 
@@ -491,8 +531,11 @@ fn set_engine_info(app: &AppHandle, info: EngineInfo) {
     let _ = app.emit(ENGINE_EVENT, info);
 }
 
-/// (Re)starts KataGo with the saved backend and reports its status.
-fn start_engine(app: AppHandle, session: Session) {
+/// (Re)starts KataGo with the saved backend and reports its status. The
+/// receiver resolves once the session uses the new process, or fails if it
+/// could not start.
+fn start_engine(app: AppHandle, session: Session) -> tokio::sync::oneshot::Receiver<()> {
+    let (installed, wait) = tokio::sync::oneshot::channel();
     let slot = app.state::<EngineSlot>();
     let generation = slot.generation.fetch_add(1, Ordering::SeqCst) + 1;
     if let Some(old) = slot.current.lock().unwrap().take() {
@@ -501,6 +544,7 @@ fn start_engine(app: AppHandle, session: Session) {
     tauri::async_runtime::spawn(async move {
         let settings = engine_settings(&app).0;
         let backend = settings.backend;
+        let with_human = app.state::<EngineSlot>().with_human.load(Ordering::SeqCst);
         let model = models::resolve(&dirs(&app), settings.model.as_deref())
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
         let current = |app: &AppHandle| {
@@ -519,17 +563,19 @@ fn start_engine(app: AppHandle, session: Session) {
                 );
             }
         };
-        let cfg = match paths::katago_config(&dirs(&app), backend, settings.model.as_deref()) {
-            Ok(c) => c,
-            Err(e @ paths::ConfigError::NoModel) => {
-                report(&app, "setup", Some(e.to_string()));
-                return;
-            }
-            Err(e) => {
-                report(&app, "error", Some(e.to_string()));
-                return;
-            }
-        };
+        let cfg =
+            match paths::katago_config(&dirs(&app), backend, settings.model.as_deref(), with_human)
+            {
+                Ok(c) => c,
+                Err(e @ paths::ConfigError::NoModel) => {
+                    report(&app, "setup", Some(e.to_string()));
+                    return;
+                }
+                Err(e) => {
+                    report(&app, "error", Some(e.to_string()));
+                    return;
+                }
+            };
         log::info!(
             "starting KataGo ({backend:?}): {} with {}",
             cfg.binary.display(),
@@ -549,6 +595,7 @@ fn start_engine(app: AppHandle, session: Session) {
         *app.state::<EngineSlot>().current.lock().unwrap() = Some(kg.clone());
         let mut status = kg.subscribe_status();
         session.set_engine(kg.clone()).await;
+        let _ = installed.send(());
         let starting = match backend {
             Backend::Gpu => {
                 "Loading KataGo… (the first start tunes the GPU and can take a few minutes)"
@@ -570,6 +617,7 @@ fn start_engine(app: AppHandle, session: Session) {
             }
         }
     });
+    wait
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -591,7 +639,7 @@ pub fn run() {
             );
             app.manage(session.clone());
             app.manage(Reviewer::new(session.clone()));
-            start_engine(handle, session);
+            drop(start_engine(handle, session));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -601,6 +649,7 @@ pub fn run() {
             game_state,
             play,
             pass,
+            hurry,
             undo,
             resign,
             feedback_config,
@@ -624,7 +673,7 @@ pub fn run() {
             review_delete,
             review_promote,
             review_save,
-            review_close,
+            review_show_file,
             online::online_invite,
             online::online_cancel,
             online::online_join,

@@ -3,14 +3,16 @@
 #   src-tauri\binaries\katago-<target-triple>.exe   (Tauri sidecar naming)
 #   katago\<backend>\                                (full release incl. DLLs)
 #   katago\models\<net>.bin.gz
+#   katago\extras\<human net>.bin.gz            (-Human: for human-like opponents)
 #   katago\cpu\katago.exe + DLLs               (-Cpu: CPU build for the backend choice)
 #
-# Usage: scripts\fetch-katago.ps1 [-Backend opencl|eigen|eigenavx2|cuda] [-Model b18] [-NoModel] [-Cpu]
+# Usage: scripts\fetch-katago.ps1 [-Backend opencl|eigen|eigenavx2|cuda] [-Model b18] [-NoModel] [-Cpu] [-Human]
 param(
   [ValidateSet("opencl", "eigen", "eigenavx2", "cuda")] [string]$Backend = "opencl",
   [string]$Model = "b18",
   [switch]$NoModel,
-  [switch]$Cpu
+  [switch]$Cpu,
+  [switch]$Human
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
@@ -74,5 +76,10 @@ if ($Cpu) {
 if (-not $NoModel) {
   $m = Get-LockEntry "model-$Model"
   Get-Verified $m.Url $m.Sha (Join-Path "$KgDir\models" (Split-Path -Leaf $m.Url))
+}
+if ($Human) {
+  New-Item -ItemType Directory -Force -Path "$KgDir\extras" | Out-Null
+  $h = Get-LockEntry "model-human"
+  Get-Verified $h.Url $h.Sha (Join-Path "$KgDir\extras" (Split-Path -Leaf $h.Url))
 }
 Write-Host "done."

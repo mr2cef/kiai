@@ -4,7 +4,7 @@ Guidance for Claude Code (and humans) working in this repo. Keep this file short
 
 ## Project
 
-Kiai: a desktop app for playing Go against KataGo, with live per-move feedback. Read @docs/ARCHITECTURE.md before structural changes. Read @docs/FEEDBACK_MODEL.md before touching move grading or cues. Work follows the work packages in docs/DEVELOPMENT_PLAN.md (one WP per branch).
+Kiai: a desktop app for playing Go against KataGo, with live per-move feedback. Read @docs/ARCHITECTURE.md before structural changes. Read @docs/FEEDBACK_MODEL.md before touching move grading or cues. Read docs/UI_STRUCTURE.md before adding or moving a control. Work follows the work packages in docs/DEVELOPMENT_PLAN.md (one WP per branch).
 
 ## Stack
 
@@ -29,6 +29,7 @@ pnpm tauri build                                     # release bundle
 
 ## Rules
 
+- UI text is English only, for good: no translations, no language setting (issue #25).
 - Clippy on `-D warnings` also flags unused dependencies. Add a dependency only in the WP that uses it.
 - IMPORTANT: Go rules (captures, ko, scoring) live in the `go_core` crate and are pure, deterministic and unit-tested. Never call KataGo from `go_core`.
 - IMPORTANT: Never commit KataGo binaries or `.bin.gz` model files. They are fetched by `scripts/fetch-katago.*` and pinned with SHA-256 in `scripts/katago.lock`.
