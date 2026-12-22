@@ -59,7 +59,7 @@
     <small
       >{net.installed
         ? "For human-like opponents and past pros."
-        : "Human-like opponents and past pros need this extra net, trained on games between people. It runs on the processor, also when KataGo uses the graphics card."}</small
+        : "Human-like opponents and past pros need this extra net, trained on games between people. KataGo loads it with the first such game."}</small
     >
     {#if error}<small class="error">{error}</small>{/if}
   </span>

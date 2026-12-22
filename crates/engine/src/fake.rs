@@ -111,6 +111,7 @@ mod tests {
                 current_player: "B".into(),
             },
             policy: None,
+            human_policy: None,
             ownership: None,
         }
     }

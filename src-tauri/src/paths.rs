@@ -9,15 +9,13 @@
 //!   (AppImage), `<resources>/katago-cpu/`, dev
 //!   `katago/cpu/` (debug builds). Not available on macOS.
 //! - model: see `models.rs` (env override, the chosen net, the default)
-//! - config: the embedded `resources/analysis.cfg` (human net: `human.cfg`),
-//!   written to the app data dir
+//! - config: the embedded `resources/analysis.cfg`, written to the app data dir
 
 use crate::setup::Backend;
 use engine::{KataGoConfig, SIDECAR_NAME};
 use std::path::{Path, PathBuf};
 
 const ANALYSIS_CFG: &str = include_str!("../resources/analysis.cfg");
-const HUMAN_CFG: &str = include_str!("../resources/human.cfg");
 
 pub struct Dirs {
     pub exe_dir: Option<PathBuf>,
@@ -139,43 +137,20 @@ pub enum ConfigError {
     /// The first-start wizard offers the download.
     #[error("No KataGo neural net (*.bin.gz) is installed yet.")]
     NoModel,
-    #[error("Human-like opponents need the human net. Download it first.")]
-    NoHumanNet,
     #[error("{0}")]
     Io(String),
 }
 
 /// Resolves everything needed to start KataGo, or explains what is missing.
-/// `model` is the net chosen in `engine.toml` (see `models::resolve`).
+/// `model` is the net chosen in `engine.toml` (see `models::resolve`). `human`
+/// also loads the human net, if it is installed.
 pub fn katago_config(
     d: &Dirs,
     backend: Backend,
     model: Option<&str>,
+    human: bool,
 ) -> Result<KataGoConfig, ConfigError> {
-    let binary = binary_for(d, backend)?;
-    let model = crate::models::resolve(d, model).ok_or(ConfigError::NoModel)?;
-    write_config(d, binary, model, "analysis.cfg", ANALYSIS_CFG)
-}
-
-/// KataGo with the human net as its model, for the human-like opponents.
-///
-/// Always the CPU build, whatever the main KataGo runs on: one evaluation per
-/// reply is fast enough there, and loading a second net on the GPU (which
-/// starts with minutes of tuning) froze a computer with integrated graphics.
-/// macOS has only the Homebrew build.
-pub fn human_config(d: &Dirs) -> Result<KataGoConfig, ConfigError> {
-    let backend = if cfg!(target_os = "macos") {
-        Backend::Gpu
-    } else {
-        Backend::Cpu
-    };
-    let binary = binary_for(d, backend)?;
-    let model = crate::models::human_net(d).ok_or(ConfigError::NoHumanNet)?;
-    write_config(d, binary, model, "human.cfg", HUMAN_CFG)
-}
-
-fn binary_for(d: &Dirs, backend: Backend) -> Result<PathBuf, ConfigError> {
-    find_binary(d, backend).ok_or_else(|| {
+    let binary = find_binary(d, backend).ok_or_else(|| {
         ConfigError::NoBinary(match backend {
             Backend::Gpu => "KataGo was not found. macOS: run `brew install katago`. \
                  Developers: run scripts/fetch-katago.sh or set KIAI_KATAGO_BIN."
@@ -184,24 +159,17 @@ fn binary_for(d: &Dirs, backend: Backend) -> Result<PathBuf, ConfigError> {
                  Developers: run scripts/fetch-katago.sh --cpu or set KIAI_KATAGO_CPU_BIN."
                 .into(),
         })
-    })
-}
-
-fn write_config(
-    d: &Dirs,
-    binary: PathBuf,
-    model: PathBuf,
-    name: &str,
-    text: &str,
-) -> Result<KataGoConfig, ConfigError> {
+    })?;
+    let model = crate::models::resolve(d, model).ok_or(ConfigError::NoModel)?;
     let io = |e: std::io::Error| ConfigError::Io(e.to_string());
     std::fs::create_dir_all(&d.data_dir).map_err(io)?;
     let binary = ensure_executable(binary, &d.data_dir).map_err(ConfigError::Io)?;
-    let config = d.data_dir.join(name);
-    std::fs::write(&config, text).map_err(io)?;
+    let config = d.data_dir.join("analysis.cfg");
+    std::fs::write(&config, ANALYSIS_CFG).map_err(io)?;
     Ok(KataGoConfig {
         binary,
         model,
+        human_model: human.then(|| crate::models::human_net(d)).flatten(),
         config,
         working_dir: Some(d.data_dir.clone()),
     })
@@ -212,29 +180,22 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg(not(target_os = "macos"))]
-    fn human_net_runs_on_the_cpu_build_and_never_in_the_main_katago() {
-        let d = dirs("human-cpu");
+    fn human_net_is_loaded_only_on_request() {
+        let d = dirs("human-net");
         let r = d.resource_dir.clone().unwrap();
         let human = crate::models::source(crate::models::HUMAN_ID)
             .expect("pinned")
             .file_name()
             .to_string();
-        for p in ["models/main.bin.gz", &format!("models/{human}")] {
-            std::fs::create_dir_all(r.join("models")).unwrap();
+        let cpu = format!("katago-cpu/{}", exe_name(SIDECAR_NAME));
+        for p in ["models/main.bin.gz", &format!("models/{human}"), &cpu] {
+            std::fs::create_dir_all(r.join(p).parent().unwrap()).unwrap();
             std::fs::write(r.join(p), "x").unwrap();
         }
-        let cpu = r.join("katago-cpu").join(exe_name(SIDECAR_NAME));
-        std::fs::create_dir_all(cpu.parent().unwrap()).unwrap();
-        std::fs::write(&cpu, "x").unwrap();
-
-        let c = human_config(&d).unwrap();
-        assert_eq!(c.binary.file_name(), cpu.file_name());
-        assert!(c.model.ends_with(&human));
-        assert!(c.config.ends_with("human.cfg"));
-        let main = katago_config(&d, Backend::Cpu, None).unwrap();
-        assert!(!main.model.ends_with(&human));
-        assert!(main.config.ends_with("analysis.cfg"));
+        let cfg = |human| katago_config(&d, Backend::Cpu, Some("main.bin.gz"), human).unwrap();
+        assert_eq!(cfg(false).human_model, None);
+        assert!(cfg(true).human_model.unwrap().ends_with(&human));
+        assert!(cfg(true).model.ends_with("main.bin.gz"));
     }
 
     fn dirs(name: &str) -> Dirs {

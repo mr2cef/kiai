@@ -1020,6 +1020,7 @@ mod tests {
                             current_player: to_move,
                         },
                         policy: None,
+                        human_policy: None,
                         ownership: q.include_ownership.then(|| vec![0.5; 81]),
                     }
                 })
@@ -1364,7 +1365,8 @@ mod tests {
             resource_dir: None,
             data_dir: std::env::temp_dir().join("kiai-live-test"),
         };
-        let cfg = crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu, None).unwrap();
+        let cfg =
+            crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu, None, false).unwrap();
         let kg = engine::KataGo::spawn(&cfg).unwrap();
         kg.wait_ready().await.unwrap();
         let rec = Arc::new(Recorder::default());

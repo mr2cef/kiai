@@ -4,7 +4,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 ### Added
-- Human-like opponents (ADR 0009): play against KataGo's net trained on human games, from 20k to 9d, with modern or classic openings, or in the style of professionals from the 1850s to the 2020s. The net (99 MB) downloads on demand from the new-game form or Settings → Engine. It runs on the processor and only during such games, so it never loads the graphics card. The player line and saved games name the opponent, e.g. "Human-like 5k".
+- Human-like opponents (ADR 0009): play against KataGo's net trained on human games, from 20k to 9d, with modern or classic openings, or in the style of professionals from the 1850s to the 2020s. The net (99 MB) downloads on demand from the new-game form or Settings → Engine. The player line and saved games name the opponent, e.g. "Human-like 5k".
 - Response time: the AI answers obvious moves at once and takes longer over difficult ones, up to a limit set in the new-game form (Instant to 3 minutes). "Play now" or Space ends the wait.
 - The review of your game and an opened SGF file are kept side by side, also while you go on playing. The review of a running game follows it, and variations stay.
 

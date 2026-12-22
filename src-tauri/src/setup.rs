@@ -341,7 +341,8 @@ mod tests {
             .await
             .unwrap();
         eprintln!("downloaded {last} bytes to {}", path.display());
-        let cfg = crate::paths::katago_config(&d, Backend::Cpu, Some(src.file_name())).unwrap();
+        let cfg =
+            crate::paths::katago_config(&d, Backend::Cpu, Some(src.file_name()), false).unwrap();
         assert_eq!(cfg.model, path, "the downloaded net is used");
         let kg = engine::KataGo::spawn(&cfg).unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(300), kg.wait_ready())
