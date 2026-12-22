@@ -17,6 +17,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ### Fixed
 - English only: file dialogs, the text-field menu and the installers no longer follow the system language, except the Windows file dialogs. The right-click menu with "Reload" is gone outside text fields.
 
+### Known issues
+- On integrated graphics, starting the first game against a human-like opponent may freeze the computer while KataGo tunes itself for the graphics card. Seen on one AMD integrated chip (Renoir); the cause is likely but not proven. If your computer has integrated graphics, choose Settings → Engine → Processor first.
+
 ## [0.6.0] - 2026-12-21
 ### Added
 - The stone sound comes in five takes of a real stone (KaTrain's recordings, loudness-matched), so consecutive moves no longer sound identical. A capture is heard as stones being taken off the board.
