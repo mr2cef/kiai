@@ -96,6 +96,16 @@ Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 4
 
 `Session::start_online` runs the game on a link: the human's moves are sent, the friend's moves arrive through a reader task and are checked by `go_core`. KataGo only rates the human's moves (if feedback was agreed) and, on the host, counts; the guest takes the host's dead stones. `GameState.online` tells the UI (`host`, `feedback`, `connected`). The Tauri commands `online_invite`, `online_join`, `online_accept` and `online_cancel` are in `src-tauri/src/online.rs`.
 
+## Language
+
+Kiai is English only (issue #25). Parts that the system draws follow the system language unless told otherwise:
+
+- **Linux:** `main` restarts the process with `LANGUAGE=en` (via `exec`, as setting the variable in place would need `unsafe`) before GTK and WebKitGTK start, so file dialogs and the text-field menu are English. Number and character handling keep the system locale (KataGo still reads and writes decimal points).
+- **Windows:** WebView2 starts with `--lang=en-US` (`additionalBrowserArgs` in `tauri.conf.json`, which also has to repeat wry's default `--disable-features` list). The installers are English. The system file dialogs follow the Windows language; that is a known exception.
+- **macOS:** `src-tauri/Info.plist` declares English as the only localization, so system panels use English.
+- The web view's right-click menu is off outside text fields (`ui/src/lib/ui/contextmenu.ts`).
+- Our own errors start with an English sentence; a system message appears at most in brackets after it.
+
 ## The "single binary" question
 
 KataGo is C++ with GPU backends, so it cannot reasonably be linked into the Rust binary. The deliverable is therefore:

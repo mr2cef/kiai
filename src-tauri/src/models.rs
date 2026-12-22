@@ -303,12 +303,14 @@ pub fn add(d: &Dirs, from: &Path) -> Result<String, String> {
         ));
     }
     let dir = user_dir(d);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Could not create the folder for nets ({e})."))?;
     let dest = dir.join(&name);
     if installed(d).iter().any(|n| n.file == name) {
         return Err(format!("A net named {name} is already installed."));
     }
-    std::fs::copy(from, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+    std::fs::copy(from, &dest)
+        .map_err(|e| format!("Could not copy the net to {} ({e}).", dest.display()))?;
     Ok(name)
 }
 
@@ -321,7 +323,7 @@ pub fn remove(d: &Dirs, file: &str) -> Result<(), String> {
     if !net.removable() {
         return Err(format!("{} came with Kiai and stays.", net.label));
     }
-    std::fs::remove_file(&net.path).map_err(|e| e.to_string())
+    std::fs::remove_file(&net.path).map_err(|e| format!("Could not delete {} ({e}).", net.label))
 }
 
 #[cfg(test)]

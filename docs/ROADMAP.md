@@ -59,7 +59,6 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 ## Later
 - SGF editor: markup (TR/SQ/CR/MA/LB, arrows, lines), editing comments, move annotations (BM/TE …), NGF/GIB import, encoding detection for Asian charsets, reading KaTrain's `KT` analysis
 - Continue playing against the AI from any review position
-- i18n (en, de)
 - Online: reconnect after a dropped connection; a lobby for strangers (Nostr or iroh-gossip)
 - Online "intuition mode" (both players get the inverted signal)
 - Auto-update

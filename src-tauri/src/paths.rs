@@ -77,19 +77,16 @@ pub fn available_backends(d: &Dirs) -> Vec<Backend> {
 #[cfg(unix)]
 fn ensure_executable(bin: PathBuf, data_dir: &Path) -> Result<PathBuf, String> {
     use std::os::unix::fs::PermissionsExt;
-    let mode = std::fs::metadata(&bin)
-        .map_err(|e| e.to_string())?
-        .permissions()
-        .mode();
+    let fail = |e: std::io::Error| format!("Could not prepare KataGo to run ({e}).");
+    let mode = std::fs::metadata(&bin).map_err(fail)?.permissions().mode();
     if mode & 0o111 != 0 {
         return Ok(bin);
     }
     let dir = data_dir.join("bin");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(fail)?;
     let copy = dir.join(bin.file_name().unwrap_or_default());
-    std::fs::copy(&bin, &copy).map_err(|e| e.to_string())?;
-    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o755))
-        .map_err(|e| e.to_string())?;
+    std::fs::copy(&bin, &copy).map_err(fail)?;
+    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o755)).map_err(fail)?;
     Ok(copy)
 }
 

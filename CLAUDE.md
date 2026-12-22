@@ -29,6 +29,7 @@ pnpm tauri build                                     # release bundle
 
 ## Rules
 
+- UI text is English only, for good: no translations, no language setting (issue #25).
 - Clippy on `-D warnings` also flags unused dependencies. Add a dependency only in the WP that uses it.
 - IMPORTANT: Go rules (captures, ko, scoring) live in the `go_core` crate and are pure, deterministic and unit-tested. Never call KataGo from `go_core`.
 - IMPORTANT: Never commit KataGo binaries or `.bin.gz` model files. They are fetched by `scripts/fetch-katago.*` and pinned with SHA-256 in `scripts/katago.lock`.
