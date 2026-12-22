@@ -18,8 +18,6 @@ const READY_MARKER: &str = "ready to begin handling requests";
 pub struct KataGoConfig {
     pub binary: PathBuf,
     pub model: PathBuf,
-    /// KataGo's net trained on human games, loaded next to `model`.
-    pub human_model: Option<PathBuf>,
     pub config: PathBuf,
     /// Working directory (KataGo writes OpenCL tuning data under its home dir).
     pub working_dir: Option<PathBuf>,
@@ -118,9 +116,6 @@ impl KataGo {
             .arg(&cfg.config)
             .arg("-model")
             .arg(&cfg.model);
-        if let Some(human) = &cfg.human_model {
-            cmd.arg("-human-model").arg(human);
-        }
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

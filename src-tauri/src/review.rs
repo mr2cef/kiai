@@ -1020,7 +1020,6 @@ mod tests {
                             current_player: to_move,
                         },
                         policy: None,
-                        human_policy: None,
                         ownership: q.include_ownership.then(|| vec![0.5; 81]),
                     }
                 })

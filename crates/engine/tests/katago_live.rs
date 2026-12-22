@@ -41,7 +41,6 @@ fn config() -> KataGoConfig {
     KataGoConfig {
         binary,
         model,
-        human_model: None,
         config,
         working_dir: None,
     }

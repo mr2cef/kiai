@@ -114,7 +114,7 @@
 
   function humanChanged(m: ModelsInfo) {
     models = m;
-    ondone(); // KataGo already restarts
+    ondone(); // the new-game form offers the opponents
   }
 
   async function apply() {

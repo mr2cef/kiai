@@ -267,6 +267,8 @@ const PARTIAL_REPORT_SECS: f64 = 0.1;
 pub struct Session {
     inner: Arc<Mutex<Inner>>,
     engine: Arc<Mutex<Option<Arc<dyn Engine>>>>,
+    /// KataGo with the human net, only while an opponent needs it.
+    human_engine: Arc<Mutex<Option<Arc<dyn Engine>>>>,
     sink: Arc<dyn EventSink>,
     timing: Timing,
 }
@@ -296,6 +298,7 @@ impl Session {
                 ),
             })),
             engine: Arc::new(Mutex::new(None)),
+            human_engine: Arc::new(Mutex::new(None)),
             sink,
             timing,
         }
@@ -304,6 +307,11 @@ impl Session {
     /// Installs (or replaces) the analysis engine.
     pub async fn set_engine(&self, engine: Arc<dyn Engine>) {
         *self.engine.lock().await = Some(engine);
+    }
+
+    /// Installs the KataGo that runs the human net, or removes it.
+    pub async fn set_human_engine(&self, engine: Option<Arc<dyn Engine>>) {
+        *self.human_engine.lock().await = engine;
     }
 
     pub async fn feedback(&self) -> FeedbackConfig {
@@ -743,6 +751,9 @@ impl Session {
         if let Ok(e) = self.engine().await {
             e.terminate(id);
         }
+        if let Some(e) = self.human_engine.lock().await.as_ref() {
+            e.terminate(id);
+        }
     }
 
     /// Counts a game that ended by two passes: KataGo's ownership decides
@@ -954,10 +965,15 @@ impl Session {
     /// the rating of the player's move must not change.
     async fn human_policy(
         &self,
-        engine: &Arc<dyn Engine>,
         generation: u64,
         profile: &str,
     ) -> Result<Option<Vec<f64>>, SessionError> {
+        let missing = || {
+            SessionError::Engine(
+                "the human net is not running. Start a new game, or play against KataGo".into(),
+            )
+        };
+        let engine = self.human_engine.lock().await.clone().ok_or_else(missing)?;
         let query = {
             let mut inner = self.inner.lock().await;
             if inner.generation != generation {
@@ -975,15 +991,9 @@ impl Session {
             .await
             .map_err(failed)?
             .pop()
-            .and_then(|r| r.human_policy)
+            .and_then(|r| r.policy)
             .map(Some)
-            .ok_or_else(|| {
-                SessionError::Engine(
-                    "the human net is not loaded. Download it under Settings → Engine, \
-                     or start a game against KataGo"
-                        .into(),
-                )
-            })
+            .ok_or_else(missing)
     }
 
     /// Rates the human's last move (if any) and plays the AI's reply. In an
@@ -1180,7 +1190,7 @@ impl Session {
             .is_some_and(|m| m.mv.eq_ignore_ascii_case("pass"));
         let human_policy = match strength.human_profile() {
             Some(profile) if !kata_passes => {
-                match self.human_policy(&engine, generation, &profile).await? {
+                match self.human_policy(generation, &profile).await? {
                     Some(p) => Some(p),
                     None => return Ok(()), // superseded
                 }
@@ -1478,7 +1488,6 @@ mod tests {
                 current_player: to_move.into(),
             },
             policy: None,
-            human_policy: None,
             ownership: None,
         }
     }
@@ -1601,7 +1610,22 @@ mod tests {
 
     /// Fake KataGo with a human net that always plays A9 (or A8), and that
     /// would rather pass. `kata_passes`: KataGo's own best move is a pass.
-    fn human_fake(kata_passes: bool, loaded: bool) -> (FakeEngine, Arc<StdMutex<Vec<Query>>>) {
+    async fn human_session(
+        kata_passes: bool,
+        loaded: bool,
+    ) -> (Session, Arc<Recorder>, [QueryLog; 2]) {
+        let (main, main_log) = human_fake(kata_passes);
+        let (human, human_log) = human_fake(kata_passes);
+        let (s, rec) = session(main, Mode::Instant).await;
+        if loaded {
+            s.set_human_engine(Some(Arc::new(human))).await;
+        }
+        (s, rec, [main_log, human_log])
+    }
+
+    type QueryLog = Arc<StdMutex<Vec<Query>>>;
+
+    fn human_fake(kata_passes: bool) -> (FakeEngine, QueryLog) {
         let log = Arc::new(StdMutex::new(Vec::new()));
         let seen = log.clone();
         let engine = FakeEngine::new(move |q: &Query| {
@@ -1612,11 +1636,11 @@ mod tests {
                     r.move_infos[0].mv = "pass".into();
                 }
             }
-            if loaded && q.override_settings.is_some() {
+            if q.override_settings.is_some() {
                 let mut policy = vec![0.0; 82];
                 policy[q.moves.len() / 2 * 9] = 0.1;
                 policy[81] = 0.9;
-                out[0].human_policy = Some(policy);
+                out[0].policy = Some(policy);
             }
             Ok(out)
         });
@@ -1635,8 +1659,7 @@ mod tests {
 
     #[tokio::test]
     async fn human_like_opponent_plays_from_the_human_net() {
-        let (engine, log) = human_fake(false, true);
-        let (s, rec) = session(engine, Mode::Instant).await;
+        let (s, rec, [main, human]) = human_session(false, true).await;
         let st = s.new_game(human_5k()).await.unwrap();
         assert_eq!(st.opponent, "Human-like 5k");
         s.play(p(4, 4)).await.unwrap();
@@ -1646,10 +1669,9 @@ mod tests {
         assert_eq!(st.stones[0][0], Some(Color::White), "not KataGo's D4");
         assert!(rec.errors().is_empty());
 
-        // The rating query stays as it is; the reply has its own.
-        let log = log.lock().unwrap();
-        let (human, normal): (Vec<_>, Vec<_>) =
-            log.iter().partition(|q| q.override_settings.is_some());
+        // The main KataGo only rates; the reply comes from the other one.
+        let (normal, human) = (main.lock().unwrap(), human.lock().unwrap());
+        assert!(normal.iter().all(|q| q.override_settings.is_none()));
         assert_eq!(human.len(), 1);
         let over = human[0].override_settings.as_ref().unwrap();
         assert_eq!(over["humanSLProfile"], "rank_5k");
@@ -1660,8 +1682,7 @@ mod tests {
 
     #[tokio::test]
     async fn human_like_opponent_passes_when_katago_does() {
-        let (engine, _) = human_fake(true, true);
-        let (s, _) = session(engine, Mode::Instant).await;
+        let (s, _, _) = human_session(true, true).await;
         s.new_game(human_5k()).await.unwrap();
         s.play(p(4, 4)).await.unwrap();
         settle(&s).await;
@@ -1672,8 +1693,7 @@ mod tests {
 
     #[tokio::test]
     async fn missing_human_net_is_an_error_not_a_hang() {
-        let (engine, _) = human_fake(false, false);
-        let (s, rec) = session(engine, Mode::Instant).await;
+        let (s, rec, _) = human_session(false, false).await;
         s.new_game(human_5k()).await.unwrap();
         s.play(p(4, 4)).await.unwrap();
         settle(&s).await;
@@ -2308,25 +2328,40 @@ mod tests {
         assert!(rec.errors().is_empty(), "{:?}", rec.errors());
     }
 
-    async fn real_katago() -> (engine::KataGo, bool) {
+    /// The main KataGo and, if installed, the one with the human net.
+    struct Live {
+        main: Arc<engine::KataGo>,
+        human: Option<Arc<engine::KataGo>>,
+    }
+
+    async fn real_katago() -> Live {
         let dirs = crate::paths::Dirs {
             exe_dir: None,
             resource_dir: None,
             data_dir: std::env::temp_dir().join("kiai-live-test"),
         };
-        let cfg = crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu, None).unwrap();
-        let human = cfg.human_model.is_some();
-        let kg = engine::KataGo::spawn(&cfg).unwrap();
-        tokio::time::timeout(Duration::from_secs(600), kg.wait_ready())
-            .await
-            .unwrap()
-            .unwrap();
-        (kg, human)
+        async fn start(cfg: engine::KataGoConfig) -> Arc<engine::KataGo> {
+            let kg = engine::KataGo::spawn(&cfg).unwrap();
+            tokio::time::timeout(Duration::from_secs(600), kg.wait_ready())
+                .await
+                .unwrap()
+                .unwrap();
+            Arc::new(kg)
+        }
+        let main = crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu, None).unwrap();
+        let human = match crate::paths::human_config(&dirs) {
+            Ok(cfg) => Some(start(cfg).await),
+            Err(_) => None,
+        };
+        Live {
+            main: start(main).await,
+            human,
+        }
     }
 
     /// The move `strength` plays in `game`, chosen like in [`Session`].
     async fn choose(
-        kg: &engine::KataGo,
+        kg: &Live,
         game: &Game,
         strength: AiStrength,
         id: &str,
@@ -2340,7 +2375,11 @@ mod tests {
         if let Some(profile) = strength.human_profile() {
             q = Query::human(format!("{id}h"), game, &profile);
         }
-        let r = engine::collect_final(kg.analyze(q).unwrap())
+        let engine = match strength.human_profile() {
+            Some(_) => kg.human.as_ref().expect("human net missing"),
+            None => &kg.main,
+        };
+        let r = engine::collect_final(engine.analyze(q).unwrap())
             .await
             .unwrap()
             .remove(0);
@@ -2349,7 +2388,7 @@ mod tests {
                 ai_styles::pick_move(r.policy.as_ref().unwrap(), size, rank, rng)
             }
             AiStrength::Human { .. } | AiStrength::Pro { .. } => {
-                ai_styles::pick_human_move(r.human_policy.as_ref().unwrap(), size, rng)
+                ai_styles::pick_human_move(r.policy.as_ref().unwrap(), size, rng)
             }
             AiStrength::Full => match from_gtp(&r.best().unwrap().mv, size) {
                 Ok(Some(point)) => Move::Play { point },
@@ -2361,7 +2400,7 @@ mod tests {
     /// Average points lost per move when `strength` plays itself. The games
     /// run at the same time, so KataGo can batch them.
     async fn self_play_loss(
-        kg: &Arc<engine::KataGo>,
+        kg: &Arc<Live>,
         strength: AiStrength,
         size: u8,
         games: u64,
@@ -2386,7 +2425,9 @@ mod tests {
                 let q = Query::for_game(format!("{strength}-{size}-{g}-eval"), &game)
                     .turns((0..=n).collect())
                     .visits(100);
-                let evals = engine::collect_final(kg.analyze(q).unwrap()).await.unwrap();
+                let evals = engine::collect_final(kg.main.analyze(q).unwrap())
+                    .await
+                    .unwrap();
                 let lost: f64 = evals
                     .windows(2)
                     .map(|w| {
@@ -2424,7 +2465,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     #[ignore]
     async fn strength_levels_differ_in_self_play() {
-        let kg = Arc::new(real_katago().await.0);
+        let kg = Arc::new(real_katago().await);
         let mut levels = vec![AiStrength::Full];
         // A sample of the 29 ranks; neighbours are too close to tell apart
         // in a few games.
@@ -2461,9 +2502,7 @@ mod tests {
     }
 
     async fn human_ranks_in_order(size: u8, games: u64, moves: usize) {
-        let (kg, has_human) = real_katago().await;
-        assert!(has_human, "human net missing");
-        let kg = Arc::new(kg);
+        let kg = Arc::new(real_katago().await);
         let mut table = Vec::new();
         for rank in ["20k", "15k", "10k", "5k", "1d", "5d", "9d"] {
             table.push(self_play_loss(&kg, human(rank), size, games, moves).await);
@@ -2490,14 +2529,17 @@ mod tests {
 
     /// Issue #23: whole games against human-like opponents, with passes and
     /// the count. The other side is played by the human net too.
-    async fn full_game(kg: Arc<engine::KataGo>, size: u8, rank: &str) {
+    async fn full_game(kg: Arc<Live>, size: u8, rank: &str) {
         let rec = Arc::new(Recorder::default());
         let timing = Timing {
             ai_delay: Duration::ZERO,
         };
         let s = Session::new(rec.clone(), FeedbackConfig::default(), timing);
-        s.set_engine(Arc::new(Scoped(kg.clone(), format!("{size}-{rank}-"))))
-            .await;
+        let scoped =
+            |k: &Arc<engine::KataGo>| Arc::new(Scoped(k.clone(), format!("{size}-{rank}-")));
+        s.set_engine(scoped(&kg.main)).await;
+        let human_net = kg.human.as_ref().expect("human net missing");
+        s.set_human_engine(Some(scoped(human_net))).await;
         s.new_game(NewGame {
             size,
             visits: 50,
@@ -2546,15 +2588,19 @@ mod tests {
     /// `cargo test -p kiai -- --ignored human_games --nocapture`
     #[tokio::test(flavor = "multi_thread")]
     #[ignore]
-    async fn human_games_run_to_the_end() {
-        let (kg, has_human) = real_katago().await;
-        assert!(has_human, "human net missing");
-        let kg = Arc::new(kg);
-        let games: Vec<_> = [9u8, 19]
-            .into_iter()
-            .flat_map(|size| ["15k", "5k", "1d"].map(|rank| (size, rank)))
-            .map(|(size, rank)| tokio::spawn(full_game(kg.clone(), size, rank)))
-            .collect();
+    async fn human_games_on_9x9_run_to_the_end() {
+        human_games(9).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn human_games_on_19x19_run_to_the_end() {
+        human_games(19).await;
+    }
+
+    async fn human_games(size: u8) {
+        let kg = Arc::new(real_katago().await);
+        let games = ["15k", "5k", "1d"].map(|rank| tokio::spawn(full_game(kg.clone(), size, rank)));
         for g in games {
             g.await.unwrap();
         }

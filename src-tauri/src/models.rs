@@ -11,8 +11,8 @@
 //!    nets, or an absolute path
 //! 3. the catalog's default (`b18`) if installed, else the first net found
 //!
-//! The **human net** (`model-human`, ADR 0009) is an extra: KataGo loads it
-//! next to the main net for the human-like opponents. It is stored with the
+//! The **human net** (`model-human`, ADR 0009) is an extra: a second
+//! KataGo runs it for the human-like opponents. It is stored with the
 //! others (debug builds also look in `katago/extras`) but never listed or
 //! picked as the main net. `KIAI_HUMAN_MODEL` overrides it.
 //!
@@ -239,7 +239,7 @@ fn find_human(d: &Dirs) -> Option<(PathBuf, Origin)> {
         .find(|(p, _)| p.is_file())
 }
 
-/// The human net to load next to the main net, if it is installed.
+/// The human net, if it is installed.
 pub fn human_net(d: &Dirs) -> Option<PathBuf> {
     find_human(d).map(|(p, _)| p)
 }

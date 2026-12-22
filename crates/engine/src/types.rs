@@ -119,8 +119,9 @@ impl Query {
         self
     }
 
-    /// Asks for `humanPolicy`: how a person with `profile` (e.g. `rank_5k`)
-    /// would play the last position of `game`.
+    /// Asks the human net how a person with `profile` (e.g. `rank_5k`) would
+    /// play the last position of `game`; the answer is `policy`. Only for a
+    /// KataGo that runs the human net as its model.
     ///
     /// Unlike in an analysis, the recent moves count: people answer them.
     pub fn human(id: impl Into<String>, game: &Game, profile: &str) -> Self {
@@ -193,10 +194,6 @@ pub struct Response {
     /// Row-major, length N*N, then one entry for pass.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<Vec<f64>>,
-    /// Like `policy`, from the human net at the query's `humanSLProfile`
-    /// (needs `-human-model` and `includePolicy`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub human_policy: Option<Vec<f64>>,
     /// Row-major, length N*N, +1 = Black owns (with `BLACK` perspective).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ownership: Option<Vec<f64>>,

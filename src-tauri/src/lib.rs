@@ -8,7 +8,7 @@ mod session;
 mod setup;
 
 use coach::{Cue, FeedbackConfig, Grade, Preset};
-use engine::{EngineStatus, KataGo};
+use engine::{Engine, EngineStatus, KataGo};
 use go_core::Point;
 use models::ModelsInfo;
 use review::{ReviewState, Reviewer};
@@ -54,6 +54,8 @@ struct EngineInfo {
 struct EngineSlot {
     generation: AtomicU64,
     current: Mutex<Option<Arc<KataGo>>>,
+    /// A second KataGo with the human net, only while an opponent needs it.
+    human: Mutex<Option<Arc<KataGo>>>,
     downloading: AtomicBool,
     /// Set by `cancel_download`; the running download stops.
     cancel: AtomicBool,
@@ -165,10 +167,43 @@ async fn new_game(
     session: State<'_, Session>,
     options: NewGame,
 ) -> CmdResult<GameState> {
-    if options.strength.human_profile().is_some() && models::human_net(&dirs(&app)).is_none() {
-        return Err("Human-like opponents need the human net. Download it first.".into());
-    }
+    let human = if options.strength.human_profile().is_some() {
+        Some(human_engine(&app)?)
+    } else {
+        stop_human_engine(&app);
+        None
+    };
+    session
+        .set_human_engine(human.map(|e| e as Arc<dyn Engine>))
+        .await;
     session.new_game(options).await.map_err(err)
+}
+
+/// KataGo with the human net: the running one, or a new one. Queries wait
+/// until it has loaded (a few seconds).
+fn human_engine(app: &AppHandle) -> CmdResult<Arc<KataGo>> {
+    let slot = app.state::<EngineSlot>();
+    let mut human = slot.human.lock().unwrap();
+    if let Some(e) = human.as_ref()
+        && !matches!(&*e.subscribe_status().borrow(), EngineStatus::Dead(_))
+    {
+        return Ok(e.clone());
+    }
+    let cfg = paths::human_config(&dirs(app)).map_err(err)?;
+    log::info!(
+        "starting KataGo for the human net: {} with {}",
+        cfg.binary.display(),
+        cfg.model.display()
+    );
+    let e = Arc::new(KataGo::spawn(&cfg).map_err(err)?);
+    *human = Some(e.clone());
+    Ok(e)
+}
+
+fn stop_human_engine(app: &AppHandle) {
+    if let Some(e) = app.state::<EngineSlot>().human.lock().unwrap().take() {
+        e.shutdown();
+    }
 }
 
 #[tauri::command]
@@ -389,13 +424,12 @@ fn models_info(app: &AppHandle) -> ModelsInfo {
 
 /// Downloads catalog net `id` (default: the standard net), with progress
 /// on `kiai://download`. Choosing it is a separate step
-/// (`apply_engine_settings`), except for the human net: KataGo restarts
-/// with it at once.
+/// (`apply_engine_settings`). The human net starts with the first game that
+/// needs it.
 #[tauri::command]
 async fn download_model(
     app: AppHandle,
     slot: State<'_, EngineSlot>,
-    session: State<'_, Session>,
     id: Option<String>,
 ) -> CmdResult<ModelsInfo> {
     let id = id.unwrap_or_else(|| models::DEFAULT_ID.to_string());
@@ -418,14 +452,10 @@ async fn download_model(
     slot.downloading.store(false, Ordering::SeqCst);
     let path = result?;
     log::info!("downloaded model to {}", path.display());
-    if id == models::HUMAN_ID {
-        restart_unless_first_start(&app, session.inner());
-    }
     Ok(models_info(&app))
 }
 
-/// Loads a changed human net. In the first-start wizard KataGo is not set
-/// up yet and starts later.
+/// In the first-start wizard KataGo is not set up yet and starts later.
 fn restart_unless_first_start(app: &AppHandle, session: &Session) {
     if !engine_settings(app).1 {
         start_engine(app.clone(), session.clone());
@@ -440,13 +470,9 @@ fn cancel_download(slot: State<'_, EngineSlot>) {
 
 /// Copies a net file the user picked into the app's nets.
 #[tauri::command]
-fn add_model(app: AppHandle, session: State<'_, Session>, path: String) -> CmdResult<ModelsInfo> {
+fn add_model(app: AppHandle, path: String) -> CmdResult<ModelsInfo> {
     let d = dirs(&app);
-    let had_human = models::human_net(&d).is_some();
     let file = models::add(&d, std::path::Path::new(&path))?;
-    if !had_human && models::human_net(&d).is_some() {
-        restart_unless_first_start(&app, session.inner());
-    }
     log::info!("added net {file}");
     Ok(models_info(&app))
 }
@@ -465,7 +491,10 @@ fn remove_model(
         .active
         .as_deref()
         == Some(&file);
-    let had_human = models::human_net(&d).is_some();
+    let human = models::human_net(&d).is_some_and(|p| p.file_name().is_some_and(|n| *n == *file));
+    if human {
+        stop_human_engine(&app);
+    }
     models::remove(&d, &file)?;
     log::info!("removed net {file}");
     if settings.model.as_deref() == Some(file.as_str()) {
@@ -474,7 +503,7 @@ fn remove_model(
             setup::save_settings(&config_dir(&app)?, &settings)?;
         }
     }
-    if was_active || had_human != models::human_net(&d).is_some() {
+    if was_active {
         restart_unless_first_start(&app, session.inner());
     }
     Ok(models_info(&app))
