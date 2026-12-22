@@ -1,13 +1,16 @@
 <script module lang="ts">
-  export type Tab = "feedback" | "sound" | "appearance" | "engine";
+  export type Tab = "feedback" | "sound" | "appearance" | "engine" | "help";
 </script>
 
 <script lang="ts">
-  // The one settings dialog: Feedback · Sound · Appearance · Engine.
+  // The one settings dialog: Feedback · Sound · Appearance · Engine · Help.
   // Every change is saved at once; there is no Save button.
   import { api } from "../api";
   import { prefs } from "../theme/prefs.svelte";
+  import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
+  import ShortcutList from "../ui/ShortcutList.svelte";
+  import { isHelpKey, isTyping } from "../ui/shortcuts";
   import EnginePanel from "../setup/EnginePanel.svelte";
   import FeedbackTab from "./FeedbackTab.svelte";
   import SoundTab from "./SoundTab.svelte";
@@ -49,6 +52,7 @@
     { id: "sound", label: "Sound" },
     { id: "appearance", label: "Appearance" },
     { id: "engine", label: "Engine" },
+    { id: "help", label: "Help" },
   ];
 
   const DEPTHS = [
@@ -85,99 +89,96 @@
   }
 
   let setup = $state<SetupInfo | null>(null);
+  const loadSetup = () => api.setupInfo().then((s) => (setup = s), onerror);
   $effect(() => {
-    if (tab === "engine") api.setupInfo().then((s) => (setup = s), onerror);
+    if (tab === "engine") loadSetup();
   });
 
+  /** KataGo restarts: what was chosen is now in use. */
+  function engineApplied() {
+    loadSetup();
+    onengine();
+  }
+
+  /** `?` shows the shortcuts, and hides them again. */
   function onkey(e: KeyboardEvent) {
-    if (e.key === "Escape") {
-      // Handled: the review under the dialog must not close as well.
-      e.preventDefault();
-      onclose();
-    }
+    if (!isHelpKey(e) || isTyping(e)) return;
+    e.preventDefault();
+    if (tab === "help") onclose();
+    else tab = "help";
   }
 </script>
 
 <svelte:window onkeydown={onkey} />
 
-<div
-  class="backdrop"
-  role="presentation"
-  onclick={(e) => e.target === e.currentTarget && onclose()}
->
-  <div class="dialog settings" role="dialog" aria-label="Settings">
-    <nav aria-label="Settings sections">
-      <h2>Settings</h2>
-      {#each TABS as t (t.id)}
-        <button
-          class="tab"
-          aria-current={tab === t.id ? "page" : undefined}
-          onclick={() => (tab = t.id)}>{t.label}</button
-        >
-      {/each}
-      <span class="faint small version">Kiai {info.version}</span>
-    </nav>
+<Dialog title="Settings" width={960} bare {onclose}>
+  <nav aria-label="Settings sections">
+    <h2>Settings</h2>
+    {#each TABS as t (t.id)}
+      <button
+        class="tab"
+        aria-current={tab === t.id ? "page" : undefined}
+        onclick={() => (tab = t.id)}>{t.label}</button
+      >
+    {/each}
+    <span class="faint small version">Kiai {info.version}</span>
+  </nav>
 
-    <div class="content">
-      <header>
-        <h2>{TABS.find((t) => t.id === tab)?.label}</h2>
-        <button class="icon" onclick={onclose} aria-label="Close"
-          ><Icon name="close" size={18} /></button
-        >
-      </header>
-      <div class="body">
-        {#if tab === "feedback"}
-          <FeedbackTab
-            {config}
-            {info}
-            {save}
-            onpreset={choosePreset}
-            {onerror}
-          />
-        {:else if tab === "sound"}
-          <SoundTab {config} {info} {save} {onpickfile} {onerror} />
-        {:else if tab === "appearance"}
-          <AppearanceTab />
-        {:else}
-          <section>
-            <div class="setting">
-              <span
-                >Analysis depth <small
-                  >Deeper is more exact and slower. Used in games and reviews.</small
-                ></span
-              >
-              <div class="segmented" role="group" aria-label="Analysis depth">
-                {#each DEPTHS as d (d.visits)}
-                  <button
-                    aria-pressed={prefs.visits === d.visits}
-                    title={`${d.visits} visits per position`}
-                    onclick={() => (prefs.visits = d.visits)}>{d.label}</button
-                  >
-                {/each}
-              </div>
+  <div class="content">
+    <header>
+      <h2>{TABS.find((t) => t.id === tab)?.label}</h2>
+      <button
+        class="icon"
+        onclick={onclose}
+        aria-label="Close"
+        title="Close (Esc)"><Icon name="close" size={18} /></button
+      >
+    </header>
+    <div class="body">
+      {#if tab === "feedback"}
+        <FeedbackTab
+          {config}
+          {info}
+          {save}
+          onpreset={choosePreset}
+          {onerror}
+          onsounds={() => (tab = "sound")}
+        />
+      {:else if tab === "sound"}
+        <SoundTab {config} {info} {save} {onpickfile} {onerror} />
+      {:else if tab === "appearance"}
+        <AppearanceTab />
+      {:else if tab === "help"}
+        <ShortcutList />
+        <p class="faint small">Kiai {info.version}</p>
+      {:else}
+        <section>
+          <div class="setting">
+            <span
+              >Analysis depth <small
+                >Deeper is more exact and slower. Used in games and reviews.</small
+              ></span
+            >
+            <div class="segmented" role="group" aria-label="Analysis depth">
+              {#each DEPTHS as d (d.visits)}
+                <button
+                  aria-pressed={prefs.visits === d.visits}
+                  title={`${d.visits} visits per position`}
+                  onclick={() => (prefs.visits = d.visits)}>{d.label}</button
+                >
+              {/each}
             </div>
-          </section>
-          {#if setup}
-            <EnginePanel
-              info={setup}
-              {engine}
-              action="Apply and restart KataGo"
-              ondone={onengine}
-            />
-          {/if}
+          </div>
+        </section>
+        {#if setup}
+          <EnginePanel info={setup} {engine} ondone={engineApplied} />
         {/if}
-      </div>
+      {/if}
     </div>
   </div>
-</div>
+</Dialog>
 
 <style>
-  .settings {
-    width: min(960px, 100%);
-    height: min(680px, calc(100vh - 48px));
-    flex-direction: row;
-    overflow: hidden;
-  }
   nav {
     width: 190px;
     flex: none;

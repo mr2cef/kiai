@@ -186,7 +186,7 @@ async fn pass(session: State<'_, Session>) -> CmdResult<()> {
     session.pass().await.map_err(err)
 }
 
-/// "Play now": ends the AI's thinking time.
+/// "Play now": ends the wait before the AI's reply.
 #[tauri::command]
 async fn hurry(session: State<'_, Session>) -> CmdResult<()> {
     session.hurry().await;
@@ -338,10 +338,10 @@ async fn review_save(reviewer: State<'_, Reviewer>, path: String) -> CmdResult<R
     reviewer.save(&path).await.map_err(err)
 }
 
+/// Shows the opened SGF file again, after a look at the game.
 #[tauri::command]
-async fn review_close(reviewer: State<'_, Reviewer>) -> CmdResult<()> {
-    reviewer.close().await;
-    Ok(())
+async fn review_show_file(reviewer: State<'_, Reviewer>) -> CmdResult<ReviewState> {
+    reviewer.show_file().await.map_err(err)
 }
 
 fn dirs(app: &AppHandle) -> paths::Dirs {
@@ -659,7 +659,7 @@ pub fn run() {
             review_delete,
             review_promote,
             review_save,
-            review_close,
+            review_show_file,
             online::online_invite,
             online::online_cancel,
             online::online_join,

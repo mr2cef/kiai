@@ -18,8 +18,7 @@
     | "play"
     | "volume"
     | "mute"
-    | "menu"
-    | "back"
+    | "gear"
     | "download"
     | "trash";
   let { name, size = 16 }: { name: Name; size?: number } = $props();
@@ -44,8 +43,7 @@
     volume:
       "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11",
     mute: "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5M21 9.5l-5 5",
-    menu: "M4 7h16M4 12h16M4 17h16",
-    back: "M19 12H5M11 6l-6 6 6 6",
+    gear: "M12 8.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4M12 3.5v2.3M12 18.2v2.3M3.5 12h2.3M18.2 12h2.3M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18",
     download: "M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14",
     trash: "M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.5 10.5v5M13.5 10.5v5",
   };

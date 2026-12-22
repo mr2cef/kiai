@@ -23,8 +23,10 @@
     save: (change: (c: FeedbackConfig) => void, custom?: boolean) => void;
     onpreset: (p: Preset) => void;
     onerror: (e: unknown) => void;
+    /** Goes to the Sound section. */
+    onsounds: () => void;
   };
-  let { config, save, onpreset, onerror }: Props = $props();
+  let { config, save, onpreset, onerror, onsounds }: Props = $props();
 
   const PRESETS: { id: Preset; label: string; hint: string }[] = [
     {
@@ -112,10 +114,11 @@
       your changes to marks and sounds.
     </p>
   {:else}
-    <p class="faint small custom">
-      A preset sets marks and sounds together. Change what you hear under Sound.
-    </p>
+    <p class="faint small custom">A preset sets marks and sounds together.</p>
   {/if}
+  <button class="quiet sounds" onclick={onsounds}
+    >See the sounds of this preset →</button
+  >
 </section>
 
 <section>
@@ -306,6 +309,10 @@
 </details>
 
 <style>
+  .sounds {
+    align-self: flex-start;
+    margin-left: -14px;
+  }
   section {
     display: flex;
     flex-direction: column;

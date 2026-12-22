@@ -14,10 +14,8 @@
     engine: EngineInfo | null;
     /** Called after the choice was saved and the engine restarts. */
     ondone: () => void;
-    /** Label of the apply button. */
-    action?: string;
   };
-  let { info, engine, ondone, action = "Start KataGo" }: Props = $props();
+  let { info, engine, ondone }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   let backend = $state<Backend>(info.backend);
@@ -51,12 +49,11 @@
 
   let rows = $derived(netRows(models, backend));
   let current = $derived(rows.find((r) => r.file === selected) ?? null);
+  let wizard = $derived(info.firstStart || engine?.status === "setup");
   let changed = $derived(
-    backend !== info.backend ||
-      selected !== info.models.active ||
-      info.firstStart ||
-      engine?.status !== "ready",
+    backend !== info.backend || selected !== info.models.active,
   );
+  let canApply = $derived(!!current?.installed && !downloading && !busy);
 
   /** Nothing installed yet: offer the net that suits the backend. */
   function chooseBackend(b: Backend) {
@@ -138,6 +135,18 @@
 </script>
 
 <div class="engine">
+  {#if !wizard && current?.installed && (changed || engine?.status === "error")}
+    <div class="restart" role="status">
+      <span
+        >{changed
+          ? "Restart KataGo to use this."
+          : "KataGo is not running."}</span
+      >
+      <button class="primary" onclick={apply} disabled={!canApply}
+        >Restart</button
+      >
+    </div>
+  {/if}
   {#if engine?.status === "error" && engine.message}
     <p class="notice">
       {engine.message}
@@ -273,17 +282,16 @@
 
   {#if error}<p class="notice">{error}</p>{/if}
 
-  <div class="actions">
-    {#if current && !current.installed && !downloading}
-      <span class="faint small">Download the net first.</span>
-    {/if}
-    <button
-      class="primary"
-      onclick={apply}
-      disabled={!current?.installed || !!downloading || busy || !changed}
-      >{action}</button
-    >
-  </div>
+  {#if wizard}
+    <div class="actions">
+      {#if current && !current.installed && !downloading}
+        <span class="faint small">Download the net first.</span>
+      {/if}
+      <button class="primary" onclick={apply} disabled={!canApply}
+        >Start KataGo</button
+      >
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -412,6 +420,19 @@
     border: 1px solid var(--line-strong);
     color: var(--text-2);
     font-size: var(--fs-sm);
+  }
+  .restart {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 8px 8px 14px;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--raised);
   }
   .actions {
     display: flex;

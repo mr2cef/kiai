@@ -291,7 +291,8 @@ progress::-webkit-progress-value {
 .segmented button:hover:not(:disabled) {
   color: var(--text);
 }
-.segmented button[aria-pressed="true"] {
+.segmented button[aria-pressed="true"],
+.segmented button[aria-selected="true"] {
   background: var(--raised);
   color: var(--text);
   box-shadow: 0 0 0 1px var(--line-strong);

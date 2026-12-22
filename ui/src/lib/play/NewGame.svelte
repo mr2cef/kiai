@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The new-game form: board, colour and opponent; handicap on request.
+  // A game against the computer: opponent, board and response time. The
+  // dialog around it scrolls and holds the start button.
   import type { AiStrength, HumanNet, ModelsInfo, NewGame } from "../types";
   import HumanNetBox from "../setup/HumanNet.svelte";
   import { prefs } from "../theme/prefs.svelte";
@@ -13,7 +14,7 @@
     needsHumanNet,
     withKind,
   } from "./opponent";
-  import { shortTime, thinkingIndex, thinkingLabel } from "./thinking";
+  import { responseIndex, responseLabel, shortTime } from "./response";
 
   type Props = {
     opts: NewGame;
@@ -22,13 +23,11 @@
     humanNet: HumanNet | null;
     onmodels: (m: ModelsInfo) => void;
     levels: string[];
-    /** Steps of the thinking-time slider, in seconds. */
-    thinkingSteps: number[];
+    /** Steps of the response-time slider, in seconds. */
+    responseSteps: number[];
     sizes: number[];
-    ready: boolean;
     evenKomi: number;
     handicapKomi: number;
-    onstart: () => void;
   };
   let {
     opts = $bindable(),
@@ -36,60 +35,29 @@
     humanNet,
     onmodels,
     levels,
-    thinkingSteps,
+    responseSteps,
     sizes,
-    ready,
     evenKomi,
     handicapKomi,
-    onstart,
   }: Props = $props();
 
   let kind = $derived(kindOf(opponent));
   let needsNet = $derived(needsHumanNet(opponent));
   let missingNet = $derived(needsNet && !humanNet?.installed);
-  /** Human-like opponents and KataGo each keep their own thinking time. */
-  let thinkingSecs = $derived(
-    needsNet ? prefs.thinkingSecsHuman : prefs.thinkingSecs,
-  );
-  let thinkingAt = $derived(thinkingIndex(thinkingSteps, thinkingSecs));
-  let thinking = $derived(thinkingLabel(thinkingSteps[thinkingAt] ?? 0));
+  /** Human-like opponents and KataGo each keep their own response time. */
+  let secs = $derived(needsNet ? prefs.thinkingSecsHuman : prefs.thinkingSecs);
+  let at = $derived(responseIndex(responseSteps, secs));
+  let response = $derived(responseLabel(responseSteps[at] ?? 0));
 
-  function setThinking(index: number) {
-    if (needsNet) prefs.thinkingSecsHuman = thinkingSteps[index];
-    else prefs.thinkingSecs = thinkingSteps[index];
+  function setResponse(index: number) {
+    if (needsNet) prefs.thinkingSecsHuman = responseSteps[index];
+    else prefs.thinkingSecs = responseSteps[index];
   }
 </script>
 
-<div class="form">
+<section>
+  <h3>Opponent</h3>
   <div class="field">
-    <span class="label">Board</span>
-    <div class="segmented" role="group" aria-label="Board size">
-      {#each sizes as s (s)}
-        <button aria-pressed={opts.size === s} onclick={() => (opts.size = s)}
-          >{s}×{s}</button
-        >
-      {/each}
-    </div>
-  </div>
-
-  <div class="field">
-    <span class="label">You play</span>
-    <div class="segmented" role="group" aria-label="Your colour">
-      <button
-        aria-pressed={opts.human === "black"}
-        onclick={() => (opts.human = "black")}
-        ><span class="stone black"></span>Black</button
-      >
-      <button
-        aria-pressed={opts.human === "white"}
-        onclick={() => (opts.human = "white")}
-        ><span class="stone white"></span>White</button
-      >
-    </div>
-  </div>
-
-  <div class="field">
-    <span class="label">Opponent</span>
     <div class="segmented" role="group" aria-label="Opponent">
       {#each KINDS as k (k.id)}
         <button
@@ -160,64 +128,89 @@
       />
     </label>
   {/if}
+</section>
 
-  {#if thinkingSteps.length > 1}
+<section>
+  <h3>Board</h3>
+  <div class="field">
+    <span class="label">Size</span>
+    <div class="segmented" role="group" aria-label="Board size">
+      {#each sizes as s (s)}
+        <button aria-pressed={opts.size === s} onclick={() => (opts.size = s)}
+          >{s}×{s}</button
+        >
+      {/each}
+    </div>
+  </div>
+
+  <div class="field">
+    <span class="label">You play</span>
+    <div class="segmented" role="group" aria-label="Your colour">
+      <button
+        aria-pressed={opts.human === "black"}
+        onclick={() => (opts.human = "black")}
+        ><span class="stone black"></span>Black</button
+      >
+      <button
+        aria-pressed={opts.human === "white"}
+        onclick={() => (opts.human = "white")}
+        ><span class="stone white"></span>White</button
+      >
+    </div>
+  </div>
+  <label class="setting">
+    <span>Handicap <small>Stones for Black at the start</small></span>
+    <select bind:value={opts.handicap}>
+      <option value={0}>None · komi {evenKomi}</option>
+      {#each [2, 3, 4, 5, 6, 7, 8, 9] as h (h)}
+        <option value={h}>{h} stones · komi {handicapKomi}</option>
+      {/each}
+    </select>
+  </label>
+</section>
+
+{#if responseSteps.length > 1}
+  <section>
+    <h3>Response time</h3>
+    <p class="muted small">
+      Makes the game feel natural: like a person, your opponent answers obvious
+      moves at once and takes longer over difficult ones. You set the longest
+      wait.
+    </p>
     <div class="field">
       <span class="label"
-        >Thinking time <span class="value">{thinking}</span></span
+        >Longest wait <span class="value">{response}</span></span
       >
       <input
         type="range"
         min="0"
-        max={thinkingSteps.length - 1}
+        max={responseSteps.length - 1}
         step="1"
-        value={thinkingAt}
-        oninput={(e) => setThinking(Number(e.currentTarget.value))}
-        aria-label="Thinking time"
-        aria-valuetext={thinking}
-        title="The longest wait before a difficult move. Obvious moves stay quick."
+        value={at}
+        oninput={(e) => setResponse(Number(e.currentTarget.value))}
+        aria-label="Response time, longest wait"
+        aria-valuetext={response}
       />
       <div class="scale faint small">
         <span
-          >{thinkingSteps[0] === 0
+          >{responseSteps[0] === 0
             ? "Instant"
-            : shortTime(thinkingSteps[0])}</span
-        ><span>{shortTime(thinkingSteps[thinkingSteps.length - 1])}</span>
+            : shortTime(responseSteps[0])}</span
+        ><span>{shortTime(responseSteps[responseSteps.length - 1])}</span>
       </div>
     </div>
-  {/if}
-
-  <details open={opts.handicap > 0}>
-    <summary>Handicap</summary>
-    <label class="setting">
-      <span>Stones for Black</span>
-      <select bind:value={opts.handicap}>
-        <option value={0}>None · komi {evenKomi}</option>
-        {#each [2, 3, 4, 5, 6, 7, 8, 9] as h (h)}
-          <option value={h}>{h} stones · komi {handicapKomi}</option>
-        {/each}
-      </select>
-    </label>
-  </details>
-
-  <button
-    class="primary start"
-    onclick={onstart}
-    disabled={!ready || missingNet}
-  >
-    {missingNet
-      ? "Download the human net first"
-      : ready
-        ? "Start game"
-        : "Waiting for KataGo…"}
-  </button>
-</div>
+  </section>
+{/if}
 
 <style>
-  .form {
+  section {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 14px;
+  }
+  section + section {
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
   }
   .field {
     display: flex;
@@ -241,7 +234,7 @@
     padding: 0 6px;
   }
   .classic {
-    margin: -12px 0;
+    margin: -6px 0;
   }
   .scale {
     display: flex;
@@ -259,9 +252,5 @@
   .stone.white {
     background: #f2f0ea;
     box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25);
-  }
-  .start {
-    height: 44px;
-    margin-top: 4px;
   }
 </style>

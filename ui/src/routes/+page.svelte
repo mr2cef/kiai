@@ -1,24 +1,23 @@
 <script lang="ts">
-  // The play screen: the board, and a side panel with only what a game
-  // needs. Everything else is in the menu (☰) or in Settings.
+  // Kiai's two places, Play and Review, with the same bar on top. What goes
+  // where: docs/UI_STRUCTURE.md.
   import { onMount } from "svelte";
   import {
     api,
     onEngineInfo,
     onGameEvent,
     pickSgfToOpen,
+    pickSgfToSave,
     pickSoundFile,
   } from "$lib/api";
   import Review from "$lib/review/Review.svelte";
   import Settings, { type Tab } from "$lib/settings/Settings.svelte";
   import Setup from "$lib/setup/Setup.svelte";
   import Board from "$lib/board/Board.svelte";
-  import NewGameForm from "$lib/play/NewGame.svelte";
-  import Online from "$lib/play/Online.svelte";
-  import { defaultOpponent, needsHumanNet } from "$lib/play/opponent";
-  import Icon from "$lib/ui/Icon.svelte";
-  import Menu, { type MenuItem } from "$lib/ui/Menu.svelte";
-  import Shortcuts from "$lib/ui/Shortcuts.svelte";
+  import NewGameDialog from "$lib/play/NewGameDialog.svelte";
+  import { defaultOpponent, inWords, needsHumanNet } from "$lib/play/opponent";
+  import Dialog from "$lib/ui/Dialog.svelte";
+  import TopBar, { type Place } from "$lib/ui/TopBar.svelte";
   import { isHelpKey, isTyping } from "$lib/ui/shortcuts";
   import { GRADE_LABEL, formatLead, formatPercent } from "$lib/feedback/grades";
   import { gradeColor, prefs } from "$lib/theme/prefs.svelte";
@@ -60,12 +59,12 @@
     !!setup && (setup.firstStart || engine?.status === "setup"),
   );
   let opts = $state<NewGame>({
-    size: 9,
+    size: prefs.size,
     komi: 7.5,
-    human: "black",
+    human: prefs.color,
     visits: 200,
     strength: { type: "full" },
-    handicap: 0,
+    handicap: prefs.handicap,
     thinkingSecs: 0,
   });
   /** The captured stones are heard just after the stone lands. */
@@ -73,19 +72,19 @@
   /** Komi for even games; handicap games use 0.5. */
   const EVEN_KOMI = 7.5;
   const HANDICAP_KOMI = 0.5;
-  let mode = $state<"play" | "review">("play");
+  let mode = $state<Place>("play");
   let review = $state<ReviewState | null>(null);
   /** The opponent chosen in the form: the last one, else the default. */
   let picked = $state<AiStrength | null>(prefs.opponent);
   let humanNet = $derived(setup?.models.human ?? null);
   let opponent = $derived(picked ?? defaultOpponent(!!humanNet?.installed));
   let newGameOpen = $state(false);
-  let onlineOpen = $state(false);
   let confirmResign = $state(false);
-  let shortcutsOpen = $state(false);
+  /** Opening another file would lose the variations in this one. */
+  let confirmOpen = $state(false);
   /** A dialog has the keyboard: screen shortcuts stay quiet. */
   let dialogOpen = $derived(
-    settingsOpen || onlineOpen || newGameOpen || shortcutsOpen || setupRequired,
+    settingsOpen || newGameOpen || confirmOpen || setupRequired,
   );
 
   let ready = $derived(engine?.status === "ready");
@@ -105,32 +104,25 @@
   );
   let muted = $derived(!!feedback?.mute);
 
-  let menu = $derived<MenuItem[]>([
-    { label: "New game", keys: "Ctrl N", disabled: !game, run: startNewGame },
-    { label: "Play a friend online…", run: () => (onlineOpen = true) },
-    {
-      label: "Review this game",
-      disabled: !game || !ready,
-      run: reviewThisGame,
-    },
-    { label: "Open SGF file…", keys: "Ctrl O", disabled: !ready, run: openSgf },
-    "separator",
-    { label: "Settings", keys: "Ctrl ,", run: () => openSettings() },
-    {
-      label: "Keyboard shortcuts",
-      keys: "?",
-      run: () => (shortcutsOpen = true),
-    },
-  ]);
+  let running = $derived(!!game && !game.result && game.moveNumber > 0);
+  /** What a new game would end or lose. */
+  let newGameWarning = $derived(
+    [
+      running && "This ends the game you are playing.",
+      review?.unsaved.game &&
+        "The variations you tried in its review are not saved.",
+    ]
+      .filter(Boolean)
+      .join(" ") || null,
+  );
+  let baseName = $derived(review?.openFile?.split(/[\\/]/).pop() ?? null);
 
   function openSettings(tab: Tab = settingsTab) {
     settingsTab = tab;
     settingsOpen = true;
   }
 
-  function startNewGame() {
-    if (game) newGameOpen = true;
-  }
+  const openNewGame = () => (newGameOpen = true);
 
   async function setupDone() {
     try {
@@ -153,13 +145,16 @@
       const before = game?.moveNumber ?? 0;
       if (state.online && !game?.online) {
         // An online game just started (the friend accepted).
-        onlineOpen = false;
         newGameOpen = false;
         lastRated = null;
+        mode = "play";
       }
+      const changed =
+        state.moveNumber !== before || !!state.result !== !!game?.result;
       game = state;
       if (!state.result) confirmResign = false;
-      setHeartbeat(state.heartbeat);
+      if (mode === "play") setHeartbeat(state.heartbeat);
+      else if (changed && review?.source === "game") reviewGame();
       if (state.stoneSound?.sound) preload(state.stoneSound.sound);
       if (
         state.stoneSound &&
@@ -195,7 +190,7 @@
 
   onMount(() => {
     onAudioError(showError);
-    const unlisten = [onGameEvent(handle), onEngineInfo((i) => (engine = i))];
+    const unlisten = [onGameEvent(handle), onEngineInfo(engineChanged)];
     api.appInfo().then((i) => (info = i), showError);
     api.engineInfo().then((i) => i && (engine = i), showError);
     api.setupInfo().then((s) => (setup = s), showError);
@@ -208,15 +203,24 @@
       if (dialogOpen || isTyping(e)) return;
       if (isHelpKey(e)) {
         e.preventDefault();
-        shortcutsOpen = true;
+        openSettings("help");
+        return;
+      }
+      if (e.key === " " && mode === "play" && game?.canHurry && !onControl(e)) {
+        e.preventDefault();
+        hurry();
         return;
       }
       if (!(e.ctrlKey || e.metaKey)) return;
-      // Ctrl , works in review too; the rest belongs to the play screen.
-      const k: Record<string, () => void> =
-        mode === "play"
-          ? { z: undo, n: startNewGame, o: openSgf, ",": () => openSettings() }
-          : { ",": () => openSettings() };
+      const k: Record<string, () => void> = {
+        "1": toPlay,
+        "2": toReview,
+        n: openNewGame,
+        o: openSgf,
+        s: saveSgf,
+        ",": () => openSettings(),
+      };
+      if (mode === "play") k.z = undo;
       const run = k[e.key.toLowerCase()];
       if (run) {
         e.preventDefault();
@@ -243,46 +247,88 @@
         : prefs.thinkingSecs;
       game = await api.newGame($state.snapshot(opts));
       prefs.opponent = opts.strength;
+      prefs.size = opts.size;
+      prefs.color = opts.human;
+      prefs.handicap = opts.handicap;
       newGameOpen = false;
+      mode = "play";
     } catch (e) {
       showError(e);
     }
   }
 
-  function enterReview(r: ReviewState) {
-    review = r;
+  function toPlay() {
+    mode = "play";
+    if (game) setHeartbeat(game.heartbeat);
+  }
+
+  /** Shows a review. The game and a file each keep their own. */
+  async function showReview(get: () => Promise<ReviewState>) {
+    try {
+      review = await get();
+      mode = "review";
+      setHeartbeat(null);
+    } catch (e) {
+      showError(e);
+    }
+  }
+  const reviewGame = () =>
+    showReview(() => api.reviewCurrentGame(prefs.visits));
+  const reviewFile = () => showReview(api.reviewShowFile);
+
+  /** The Review tab: what was shown last, or that there is nothing yet. */
+  function toReview() {
+    if (review?.source === "file") return reviewFile();
+    if (game) return reviewGame();
     mode = "review";
     setHeartbeat(null);
   }
 
-  async function reviewThisGame() {
-    try {
-      enterReview(await api.reviewCurrentGame(prefs.visits));
-    } catch (e) {
-      showError(e);
-    }
+  function engineChanged(i: EngineInfo) {
+    const started = i.status === "ready" && engine?.status !== "ready";
+    engine = i;
+    // A review opened before KataGo was ready is analysed now.
+    if (started && mode === "review" && review) toReview();
   }
 
-  async function openSgf() {
-    if (!ready) return;
+  function openSgf() {
+    if (review?.unsaved.file) confirmOpen = true;
+    else chooseSgf();
+  }
+
+  async function chooseSgf() {
+    confirmOpen = false;
     const path = await pickSgfToOpen();
     if (!path) return;
-    try {
+    await showReview(async () => {
       const { review: r, games } = await api.reviewOpen(path, prefs.visits);
-      enterReview(r);
       if (games > 1)
         showError(`The file holds ${games} games; showing the first.`);
+      return r;
+    });
+  }
+
+  /** Saves what is on the board: the review shown, or the game so far. */
+  async function saveSgf() {
+    try {
+      let r = review;
+      if (mode === "play") {
+        if (!game) return showError("Nothing to save yet.");
+        r = await api.reviewCurrentGame(prefs.visits);
+      }
+      if (!r) return showError("Nothing to save yet.");
+      const path = await pickSgfToSave(
+        r.file ?? `kiai-${r.info.date ?? "game"}.sgf`,
+      );
+      review = path ? await api.reviewSave(path) : r;
     } catch (e) {
       showError(e);
     }
   }
 
-  async function leaveReview() {
-    mode = "play";
-    await api.reviewClose().catch(showError);
-    review = null;
-    if (game) setHeartbeat(game.heartbeat);
-  }
+  /** Space presses a focused button; it must not do two things. */
+  const onControl = (e: KeyboardEvent) =>
+    !!(e.target as HTMLElement | null)?.closest?.("button, summary, a");
 
   const play = (p: Point) => api.play(p).catch(showError);
   const pass = () => api.pass().catch(showError);
@@ -331,18 +377,47 @@
   }
 </script>
 
+{#snippet bar()}
+  <TopBar
+    place={mode}
+    {muted}
+    canMute={!!feedback}
+    onplace={(p) => (p === "play" ? toPlay() : toReview())}
+    onmute={toggleMute}
+    onsettings={() => openSettings()}
+  />
+  {#if !ready && engine?.status !== "error"}
+    <p class="faint small">{engineText(engine)}</p>
+  {/if}
+  {#if engine?.status === "error"}
+    <p class="notice">
+      {engine.message ?? engineText(engine)}
+      <button class="quiet" onclick={() => openSettings("engine")}
+        >Engine settings</button
+      >
+    </p>
+  {/if}
+{/snippet}
+
 <main>
   {#if mode === "review" && review}
     <Review
       {review}
       onupdate={(r) => (review = r)}
       onerror={showError}
-      onclose={leaveReview}
       paused={dialogOpen}
+      {bar}
+      onopen={openSgf}
+      onsave={saveSgf}
+      file={baseName}
+      hasGame={!!game}
+      {running}
+      ongame={reviewGame}
+      onfile={reviewFile}
     />
   {:else}
     <section class="stage">
-      {#if game}
+      {#if game && mode === "play"}
         <Board
           size={game.size}
           stones={game.stones}
@@ -371,34 +446,7 @@
     </section>
 
     <aside class="side">
-      <header class="bar">
-        <Menu items={menu} />
-        {#if !ready}
-          <span
-            class="engine"
-            class:bad={engine?.status === "error"}
-            title={engine?.message ?? ""}>{engineText(engine)}</span
-          >
-        {/if}
-        <button
-          class="icon"
-          onclick={toggleMute}
-          disabled={!feedback}
-          aria-pressed={muted}
-          aria-label={muted ? "Sound off" : "Sound on"}
-          title={muted ? "Sound off" : "Sound on"}
-          ><Icon name={muted ? "mute" : "volume"} size={18} /></button
-        >
-      </header>
-
-      {#if engine?.status === "error" && engine.message}
-        <p class="notice">
-          {engine.message}
-          <button class="quiet" onclick={() => openSettings("engine")}
-            >Engine settings</button
-          >
-        </p>
-      {/if}
+      {@render bar()}
       {#if info?.feedbackErrors.length}
         <p class="notice">
           feedback.toml has errors, using the defaults: {info.feedbackErrors.join(
@@ -407,7 +455,16 @@
         </p>
       {/if}
 
-      {#if game}
+      {#if mode === "review"}
+        <div class="empty">
+          <h2>Nothing to review yet</h2>
+          <p class="muted">
+            Your game appears here as soon as you start one. You can also open a
+            game record.
+          </p>
+          <button class="primary" onclick={openSgf}>Open SGF…</button>
+        </div>
+      {:else if game}
         <div class="players">
           {#each ["black", "white"] as const as c (c)}
             {@const turn = !game.result && game.toMove === c}
@@ -466,7 +523,7 @@
               {game.human === "black" ? game.capturesWhite : game.capturesBlack}
             </p>
             <div class="after">
-              <button class="primary" onclick={reviewThisGame} disabled={!ready}
+              <button class="primary" onclick={reviewGame}
                 >Review this game</button
               >
               {#if !online}
@@ -524,37 +581,39 @@
               </div>
             {:else}
               <div class="actions">
-                <button onclick={pass} disabled={!ghost}>Pass</button>
+                <button
+                  onclick={pass}
+                  disabled={!ghost}
+                  title={ghost ? undefined : "Wait for your turn"}>Pass</button
+                >
                 {#if !online}
-                  <button onclick={undo} disabled={game.moveNumber === 0}
-                    >Undo</button
+                  <button
+                    onclick={undo}
+                    disabled={game.moveNumber === 0}
+                    title={game.moveNumber === 0
+                      ? "No move to take back yet"
+                      : undefined}>Undo</button
                   >
                 {/if}
                 <button onclick={() => (confirmResign = true)}>Resign</button>
               </div>
             {/if}
           {/if}
-          <button
-            class:primary={!game.result}
-            onclick={() => (newGameOpen = true)}>New game</button
+          <button class:primary={!game.result} onclick={openNewGame}
+            >New game…</button
           >
         </div>
       {:else}
-        <div class="intro">
-          <h2>New game</h2>
-          <NewGameForm
-            bind:opts
-            bind:opponent={() => opponent, (o) => (picked = o)}
-            {humanNet}
-            onmodels={setupDone}
-            levels={info?.aiLevels ?? []}
-            thinkingSteps={feedback?.thinking.steps ?? []}
-            sizes={info?.boardSizes ?? [9, 13, 19]}
-            {ready}
-            evenKomi={EVEN_KOMI}
-            handicapKomi={HANDICAP_KOMI}
-            onstart={newGame}
-          />
+        <div class="empty">
+          <h2>No game yet</h2>
+          {#if prefs.opponent}
+            <p class="muted">
+              Last time: {inWords(prefs.opponent)} · {prefs.size}×{prefs.size} · you
+              played {prefs.color === "black" ? "Black" : "White"}
+            </p>
+          {/if}
+          <button class="primary" onclick={openNewGame}>New game…</button>
+          <p class="faint small">To look at a game record, go to Review.</p>
         </div>
       {/if}
     </aside>
@@ -565,49 +624,41 @@
   {/if}
 
   {#if newGameOpen}
-    <div
-      class="backdrop"
-      role="presentation"
-      onclick={(e) => e.target === e.currentTarget && (newGameOpen = false)}
-    >
-      <div class="dialog newgame" role="dialog" aria-label="New game">
-        <header>
-          <h2>New game</h2>
-          <button
-            class="icon"
-            onclick={() => (newGameOpen = false)}
-            aria-label="Close"><Icon name="close" size={18} /></button
-          >
-        </header>
-        <div class="newgame-body">
-          <NewGameForm
-            bind:opts
-            bind:opponent={() => opponent, (o) => (picked = o)}
-            {humanNet}
-            onmodels={setupDone}
-            levels={info?.aiLevels ?? []}
-            thinkingSteps={feedback?.thinking.steps ?? []}
-            sizes={info?.boardSizes ?? [9, 13, 19]}
-            {ready}
-            evenKomi={EVEN_KOMI}
-            handicapKomi={HANDICAP_KOMI}
-            onstart={newGame}
-          />
-        </div>
-      </div>
-    </div>
-  {/if}
-  {#if onlineOpen}
-    <Online
+    <NewGameDialog
+      bind:opts
+      bind:opponent={() => opponent, (o) => (picked = o)}
+      {humanNet}
+      onmodels={setupDone}
+      levels={info?.aiLevels ?? []}
+      responseSteps={feedback?.thinking.steps ?? []}
       sizes={info?.boardSizes ?? [9, 13, 19]}
+      {ready}
       visits={prefs.visits}
-      komi={EVEN_KOMI}
+      evenKomi={EVEN_KOMI}
+      handicapKomi={HANDICAP_KOMI}
+      warning={newGameWarning}
+      onstart={newGame}
       onerror={showError}
-      onclose={() => (onlineOpen = false)}
+      onclose={() => (newGameOpen = false)}
     />
   {/if}
-  {#if shortcutsOpen}
-    <Shortcuts onclose={() => (shortcutsOpen = false)} />
+  {#if confirmOpen}
+    <Dialog
+      title="Open another file?"
+      width={400}
+      onclose={() => (confirmOpen = false)}
+    >
+      <p>
+        Your changes to {baseName ?? "this game record"} are not saved and will be
+        lost.
+      </p>
+      <div class="confirm">
+        <button class="danger" onclick={chooseSgf}>Open without saving</button>
+        <button class="quiet" onclick={() => (confirmOpen = false)}
+          >Cancel</button
+        >
+      </div>
+    </Dialog>
   {/if}
   {#if setup && setupRequired}
     <Setup info={setup} {engine} ondone={setupDone} />
@@ -652,20 +703,6 @@
     background: var(--surface);
     border-left: 1px solid var(--line);
     overflow-y: auto;
-  }
-  .bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin: 0 -8px;
-  }
-  .engine {
-    font-size: var(--fs-sm);
-    color: var(--text-2);
-  }
-  .engine.bad {
-    color: var(--danger);
   }
   .notice {
     font-size: var(--fs-sm);
@@ -828,18 +865,13 @@
     height: 44px;
   }
 
-  .intro {
+  .empty {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 14px;
   }
-
-  .newgame {
-    width: min(420px, 100%);
-  }
-  .newgame-body {
-    padding: 4px 24px 24px;
-    overflow: auto;
+  .empty .primary {
+    height: 44px;
   }
 
   .toast {

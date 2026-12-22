@@ -158,6 +158,12 @@ export type PlayerSummary = {
 };
 
 export type ReviewState = {
+  /** The game on the play screen, or an SGF file. Both are kept. */
+  source: "game" | "file";
+  /** The open SGF file, also while the game is shown. */
+  openFile: string | null;
+  /** Variations that are not in a file yet. */
+  unsaved: { game: boolean; file: boolean };
   info: {
     size: number;
     komi: number;

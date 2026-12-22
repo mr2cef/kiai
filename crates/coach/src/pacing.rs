@@ -15,7 +15,7 @@ use std::time::Duration;
 /// `[thinking]` in `feedback.toml`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Thinking {
-    /// Choices of the "Thinking time" slider: the longest wait in seconds.
+    /// Choices of the "Response time" slider: the longest wait in seconds.
     pub steps: Vec<u32>,
     /// Higher = fewer moves count as difficult.
     pub exponent: f64,

@@ -5,7 +5,14 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 ### Added
 - Human-like opponents (ADR 0009): play against KataGo's net trained on human games, from 20k to 9d, with modern or classic openings, or in the style of professionals from the 1850s to the 2020s. The net (99 MB) downloads on demand from the new-game form or Settings → Engine. The player line and saved games name the opponent, e.g. "Human-like 5k".
-- Thinking time: the AI answers obvious moves at once and takes longer over difficult ones, up to a limit set in the new-game form (Instant to 3 minutes). "Play now" ends the wait.
+- Response time: the AI answers obvious moves at once and takes longer over difficult ones, up to a limit set in the new-game form (Instant to 3 minutes). "Play now" or Space ends the wait.
+- The review of your game and an opened SGF file are kept side by side, also while you go on playing. The review of a running game follows it, and variations stay.
+
+### Changed
+- No more ☰ menu: Play and Review are tabs at the top, next to mute and settings, and work the same in both places. New shortcuts: Ctrl 1 and Ctrl 2 switch, Ctrl S saves the game.
+- One "New game…" dialog for the computer and for a friend online. It scrolls on small windows, remembers your last choices, and asks before it ends a running game.
+- Settings: Engine shows a restart bar only after a change; keyboard shortcuts moved to the new Help section.
+- Every dialog closes with ✕, Esc and a click outside. Esc no longer leaves the review.
 
 ### Fixed
 - English only: file dialogs, the text-field menu and the installers no longer follow the system language, except the Windows file dialogs. The right-click menu with "Reload" is gone outside text fields.

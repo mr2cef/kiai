@@ -37,11 +37,11 @@ ui/               # SvelteKit (static adapter) + TS
   src/lib/theme/     # palette generator, UI preferences (localStorage)
   src/lib/board/     # SVG board (kaya, stones)
   src/lib/feedback/  # grade labels, cue playback
-  src/lib/play/      # new-game form, online invite/join dialog
+  src/lib/play/      # new-game dialog: computer or friend online
   src/lib/review/    # review screen, score graph
-  src/lib/settings/  # the settings dialog (Feedback, Sound, Appearance, Engine)
+  src/lib/settings/  # the settings dialog (Feedback, Sound, Appearance, Engine, Help)
   src/lib/setup/     # KataGo setup (first-start wizard, engine section, net list)
-  src/lib/ui/        # menu, icons
+  src/lib/ui/        # dialog, top bar, icons (UI_STRUCTURE.md)
 scripts/
   fetch-katago.sh / .ps1   # download + verify KataGo and model
   katago.lock              # pinned URLs + SHA-256
@@ -82,11 +82,11 @@ Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 4
 |---|---|---|---|---|---|---|---|---|---|
 | Points lost per move | 6.7 | 3.6 | 2.6 | 2.0 | 0.4 | 0.16 | 0.42 | 0.03 | 0.02 |
 
-### Thinking time
+### Response time
 
 KataGo spends the same effort on every position, so Kiai adds the wait itself (`coach::pacing`, issue #24):
 
-`wait = longest × (1 − p)^exponent × opening × chance`, never more than `longest`, the "Thinking time" the player picks (0 = instant, up to 3 min).
+`wait = longest × (1 − p)^exponent × opening × chance`, never more than `longest`, the "Response time" the player picks (0 = instant, up to 3 min).
 
 - `p` is how obvious the reply is: the policy share of KataGo's move at full strength, of the policy's **top** move for the rank levels (they often play an unlikely move by chance and would think longest about their worst moves).
 - The first moves are quicker, because many are equally good and the policy alone would call them difficult.
@@ -99,6 +99,7 @@ KataGo spends the same effort on every position, so Kiai adds the wait itself (`
 - `src-tauri/src/review.rs` uses that tree as the review tree, so comments, unknown properties and variations survive a save. Next to each node it stores KataGo's analysis of the position after it, with ownership.
 - Analysis runs per line in one query (`analyzeTurns`), and only for positions without an analysis. Opening a game analyses the main line with progress events. A new variation is usually one position.
 - Ratings, the summary and the graph are derived from the analyses when the state is built. The UI renders `ReviewState` (sent as a `review` event) and calls `review_*` commands.
+- The `Reviewer` keeps two reviews, the game on the play screen and one SGF file, and shows one of them (`ReviewState.source`). Opening the review of a running game again appends its new moves, drops moves that were taken back, and keeps the user's variations.
 - Handicap: `Game::with_setup` / `with_handicap` hold setup stones. KataGo gets them as `initialStones` + `initialPlayer`.
 - Not supported yet: setup stones after the root (`AB`/`AW`/`AE` in later nodes; the line stops there), non-square or other board sizes than 9/13/19.
 

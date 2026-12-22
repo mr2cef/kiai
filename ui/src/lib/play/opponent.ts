@@ -80,6 +80,20 @@ export function atLevel(
   return rank ? { type: "rank", rank } : { type: "full" };
 }
 
+/** The opponent in one line, for "Last time: …". */
+export function inWords(s: AiStrength): string {
+  switch (s.type) {
+    case "human":
+      return `Human-like ${s.rank}${s.classic ? ", classic" : ""}`;
+    case "pro":
+      return `Past pros, ${PERIODS.find((p) => p.year === s.year)?.label ?? s.year}`;
+    case "rank":
+      return `KataGo, about ${s.rank}`;
+    case "full":
+      return "KataGo, full strength";
+  }
+}
+
 /** Text next to the slider. */
 export function levelLabel(s: AiStrength): string {
   if (s.type === "full") return "Full strength";

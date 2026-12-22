@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   atLevel,
   defaultOpponent,
+  inWords,
   kindOf,
   levelIndex,
   levelLabel,
@@ -44,6 +45,11 @@ describe("opponent choices", () => {
       type: "full",
     });
     expect(levelLabel({ type: "rank", rank: "5k" })).toBe("About 5k");
+  });
+  it("names an opponent in one line", () => {
+    expect(inWords(human)).toBe("Human-like 10k, classic");
+    expect(inWords({ type: "pro", year: 1985 })).toBe("Past pros, 1980s");
+    expect(inWords({ type: "full" })).toBe("KataGo, full strength");
   });
   it("starts human-like once the net is there", () => {
     expect(defaultOpponent(true).type).toBe("human");

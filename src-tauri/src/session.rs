@@ -169,8 +169,19 @@ pub enum SessionError {
     Engine(String),
 }
 
+/// See [`Session::current_game`].
+pub(crate) struct CurrentGame {
+    pub id: u64,
+    pub game: Game,
+    pub human: Color,
+    pub opponent: String,
+}
+
 struct Inner {
     game: Option<Game>,
+    /// Counts the games played, so a review knows whether it is still about
+    /// this one.
+    game_id: u64,
     opts: NewGame,
     feedback: FeedbackConfig,
     /// Bumped by every action that invalidates running analyses.
@@ -265,6 +276,7 @@ impl Session {
         Session {
             inner: Arc::new(Mutex::new(Inner {
                 game: None,
+                game_id: 0,
                 opts: NewGame::default(),
                 feedback,
                 generation: 0,
@@ -310,10 +322,22 @@ impl Session {
         }
     }
 
-    /// The game in progress and its options (for the review).
-    pub async fn game(&self) -> Option<(Game, NewGame)> {
+    pub(crate) async fn game_id(&self) -> u64 {
+        self.inner.lock().await.game_id
+    }
+
+    /// The game with what a review needs to know about it.
+    pub(crate) async fn current_game(&self) -> Option<CurrentGame> {
         let inner = self.inner.lock().await;
-        Some((inner.game.clone()?, inner.opts.clone()))
+        Some(CurrentGame {
+            id: inner.game_id,
+            game: inner.game.clone()?,
+            human: inner.opts.human,
+            opponent: match inner.online {
+                Some(_) => "Friend".into(),
+                None => inner.opts.strength.to_string(),
+            },
+        })
     }
 
     pub(crate) fn sink(&self) -> Arc<dyn EventSink> {
@@ -344,6 +368,7 @@ impl Session {
             inner.generation += 1;
             generation = inner.generation;
             inner.game = Some(game);
+            inner.game_id += 1;
             inner.opts = opts.clone();
             inner.ratings.clear();
             inner.count = None;
@@ -392,6 +417,7 @@ impl Session {
             inner.online_seq += 1;
             let id = inner.online_seq;
             inner.game = Some(game);
+            inner.game_id += 1;
             inner.opts = opts.clone();
             inner.ratings.clear();
             inner.count = None;
@@ -2494,7 +2520,7 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(5)).await;
                 continue;
             }
-            let (game, _) = s.game().await.unwrap();
+            let game = s.current_game().await.unwrap().game;
             let id = format!("me-{size}-{rank}-{}", st.move_number);
             // Pass when KataGo would, like the opponent.
             let kata = choose(&kg, &game, AiStrength::Full, &id, &mut rng).await;

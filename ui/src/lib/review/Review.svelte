@@ -2,8 +2,8 @@
   // Review screen (M3): the analysed game, its graph and summary. All logic
   // lives in Rust; this component renders `ReviewState` and calls the
   // review commands.
-  import { onMount } from "svelte";
-  import { api, pickSgfToSave } from "../api";
+  import { onMount, type Snippet } from "svelte";
+  import { api } from "../api";
   import Board from "../board/Board.svelte";
   import ScoreGraph from "./ScoreGraph.svelte";
   import Icon from "../ui/Icon.svelte";
@@ -18,11 +18,34 @@
     review: ReviewState;
     onupdate: (r: ReviewState) => void;
     onerror: (e: unknown) => void;
-    onclose: () => void;
     /** A dialog is open over the review: its keys stay quiet. */
     paused?: boolean;
+    /** The bar on top of the side panel, shared with the play screen. */
+    bar: Snippet;
+    onopen: () => void;
+    onsave: () => void;
+    /** Name of the open SGF file, also while the game is shown. */
+    file: string | null;
+    hasGame: boolean;
+    /** The game on the play screen is not over. */
+    running: boolean;
+    ongame: () => void;
+    onfile: () => void;
   };
-  let { review, onupdate, onerror, onclose, paused = false }: Props = $props();
+  let {
+    review,
+    onupdate,
+    onerror,
+    paused = false,
+    bar,
+    onopen,
+    onsave,
+    file,
+    hasGame,
+    running,
+    ongame,
+    onfile,
+  }: Props = $props();
 
   let showOwnership = $state(true);
   let showHint = $state(false);
@@ -94,12 +117,6 @@
     );
   }
 
-  async function saveAs() {
-    const name = review.file ?? `kiai-${review.info.date ?? "game"}.sgf`;
-    const path = await pickSgfToSave(name);
-    if (path) run(api.reviewSave(path));
-  }
-
   const side = (c: "black" | "white") =>
     `${c === "black" ? "Black" : "White"}${review.human === c ? " (you)" : ""}`;
 
@@ -117,7 +134,6 @@
         ArrowUp: () => mistake(-1),
         ArrowDown: () => mistake(1),
         p: () => run(api.reviewPass()),
-        Escape: onclose,
       };
       if (k[e.key]) {
         e.preventDefault();
@@ -146,18 +162,34 @@
 </section>
 
 <aside class="side">
-  <header>
-    <button
-      class="icon"
-      onclick={onclose}
-      aria-label="Back to playing"
-      title="Back to playing (Esc)"><Icon name="back" size={18} /></button
-    >
-    <h2 title={meta}>{title}</h2>
-    <button onclick={saveAs} title="Save as SGF"
-      ><Icon name="save" size={15} /> Save</button
-    >
-  </header>
+  {@render bar()}
+
+  <div class="head">
+    <h2 {title}>{title}</h2>
+    <p class="faint small">{meta}</p>
+    <div class="files">
+      <button onclick={onopen} title="Open SGF (Ctrl O)">Open SGF…</button>
+      <button onclick={onsave} title="Save SGF (Ctrl S)">Save SGF…</button>
+    </div>
+    {#if hasGame && (file || review.source === "file")}
+      <div class="segmented" role="group" aria-label="What to review">
+        <button aria-pressed={review.source === "game"} onclick={ongame}
+          >This game</button
+        >
+        <button
+          class="file"
+          aria-pressed={review.source === "file"}
+          title={file ?? undefined}
+          onclick={onfile}><span>{file ?? "SGF file"}</span></button
+        >
+      </div>
+    {/if}
+    {#if running && review.source === "game"}
+      <p class="faint small">
+        Your game is still running. Switch to Play to continue it.
+      </p>
+    {/if}
+  </div>
 
   {#if review.progress.running}
     <div class="progress">
@@ -358,19 +390,33 @@
     gap: 16px;
     min-height: 0;
     padding: 12px 20px 0;
+    overflow-y: auto;
     background: var(--surface);
     border-left: 1px solid var(--line);
   }
-  header {
+  .head {
     display: flex;
-    align-items: center;
+    flex-direction: column;
     gap: 8px;
-    margin-left: -8px;
   }
-  header h2 {
-    flex: 1;
-    min-width: 0;
+  .head h2 {
     font-size: var(--fs-md);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .files {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .segmented {
+    display: flex;
+  }
+  .segmented button {
+    min-width: 0;
+  }
+  .file span {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -395,8 +441,7 @@
     flex: 1;
   }
   .scroll {
-    flex: 1;
-    overflow-y: auto;
+    flex: 1 0 auto;
     display: flex;
     flex-direction: column;
     gap: 20px;

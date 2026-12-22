@@ -20,7 +20,7 @@ Below full strength, the AI looks at a random subset of moves and plays the one 
 
 5. **The net is an extra, downloaded on demand**, from the new-game form or Settings → Engine. It is pinned as `model-human` in `scripts/katago.lock` and stored with the other nets, but never listed or picked as the main net. Downloading or removing it restarts KataGo. `KIAI_HUMAN_MODEL` overrides the path.
 
-6. **Human-like is the default opponent once the net is installed.** Its thinking time is remembered separately (default "up to 10 s"), and its `humanPolicy` says how obvious a move is to a player of that rank.
+6. **Human-like is the default opponent once the net is installed.** Its response time is remembered separately (default "up to 10 s"), and its `humanPolicy` says how obvious a move is to a player of that rank.
 
 ## Consequences
 
