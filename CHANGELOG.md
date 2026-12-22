@@ -3,6 +3,8 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.7.0] - 2026-12-22
 ### Added
 - Human-like opponents (ADR 0009): play against KataGo's net trained on human games, from 20k to 9d, with modern or classic openings, or in the style of professionals from the 1850s to the 2020s. The net (99 MB) downloads on demand from the new-game form or Settings → Engine. The player line and saved games name the opponent, e.g. "Human-like 5k".
 - Response time: the AI answers obvious moves at once and takes longer over difficult ones, up to a limit set in the new-game form (Instant to 3 minutes). "Play now" or Space ends the wait.
@@ -111,7 +113,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Sounds: 58 CC0 recordings replace the synthesized cues; every cue, the heartbeat and the new stone-placement sound can use any of them (settings list with ▶ preview).
 - Fix: the feedback settings dialog crashed on open. Audio device errors are shown; Linux packages depend on the GStreamer good plugins.
 
-[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/mr2cef/kiai/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mr2cef/kiai/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/mr2cef/kiai/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mr2cef/kiai/compare/v0.3.0...v0.4.0
