@@ -75,6 +75,8 @@ pub struct GameState {
     pub stones: Vec<Vec<Option<Color>>>,
     pub to_move: Color,
     pub human: Color,
+    /// Name of the AI opponent, e.g. "Human-like 5k".
+    pub opponent: String,
     pub move_number: usize,
     pub last_move: Option<Point>,
     pub last_was_pass: bool,
@@ -919,6 +921,45 @@ impl Session {
         });
     }
 
+    /// Asks the human net how a person of `profile` would play the current
+    /// position. `None` if the turn was superseded.
+    ///
+    /// A query of its own: the human net should see the recent moves, while
+    /// the rating of the player's move must not change.
+    async fn human_policy(
+        &self,
+        engine: &Arc<dyn Engine>,
+        generation: u64,
+        profile: &str,
+    ) -> Result<Option<Vec<f64>>, SessionError> {
+        let query = {
+            let mut inner = self.inner.lock().await;
+            if inner.generation != generation {
+                return Ok(None);
+            }
+            inner.query_seq += 1;
+            let id = format!("h{}", inner.query_seq);
+            let game = inner.game.as_ref().ok_or(SessionError::NoGame)?;
+            let q = Query::human(id.clone(), game, profile);
+            inner.running_query = Some(id);
+            q
+        };
+        let failed = |e: engine::EngineError| SessionError::Engine(e.to_string());
+        engine::collect_final(engine.analyze(query).map_err(failed)?)
+            .await
+            .map_err(failed)?
+            .pop()
+            .and_then(|r| r.human_policy)
+            .map(Some)
+            .ok_or_else(|| {
+                SessionError::Engine(
+                    "the human net is not loaded. Download it under Settings → Engine, \
+                     or start a game against KataGo"
+                        .into(),
+                )
+            })
+    }
+
     /// Rates the human's last move (if any) and plays the AI's reply. In an
     /// online game it only rates; the friend replies.
     async fn ai_turn(
@@ -1106,8 +1147,28 @@ impl Session {
             return Ok(());
         }
 
-        // 6. AI reply: KataGo's best move, or a policy sample when weakened.
+        // 6. AI reply: KataGo's best move, a policy sample when weakened, or
+        //    a move from the human net. KataGo decides when to pass.
+        let kata_passes = after
+            .best()
+            .is_some_and(|m| m.mv.eq_ignore_ascii_case("pass"));
+        let human_policy = match strength.human_profile() {
+            Some(profile) if !kata_passes => {
+                match self.human_policy(&engine, generation, &profile).await? {
+                    Some(p) => Some(p),
+                    None => return Ok(()), // superseded
+                }
+            }
+            _ => None,
+        };
         let ai_choice = match (strength, after.policy.as_deref()) {
+            _ if human_policy.is_some() => {
+                let policy = human_policy.as_deref().unwrap_or_default();
+                match ai_styles::pick_human_move(policy, size, &mut ai_styles::Rng::new(seed)) {
+                    Move::Play { point } => Some(to_gtp(point, size)),
+                    Move::Pass => Some("pass".to_string()),
+                }
+            }
             (AiStrength::Rank { rank }, Some(policy)) => {
                 let mut rng = ai_styles::Rng::new(seed);
                 Some(match ai_styles::pick_move(policy, size, rank, &mut rng) {
@@ -1126,7 +1187,7 @@ impl Session {
         let think = coach::think_time(
             &feedback.thinking,
             longest,
-            coach::obviousness(strength, &after),
+            coach::obviousness(strength, &after, human_policy.as_deref()),
             n,
             size,
             &mut ai_styles::Rng::new(!seed),
@@ -1275,6 +1336,7 @@ fn snapshot(inner: &Inner) -> Option<GameState> {
         stones: game.board().rows(),
         to_move: game.to_move(),
         human: inner.opts.human,
+        opponent: inner.opts.strength.to_string(),
         move_number: game.move_count(),
         last_move,
         last_was_pass,
@@ -1390,6 +1452,7 @@ mod tests {
                 current_player: to_move.into(),
             },
             policy: None,
+            human_policy: None,
             ownership: None,
         }
     }
@@ -1508,6 +1571,89 @@ mod tests {
         assert_eq!(rated[0].move_number, 1);
         assert_eq!(st.ratings.len(), 1);
         assert!(rec.errors().is_empty());
+    }
+
+    /// Fake KataGo with a human net that always plays A9 (or A8), and that
+    /// would rather pass. `kata_passes`: KataGo's own best move is a pass.
+    fn human_fake(kata_passes: bool, loaded: bool) -> (FakeEngine, Arc<StdMutex<Vec<Query>>>) {
+        let log = Arc::new(StdMutex::new(Vec::new()));
+        let seen = log.clone();
+        let engine = FakeEngine::new(move |q: &Query| {
+            seen.lock().unwrap().push(q.clone());
+            let mut out = answers(q, 0.0, false);
+            if kata_passes {
+                for r in &mut out {
+                    r.move_infos[0].mv = "pass".into();
+                }
+            }
+            if loaded && q.override_settings.is_some() {
+                let mut policy = vec![0.0; 82];
+                policy[q.moves.len() / 2 * 9] = 0.1;
+                policy[81] = 0.9;
+                out[0].human_policy = Some(policy);
+            }
+            Ok(out)
+        });
+        (engine, log)
+    }
+
+    fn human_5k() -> NewGame {
+        NewGame {
+            strength: AiStrength::Human {
+                rank: "5k".parse().unwrap(),
+                classic: false,
+            },
+            ..NewGame::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn human_like_opponent_plays_from_the_human_net() {
+        let (engine, log) = human_fake(false, true);
+        let (s, rec) = session(engine, Mode::Instant).await;
+        let st = s.new_game(human_5k()).await.unwrap();
+        assert_eq!(st.opponent, "Human-like 5k");
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        let st = s.state().await.unwrap();
+        assert_eq!(st.move_number, 2);
+        assert_eq!(st.stones[0][0], Some(Color::White), "not KataGo's D4");
+        assert!(rec.errors().is_empty());
+
+        // The rating query stays as it is; the reply has its own.
+        let log = log.lock().unwrap();
+        let (human, normal): (Vec<_>, Vec<_>) =
+            log.iter().partition(|q| q.override_settings.is_some());
+        assert_eq!(human.len(), 1);
+        let over = human[0].override_settings.as_ref().unwrap();
+        assert_eq!(over["humanSLProfile"], "rank_5k");
+        assert_eq!(over["ignorePreRootHistory"], false);
+        assert!(human[0].include_policy);
+        assert!(normal.iter().all(|q| !q.include_policy));
+    }
+
+    #[tokio::test]
+    async fn human_like_opponent_passes_when_katago_does() {
+        let (engine, _) = human_fake(true, true);
+        let (s, _) = session(engine, Mode::Instant).await;
+        s.new_game(human_5k()).await.unwrap();
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        let st = s.state().await.unwrap();
+        assert_eq!(st.move_number, 2);
+        assert!(st.last_was_pass);
+    }
+
+    #[tokio::test]
+    async fn missing_human_net_is_an_error_not_a_hang() {
+        let (engine, _) = human_fake(false, false);
+        let (s, rec) = session(engine, Mode::Instant).await;
+        s.new_game(human_5k()).await.unwrap();
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        assert!(rec.errors()[0].contains("human net"), "{:?}", rec.errors());
+        // The move can be taken back and the game goes on.
+        assert_eq!(s.undo().await.unwrap().move_number, 0);
     }
 
     /// Session whose AI finds every reply difficult (`prior` 0.0), so a long
@@ -2136,26 +2282,123 @@ mod tests {
         assert!(rec.errors().is_empty(), "{:?}", rec.errors());
     }
 
+    async fn real_katago() -> (engine::KataGo, bool) {
+        let dirs = crate::paths::Dirs {
+            exe_dir: None,
+            resource_dir: None,
+            data_dir: std::env::temp_dir().join("kiai-live-test"),
+        };
+        let cfg = crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu, None).unwrap();
+        let human = cfg.human_model.is_some();
+        let kg = engine::KataGo::spawn(&cfg).unwrap();
+        tokio::time::timeout(Duration::from_secs(600), kg.wait_ready())
+            .await
+            .unwrap()
+            .unwrap();
+        (kg, human)
+    }
+
+    /// The move `strength` plays in `game`, chosen like in [`Session`].
+    async fn choose(
+        kg: &engine::KataGo,
+        game: &Game,
+        strength: AiStrength,
+        id: &str,
+        rng: &mut ai_styles::Rng,
+    ) -> Move {
+        let size = game.size();
+        let mut q = Query::for_game(format!("{id}k"), game)
+            .turns(vec![game.move_count()])
+            .visits(if strength == AiStrength::Full { 100 } else { 1 });
+        q.include_policy = strength.needs_policy();
+        if let Some(profile) = strength.human_profile() {
+            q = Query::human(format!("{id}h"), game, &profile);
+        }
+        let r = engine::collect_final(kg.analyze(q).unwrap())
+            .await
+            .unwrap()
+            .remove(0);
+        match strength {
+            AiStrength::Rank { rank } => {
+                ai_styles::pick_move(r.policy.as_ref().unwrap(), size, rank, rng)
+            }
+            AiStrength::Human { .. } | AiStrength::Pro { .. } => {
+                ai_styles::pick_human_move(r.human_policy.as_ref().unwrap(), size, rng)
+            }
+            AiStrength::Full => match from_gtp(&r.best().unwrap().mv, size) {
+                Ok(Some(point)) => Move::Play { point },
+                _ => Move::Pass,
+            },
+        }
+    }
+
+    /// Average points lost per move when `strength` plays itself. The games
+    /// run at the same time, so KataGo can batch them.
+    async fn self_play_loss(
+        kg: &Arc<engine::KataGo>,
+        strength: AiStrength,
+        size: u8,
+        games: u64,
+        moves: usize,
+    ) -> f64 {
+        let mut running = Vec::new();
+        for g in 0..games {
+            let kg = kg.clone();
+            running.push(tokio::spawn(async move {
+                let mut rng = ai_styles::Rng::new(g * 7919 + 1);
+                let mut game = Game::new(size, 7.0).unwrap();
+                while game.move_count() < moves && !game.is_over() {
+                    let id = format!("{strength}-{size}-{g}-{}", game.move_count());
+                    match choose(&kg, &game, strength, &id, &mut rng).await {
+                        Move::Play { point } => {
+                            game.play(point).unwrap();
+                        }
+                        Move::Pass => game.pass().unwrap(),
+                    }
+                }
+                let n = game.move_count();
+                let q = Query::for_game(format!("{strength}-{size}-{g}-eval"), &game)
+                    .turns((0..=n).collect())
+                    .visits(100);
+                let evals = engine::collect_final(kg.analyze(q).unwrap()).await.unwrap();
+                let lost: f64 = evals
+                    .windows(2)
+                    .map(|w| {
+                        let d = w[0].root_info.score_lead - w[1].root_info.score_lead;
+                        match w[0].root_info.to_move() {
+                            Color::Black => d.max(0.0),
+                            Color::White => (-d).max(0.0),
+                        }
+                    })
+                    .sum();
+                (lost, n)
+            }));
+        }
+        let (mut total, mut count) = (0.0, 0);
+        for r in running {
+            let (lost, n) = r.await.unwrap();
+            total += lost;
+            count += n;
+        }
+        let avg = total / count as f64;
+        eprintln!("{size}x{size} {strength}: {avg:.2} points lost per move ({count} moves)");
+        avg
+    }
+
+    fn human(rank: &str) -> AiStrength {
+        AiStrength::Human {
+            rank: rank.parse().unwrap(),
+            classic: false,
+        }
+    }
+
     /// WP 2.7 acceptance: each level self-plays 9x9 games; KataGo then
     /// measures the average point loss per move. Run with:
     /// `cargo test -p kiai -- --ignored strength_levels --nocapture`
     #[tokio::test(flavor = "multi_thread")]
     #[ignore]
     async fn strength_levels_differ_in_self_play() {
-        use engine::{Engine, collect_final};
-        let dirs = crate::paths::Dirs {
-            exe_dir: None,
-            resource_dir: None,
-            data_dir: std::env::temp_dir().join("kiai-live-test"),
-        };
-        let kg = engine::KataGo::spawn(
-            &crate::paths::katago_config(&dirs, crate::setup::Backend::Gpu, None).unwrap(),
-        )
-        .unwrap();
-        kg.wait_ready().await.unwrap();
-        const GAMES: u64 = 4;
-        const MOVES: usize = 40;
-
+        let kg = Arc::new(real_katago().await.0);
         let mut levels = vec![AiStrength::Full];
         // A sample of the 29 ranks; neighbours are too close to tell apart
         // in a few games.
@@ -2166,57 +2409,7 @@ mod tests {
         );
         let mut table = Vec::new();
         for strength in levels {
-            let (mut total, mut count) = (0.0, 0usize);
-            for g in 0..GAMES {
-                let mut rng = ai_styles::Rng::new(g * 7919 + 1);
-                let mut game = Game::new(9, 7.0).unwrap();
-                while game.move_count() < MOVES && !game.is_over() {
-                    let q = Query::for_game(format!("s{}", game.move_count()), &game)
-                        .turns(vec![game.move_count()])
-                        .visits(if strength.needs_policy() { 1 } else { 100 });
-                    let q = Query {
-                        include_policy: strength.needs_policy(),
-                        ..q
-                    };
-                    let r = collect_final(kg.analyze(q).unwrap())
-                        .await
-                        .unwrap()
-                        .remove(0);
-                    let mv = match strength {
-                        AiStrength::Rank { rank } => {
-                            ai_styles::pick_move(r.policy.as_ref().unwrap(), 9, rank, &mut rng)
-                        }
-                        AiStrength::Full => match from_gtp(&r.best().unwrap().mv, 9) {
-                            Ok(Some(point)) => Move::Play { point },
-                            _ => Move::Pass,
-                        },
-                    };
-                    match mv {
-                        Move::Play { point } => {
-                            game.play(point).unwrap();
-                        }
-                        Move::Pass => game.pass().unwrap(),
-                    }
-                }
-                let n = game.move_count();
-                let q = Query::for_game("eval", &game)
-                    .turns((0..=n).collect())
-                    .visits(100);
-                let evals = collect_final(kg.analyze(q).unwrap()).await.unwrap();
-                for t in 0..n {
-                    let (a, b) = (&evals[t], &evals[t + 1]);
-                    let sign = if a.root_info.to_move() == Color::Black {
-                        1.0
-                    } else {
-                        -1.0
-                    };
-                    total += (sign * (a.root_info.score_lead - b.root_info.score_lead)).max(0.0);
-                    count += 1;
-                }
-            }
-            let avg = total / count as f64;
-            eprintln!("{strength:?}: {avg:.2} points lost per move ({count} moves)");
-            table.push(avg);
+            table.push(self_play_loss(&kg, strength, 9, 4, 40).await);
         }
         // table = [full, 20k, 15k, 10k, 5k, 1k, 3d, 6d, 9d]. Weaker levels
         // lose more; compare levels far enough apart to beat the noise.
@@ -2224,6 +2417,121 @@ mod tests {
         assert!(table[3] > table[5], "10k vs 1k: {table:?}");
         assert!(table[5] > table[8], "1k vs 9d: {table:?}");
         assert!(table[8] >= table[0], "9d vs full: {table:?}");
+    }
+
+    /// Issue #23: the human-like ranks are in the right order. Needs the
+    /// human net (`scripts/fetch-katago.sh --human`). Run with:
+    /// `cargo test -p kiai -- --ignored human_ranks --nocapture`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn human_ranks_are_in_order_on_9x9() {
+        human_ranks_in_order(9, 16, 40).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn human_ranks_are_in_order_on_19x19() {
+        human_ranks_in_order(19, 8, 120).await;
+    }
+
+    async fn human_ranks_in_order(size: u8, games: u64, moves: usize) {
+        let (kg, has_human) = real_katago().await;
+        assert!(has_human, "human net missing");
+        let kg = Arc::new(kg);
+        let mut table = Vec::new();
+        for rank in ["20k", "15k", "10k", "5k", "1d", "5d", "9d"] {
+            table.push(self_play_loss(&kg, human(rank), size, games, moves).await);
+        }
+        // Neighbours may swap by chance; two steps apart they must not.
+        for w in table.windows(3) {
+            assert!(w[0] > w[2], "{size}x{size}: {table:?}");
+        }
+    }
+
+    /// One KataGo for several sessions: every session counts its query ids
+    /// from 1, so each gets a prefix of its own.
+    struct Scoped(Arc<engine::KataGo>, String);
+
+    impl Engine for Scoped {
+        fn analyze(&self, mut q: Query) -> Result<engine::AnalysisStream, engine::EngineError> {
+            q.id = format!("{}{}", self.1, q.id);
+            self.0.analyze(q)
+        }
+        fn terminate(&self, id: &str) {
+            self.0.terminate(&format!("{}{id}", self.1));
+        }
+    }
+
+    /// Issue #23: whole games against human-like opponents, with passes and
+    /// the count. The other side is played by the human net too.
+    async fn full_game(kg: Arc<engine::KataGo>, size: u8, rank: &str) {
+        let rec = Arc::new(Recorder::default());
+        let timing = Timing {
+            ai_delay: Duration::ZERO,
+        };
+        let s = Session::new(rec.clone(), FeedbackConfig::default(), timing);
+        s.set_engine(Arc::new(Scoped(kg.clone(), format!("{size}-{rank}-"))))
+            .await;
+        s.new_game(NewGame {
+            size,
+            visits: 50,
+            strength: human(rank),
+            ..NewGame::default()
+        })
+        .await
+        .unwrap();
+        let mut rng = ai_styles::Rng::new(11);
+        let started = std::time::Instant::now();
+        let limit = usize::from(size) * usize::from(size) * 2;
+        loop {
+            let st = s.state().await.unwrap();
+            assert!(rec.errors().is_empty(), "{:?}", rec.errors());
+            assert!(st.move_number < limit, "{size}x{size} {rank} never ends");
+            if st.result.is_some() && !st.counting {
+                break;
+            }
+            if st.thinking || st.counting {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                continue;
+            }
+            let (game, _) = s.game().await.unwrap();
+            let id = format!("me-{size}-{rank}-{}", st.move_number);
+            // Pass when KataGo would, like the opponent.
+            let kata = choose(&kg, &game, AiStrength::Full, &id, &mut rng).await;
+            let mv = match kata {
+                Move::Pass => Move::Pass,
+                _ => choose(&kg, &game, human(rank), &id, &mut rng).await,
+            };
+            match mv {
+                Move::Play { point } => s.play(point).await.unwrap(),
+                Move::Pass => s.pass().await.unwrap(),
+            }
+        }
+        let st = s.state().await.unwrap();
+        eprintln!(
+            "{size}x{size} {rank}: {} moves, {:?}, counted: {}, {:.0} s",
+            st.move_number,
+            st.result,
+            st.ownership.is_some(),
+            started.elapsed().as_secs_f64()
+        );
+    }
+
+    /// `cargo test -p kiai -- --ignored human_games --nocapture`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn human_games_run_to_the_end() {
+        let (kg, has_human) = real_katago().await;
+        assert!(has_human, "human net missing");
+        let kg = Arc::new(kg);
+        let games: Vec<_> = [9u8, 19]
+            .into_iter()
+            .flat_map(|size| ["15k", "5k", "1d"].map(|rank| (size, rank)))
+            .map(|(size, rank)| tokio::spawn(full_game(kg.clone(), size, rank)))
+            .collect();
+        for g in games {
+            g.await.unwrap();
+        }
     }
 
     #[tokio::test]

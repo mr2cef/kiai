@@ -42,4 +42,4 @@ Kiai shipped one net (b18, ~98 MB) and used the first `*.bin.gz` it found. On sl
 - **List every net from katagotraining.org at runtime**: always current, but hundreds of near-identical entries, unverified hashes, and a network call to open the settings. Users who want a specific net can download it and add the file.
 - **Pick the net automatically from a benchmark**: KataGo's `benchmark` takes minutes and needs the GPU tuned first. A recommendation per backend plus a visible choice is simpler and honest.
 - **Ship all four nets**: the installer would grow by ~320 MB for nets most users never use.
-- **Human-like net (`b18c384nbt-humanv0`)**: interesting for rank-based play, but needs a different analysis config (`humanSLProfile`). Left for later.
+- **Human-like net (`b18c384nbt-humanv0`)**: interesting for rank-based play, but needs a different analysis config (`humanSLProfile`). Left for later (now ADR 0009).

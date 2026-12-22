@@ -53,15 +53,22 @@ pub const MAX_SECS: u32 = 600;
 /// Share of the wait that is left on the very first move.
 const FIRST_MOVE: f64 = 0.1;
 
-/// How obvious the reply is, 0..1.
+/// How obvious the reply is, 0..1. `human` is the human net's policy if a
+/// human-like opponent plays: it says what is obvious to a person of that
+/// rank.
 ///
 /// At full strength it is the policy share of KataGo's move. The weakened
-/// ranks often play an unlikely move by chance and would think longest about
-/// their worst moves, so there it is the share of the policy's top move.
-pub fn obviousness(strength: AiStrength, after: &Response) -> f64 {
-    let p = match (strength, after.policy.as_deref()) {
-        (AiStrength::Rank { .. }, Some(policy)) => policy.iter().copied().fold(0.0, f64::max),
-        _ => after.best().map_or(1.0, |m| m.prior),
+/// ranks and the human-like opponents often play an unlikely move by chance
+/// and would think longest about their worst moves, so there it is the share
+/// of the policy's top move.
+pub fn obviousness(strength: AiStrength, after: &Response, human: Option<&[f64]>) -> f64 {
+    let guide = match strength {
+        AiStrength::Rank { .. } => after.policy.as_deref(),
+        _ => human,
+    };
+    let p = match guide {
+        Some(policy) => policy.iter().copied().fold(0.0, f64::max),
+        None => after.best().map_or(1.0, |m| m.prior),
     };
     p.clamp(0.0, 1.0)
 }

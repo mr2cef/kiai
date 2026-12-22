@@ -96,12 +96,63 @@ pub enum AiStrength {
     Full,
     /// Policy sampling calibrated to roughly this rank.
     Rank { rank: Rank },
+    /// Plays like a person of this rank (KataGo's human net). `classic`:
+    /// in the opening style from before AlphaZero.
+    Human {
+        rank: Rank,
+        #[serde(default)]
+        classic: bool,
+    },
+    /// Plays like professionals around this year (KataGo's human net).
+    Pro { year: u16 },
 }
+
+/// Years the human net knows professional games from.
+pub const PRO_YEARS: std::ops::RangeInclusive<u16> = 1800..=2023;
 
 impl AiStrength {
     /// Whether the AI needs the raw policy (`includePolicy`).
     pub fn needs_policy(self) -> bool {
         matches!(self, AiStrength::Rank { .. })
+    }
+
+    /// KataGo's `humanSLProfile`, for opponents that need the human net.
+    pub fn human_profile(self) -> Option<String> {
+        match self {
+            AiStrength::Full | AiStrength::Rank { .. } => None,
+            AiStrength::Human { rank, classic } => {
+                // The human net knows 20k to 9d.
+                let rank = match rank {
+                    Rank::Kyu(k) => Rank::Kyu(k.min(WEAKEST_KYU)),
+                    dan => dan,
+                };
+                let style = if classic { "preaz" } else { "rank" };
+                Some(format!("{style}_{rank}"))
+            }
+            AiStrength::Pro { year } => {
+                let year = year.clamp(*PRO_YEARS.start(), *PRO_YEARS.end());
+                Some(format!("proyear_{year}"))
+            }
+        }
+    }
+}
+
+/// The opponent's name in the UI and in saved games.
+impl fmt::Display for AiStrength {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AiStrength::Full => f.write_str("KataGo"),
+            AiStrength::Rank { rank } => write!(f, "KataGo ({rank})"),
+            AiStrength::Human {
+                rank,
+                classic: false,
+            } => write!(f, "Human-like {rank}"),
+            AiStrength::Human {
+                rank,
+                classic: true,
+            } => write!(f, "Human-like {rank}, classic"),
+            AiStrength::Pro { year } => write!(f, "Pro style, around {year}"),
+        }
     }
 }
 
@@ -140,6 +191,11 @@ impl Rng {
     /// Uniform in `0..n` (`n > 0`).
     pub fn below(&mut self, n: usize) -> usize {
         (self.next_u64() % n as u64) as usize
+    }
+
+    /// Uniform in `0.0..1.0`.
+    pub fn unit(&mut self) -> f64 {
+        (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
     }
 }
 
@@ -183,6 +239,33 @@ pub fn pick_move(policy: &[f64], size: u8, rank: Rank, rng: &mut Rng) -> Move {
         .max_by(|&a, &b| at(a).total_cmp(&at(b)))
         .expect("n >= 1");
     to_move(best)
+}
+
+/// Chooses a move the way people of the profile do: at random, weighted by
+/// the human net's policy (same layout as in [`pick_move`]). Always taking
+/// the top move would be stronger than the rank.
+///
+/// Never passes while a move is left: the human net can pass too early, so
+/// the caller passes when KataGo's normal net does.
+pub fn pick_human_move(human_policy: &[f64], size: u8, rng: &mut Rng) -> Move {
+    let side = usize::from(size);
+    let weights = &human_policy[..human_policy.len().min(side * side)];
+    let total: f64 = weights.iter().filter(|w| **w > 0.0).sum();
+    if total <= 0.0 {
+        return Move::Pass;
+    }
+    let mut left = rng.unit() * total;
+    let mut choice = None;
+    for (i, &w) in weights.iter().enumerate().filter(|(_, w)| **w > 0.0) {
+        choice = Some(i);
+        left -= w;
+        if left < 0.0 {
+            break;
+        }
+    }
+    choice.map_or(Move::Pass, |i| Move::Play {
+        point: Point::new((i % side) as u8, (i / side) as u8),
+    })
 }
 
 #[cfg(test)]
@@ -256,6 +339,66 @@ mod tests {
         for w in avg.windows(2) {
             assert!(w[0] > w[1], "{ranks:?} must get stronger: {avg:?}");
         }
+    }
+
+    #[test]
+    fn human_opponents_name_their_profile() {
+        let human = |rank: &str, classic| AiStrength::Human {
+            rank: rank.parse().unwrap(),
+            classic,
+        };
+        for (s, profile, name) in [
+            (human("5k", false), Some("rank_5k"), "Human-like 5k"),
+            (
+                human("2d", true),
+                Some("preaz_2d"),
+                "Human-like 2d, classic",
+            ),
+            (human("25k", false), Some("rank_20k"), "Human-like 25k"),
+            (
+                AiStrength::Pro { year: 1985 },
+                Some("proyear_1985"),
+                "Pro style, around 1985",
+            ),
+            (
+                AiStrength::Pro { year: 2040 },
+                Some("proyear_2023"),
+                "Pro style, around 2040",
+            ),
+            (AiStrength::Full, None, "KataGo"),
+        ] {
+            assert_eq!(s.human_profile().as_deref(), profile);
+            assert_eq!(s.to_string(), name);
+        }
+        let json = r#"{"type":"human","rank":"5k"}"#;
+        assert_eq!(
+            serde_json::from_str::<AiStrength>(json).unwrap(),
+            human("5k", false)
+        );
+    }
+
+    #[test]
+    fn human_moves_follow_the_policy_shares() {
+        let mut policy = vec![-1.0; 82];
+        policy[3] = 0.6;
+        policy[40] = 0.2;
+        policy[7] = 0.0;
+        policy[81] = 0.2; // pass: never picked here
+        let mut rng = Rng::new(3);
+        let mut count = [0usize; 82];
+        for _ in 0..4000 {
+            count[index(pick_human_move(&policy, 9, &mut rng))] += 1;
+        }
+        assert_eq!(count[3] + count[40], 4000, "only legal, likely moves");
+        let share = count[3] as f64 / 4000.0;
+        assert!((share - 0.75).abs() < 0.03, "{share}");
+    }
+
+    #[test]
+    fn human_passes_only_without_a_move() {
+        let mut rng = Rng::new(3);
+        assert_eq!(pick_human_move(&[-1.0; 82], 9, &mut rng), Move::Pass);
+        assert_eq!(pick_human_move(&[], 9, &mut rng), Move::Pass);
     }
 
     #[test]

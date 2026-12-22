@@ -11,6 +11,11 @@
 //!    nets, or an absolute path
 //! 3. the catalog's default (`b18`) if installed, else the first net found
 //!
+//! The **human net** (`model-human`, ADR 0009) is an extra: KataGo loads it
+//! next to the main net for the human-like opponents. It is stored with the
+//! others (debug builds also look in `katago/extras`) but never listed or
+//! picked as the main net. `KIAI_HUMAN_MODEL` overrides it.
+//!
 //! Nets are found in `<resources>/models` (bundled with the installer, not
 //! removable), `<app data>/models` (downloaded or added) and, in debug builds,
 //! `katago/models` (from `scripts/fetch-katago.sh`).
@@ -61,6 +66,10 @@ const CATALOG: &[Entry] = &[
         recommended_for: None,
     },
 ];
+
+/// Lock id and download size of the human net.
+pub const HUMAN_ID: &str = "human";
+const HUMAN_SIZE_MB: u32 = 99;
 
 /// The net used when nothing else is chosen.
 pub const DEFAULT_ID: &str = "b18";
@@ -133,6 +142,18 @@ pub struct ModelsInfo {
     pub active: Option<String>,
     /// `KIAI_KATAGO_MODEL` is set and overrides the choice.
     pub env_override: bool,
+    pub human: HumanNet,
+}
+
+/// The extra net for the human-like opponents.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HumanNet {
+    pub id: &'static str,
+    pub file: String,
+    pub size_mb: u32,
+    pub installed: bool,
+    pub removable: bool,
 }
 
 fn file_name(p: &Path) -> String {
@@ -196,7 +217,34 @@ fn search_dirs(d: &Dirs) -> Vec<(PathBuf, Origin)> {
     dirs
 }
 
-/// Every net file found, first location wins for a file name. Sorted by
+fn is_human_net(file: &str) -> bool {
+    source(HUMAN_ID).is_some_and(|s| s.file_name() == file)
+}
+
+/// The human net and where it was found.
+fn find_human(d: &Dirs) -> Option<(PathBuf, Origin)> {
+    if let Some(p) = std::env::var_os("KIAI_HUMAN_MODEL") {
+        return Some((PathBuf::from(p), Origin::External));
+    }
+    let src = source(HUMAN_ID)?;
+    let mut dirs = search_dirs(d);
+    if cfg!(debug_assertions) {
+        dirs.push((
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../katago/extras"),
+            Origin::Dev,
+        ));
+    }
+    dirs.into_iter()
+        .map(|(dir, origin)| (dir.join(src.file_name()), origin))
+        .find(|(p, _)| p.is_file())
+}
+
+/// The human net to load next to the main net, if it is installed.
+pub fn human_net(d: &Dirs) -> Option<PathBuf> {
+    find_human(d).map(|(p, _)| p)
+}
+
+/// Every main net found, first location wins for a file name. Sorted by
 /// file name within a location, as before ADR 0008.
 pub fn installed(d: &Dirs) -> Vec<InstalledNet> {
     let mut nets: Vec<InstalledNet> = Vec::new();
@@ -207,7 +255,7 @@ pub fn installed(d: &Dirs) -> Vec<InstalledNet> {
         let mut files: Vec<PathBuf> = entries
             .flatten()
             .map(|e| e.path())
-            .filter(|p| is_net_file(p))
+            .filter(|p| is_net_file(p) && !is_human_net(&file_name(p)))
             .collect();
         files.sort();
         for p in files {
@@ -283,11 +331,22 @@ pub fn info(d: &Dirs, choice: Option<&str>) -> ModelsInfo {
         others,
         active: active.as_deref().map(file_name),
         env_override: std::env::var_os("KIAI_KATAGO_MODEL").is_some(),
+        human: {
+            let found = find_human(d);
+            HumanNet {
+                id: HUMAN_ID,
+                file: source(HUMAN_ID).map_or_else(String::new, |s| s.file_name().to_string()),
+                size_mb: HUMAN_SIZE_MB,
+                installed: found.is_some(),
+                removable: found.is_some_and(|(_, o)| o == Origin::User),
+            }
+        },
     }
 }
 
 /// Copies a net file chosen by the user into the app data dir and returns
-/// its file name. Checks that it is a gzip file with a KataGo name.
+/// its file name. Checks that it is a gzip file with a KataGo name. The
+/// human net is recognised by its name and becomes the human net.
 pub fn add(d: &Dirs, from: &Path) -> Result<String, String> {
     let name = file_name(from);
     if !(name.ends_with(".bin.gz") || name.ends_with(".txt.gz")) {
@@ -306,7 +365,9 @@ pub fn add(d: &Dirs, from: &Path) -> Result<String, String> {
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("Could not create the folder for nets ({e})."))?;
     let dest = dir.join(&name);
-    if installed(d).iter().any(|n| n.file == name) {
+    let known = installed(d).iter().any(|n| n.file == name)
+        || (is_human_net(&name) && human_net(d).is_some());
+    if known {
         return Err(format!("A net named {name} is already installed."));
     }
     std::fs::copy(from, &dest)
@@ -316,6 +377,14 @@ pub fn add(d: &Dirs, from: &Path) -> Result<String, String> {
 
 /// Deletes a downloaded or added net. Bundled nets stay.
 pub fn remove(d: &Dirs, file: &str) -> Result<(), String> {
+    if is_human_net(file) {
+        return match find_human(d) {
+            Some((path, Origin::User)) => std::fs::remove_file(path)
+                .map_err(|e| format!("Could not delete the human net ({e}).")),
+            Some(_) => Err("This human net was not downloaded by Kiai and stays.".into()),
+            None => Err("The human net is not installed.".into()),
+        };
+    }
     let net = installed(d)
         .into_iter()
         .find(|n| n.file == file)
@@ -443,5 +512,24 @@ mod tests {
         );
         assert!(remove(&d, "shipped.bin.gz").is_err());
         assert!(remove(&d, "nothing.bin.gz").is_err());
+    }
+
+    #[test]
+    fn human_net_is_an_extra_not_a_main_net() {
+        let d = dirs("human");
+        let human = source(HUMAN_ID).expect("pinned").file_name().to_string();
+        let file = put(&user_dir(&d), &human);
+        assert_eq!(human_net(&d), Some(file.clone()));
+        assert!(installed(&d).iter().all(|n| n.file != human));
+        let i = info(&d, None);
+        assert!(i.human.installed && i.human.removable);
+        assert!(i.others.iter().all(|n| n.file != human));
+        assert_ne!(i.active.as_deref(), Some(human.as_str()));
+        // Not even when engine.toml names it.
+        assert_ne!(resolve(&d, Some(&human)), Some(file.clone()));
+
+        remove(&d, &human).unwrap();
+        assert!(!file.exists());
+        assert!(remove(&d, &human).is_err(), "only Kiai's download");
     }
 }

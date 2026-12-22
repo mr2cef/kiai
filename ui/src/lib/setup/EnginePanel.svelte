@@ -5,6 +5,7 @@
   import { api, onDownloadProgress, pickNetFile } from "../api";
   import type { Backend, EngineInfo, ModelsInfo, SetupInfo } from "../types";
   import Icon from "../ui/Icon.svelte";
+  import HumanNet from "./HumanNet.svelte";
   import { initialNet, modelChoice, netRows } from "./nets";
   import { formatMb, percent } from "./progress";
 
@@ -112,6 +113,11 @@
     } catch (e) {
       error = String(e);
     }
+  }
+
+  function humanChanged(m: ModelsInfo) {
+    models = m;
+    ondone(); // KataGo already restarts
   }
 
   async function apply() {
@@ -257,6 +263,13 @@
       >
     </div>
   </section>
+
+  {#if !info.firstStart}
+    <section>
+      <h3>Extras</h3>
+      <HumanNet net={models.human} onchange={humanChanged} />
+    </section>
+  {/if}
 
   {#if error}<p class="notice">{error}</p>{/if}
 

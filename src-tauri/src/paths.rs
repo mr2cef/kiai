@@ -167,6 +167,7 @@ pub fn katago_config(
     Ok(KataGoConfig {
         binary,
         model,
+        human_model: crate::models::human_net(d),
         config,
         working_dir: Some(d.data_dir.clone()),
     })

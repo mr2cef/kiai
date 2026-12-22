@@ -15,7 +15,7 @@
   import Board from "$lib/board/Board.svelte";
   import NewGameForm from "$lib/play/NewGame.svelte";
   import Online from "$lib/play/Online.svelte";
-  import { opponentTag } from "$lib/play/opponent";
+  import { defaultOpponent, needsHumanNet } from "$lib/play/opponent";
   import Icon from "$lib/ui/Icon.svelte";
   import Menu, { type MenuItem } from "$lib/ui/Menu.svelte";
   import Shortcuts from "$lib/ui/Shortcuts.svelte";
@@ -31,6 +31,7 @@
     STONE_SOUNDS,
   } from "$lib/feedback/sounds";
   import type {
+    AiStrength,
     AppInfo,
     Color,
     EngineInfo,
@@ -74,10 +75,10 @@
   const HANDICAP_KOMI = 0.5;
   let mode = $state<"play" | "review">("play");
   let review = $state<ReviewState | null>(null);
-  /** "full" or a rank like "10k"; mapped to `opts.strength` on start. */
-  let opponent = $state("full");
-  /** The opponent of the game on the board (null: unknown, e.g. reload). */
-  let playing = $state<string | null>(null);
+  /** The opponent chosen in the form: the last one, else the default. */
+  let picked = $state<AiStrength | null>(prefs.opponent);
+  let humanNet = $derived(setup?.models.human ?? null);
+  let opponent = $derived(picked ?? defaultOpponent(!!humanNet?.installed));
   let newGameOpen = $state(false);
   let onlineOpen = $state(false);
   let confirmResign = $state(false);
@@ -234,15 +235,14 @@
     lastRated = null;
     confirmResign = false;
     try {
-      opts.strength =
-        opponent === "full"
-          ? { type: "full" }
-          : { type: "rank", rank: opponent };
+      opts.strength = $state.snapshot(opponent);
       opts.komi = opts.handicap >= 2 ? HANDICAP_KOMI : EVEN_KOMI;
       opts.visits = prefs.visits;
-      opts.thinkingSecs = prefs.thinkingSecs;
+      opts.thinkingSecs = needsHumanNet(opponent)
+        ? prefs.thinkingSecsHuman
+        : prefs.thinkingSecs;
       game = await api.newGame($state.snapshot(opts));
-      playing = opponent;
+      prefs.opponent = opts.strength;
       newGameOpen = false;
     } catch (e) {
       showError(e);
@@ -310,7 +310,7 @@
   }
 
   const name = (g: GameState, c: Color) =>
-    c === g.human ? "You" : g.online ? "Friend" : "KataGo";
+    c === g.human ? "You" : g.online ? "Friend" : g.opponent;
 
   function resultText(g: GameState): string {
     const r = g.result!;
@@ -413,13 +413,11 @@
             {@const turn = !game.result && game.toMove === c}
             <div class="player" class:turn>
               <span class="stone {c}"></span>
-              <span class="who">{name(game, c)}</span>
+              <span class="who" title={name(game, c)}>{name(game, c)}</span>
               {#if c !== game.human && online}
                 <span class="faint"
                   >{online.connected ? "online" : "offline"}</span
                 >
-              {:else if c !== game.human && opponentTag(playing)}
-                <span class="faint">{opponentTag(playing)}</span>
               {/if}
               <span class="state faint small">
                 {#if turn && c !== game.human && game.thinking}
@@ -502,7 +500,8 @@
           {/if}
           {#if !game.result && game.lastWasPass && game.toMove === game.human}
             <p class="small passed">
-              {online ? "Your friend" : "KataGo"} passed. Pass too to end the game.
+              {online ? "Your friend" : game.opponent} passed. Pass too to end the
+              game.
             </p>
           {/if}
           {#if online && !online.connected && !game.result}
@@ -545,7 +544,9 @@
           <h2>New game</h2>
           <NewGameForm
             bind:opts
-            bind:opponent
+            bind:opponent={() => opponent, (o) => (picked = o)}
+            {humanNet}
+            onmodels={setupDone}
             levels={info?.aiLevels ?? []}
             thinkingSteps={feedback?.thinking.steps ?? []}
             sizes={info?.boardSizes ?? [9, 13, 19]}
@@ -581,7 +582,9 @@
         <div class="newgame-body">
           <NewGameForm
             bind:opts
-            bind:opponent
+            bind:opponent={() => opponent, (o) => (picked = o)}
+            {humanNet}
+            onmodels={setupDone}
             levels={info?.aiLevels ?? []}
             thinkingSteps={feedback?.thinking.steps ?? []}
             sizes={info?.boardSizes ?? [9, 13, 19]}
@@ -698,6 +701,10 @@
   }
   .who {
     font-weight: 600;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .player:not(.turn) .who {
     font-weight: 500;
@@ -705,6 +712,7 @@
   }
   .state {
     margin-left: auto;
+    white-space: nowrap;
     display: flex;
     align-items: center;
     gap: 6px;

@@ -160,7 +160,14 @@ fn engine_info(state: State<'_, EngineInfoState>) -> Option<EngineInfo> {
 }
 
 #[tauri::command]
-async fn new_game(session: State<'_, Session>, options: NewGame) -> CmdResult<GameState> {
+async fn new_game(
+    app: AppHandle,
+    session: State<'_, Session>,
+    options: NewGame,
+) -> CmdResult<GameState> {
+    if options.strength.human_profile().is_some() && models::human_net(&dirs(&app)).is_none() {
+        return Err("Human-like opponents need the human net. Download it first.".into());
+    }
     session.new_game(options).await.map_err(err)
 }
 
@@ -382,11 +389,13 @@ fn models_info(app: &AppHandle) -> ModelsInfo {
 
 /// Downloads catalog net `id` (default: the standard net), with progress
 /// on `kiai://download`. Choosing it is a separate step
-/// (`apply_engine_settings`).
+/// (`apply_engine_settings`), except for the human net: KataGo restarts
+/// with it at once.
 #[tauri::command]
 async fn download_model(
     app: AppHandle,
     slot: State<'_, EngineSlot>,
+    session: State<'_, Session>,
     id: Option<String>,
 ) -> CmdResult<ModelsInfo> {
     let id = id.unwrap_or_else(|| models::DEFAULT_ID.to_string());
@@ -409,7 +418,18 @@ async fn download_model(
     slot.downloading.store(false, Ordering::SeqCst);
     let path = result?;
     log::info!("downloaded model to {}", path.display());
+    if id == models::HUMAN_ID {
+        restart_unless_first_start(&app, session.inner());
+    }
     Ok(models_info(&app))
+}
+
+/// Loads a changed human net. In the first-start wizard KataGo is not set
+/// up yet and starts later.
+fn restart_unless_first_start(app: &AppHandle, session: &Session) {
+    if !engine_settings(app).1 {
+        start_engine(app.clone(), session.clone());
+    }
 }
 
 /// Stops a running download.
@@ -420,8 +440,13 @@ fn cancel_download(slot: State<'_, EngineSlot>) {
 
 /// Copies a net file the user picked into the app's nets.
 #[tauri::command]
-fn add_model(app: AppHandle, path: String) -> CmdResult<ModelsInfo> {
-    let file = models::add(&dirs(&app), std::path::Path::new(&path))?;
+fn add_model(app: AppHandle, session: State<'_, Session>, path: String) -> CmdResult<ModelsInfo> {
+    let d = dirs(&app);
+    let had_human = models::human_net(&d).is_some();
+    let file = models::add(&d, std::path::Path::new(&path))?;
+    if !had_human && models::human_net(&d).is_some() {
+        restart_unless_first_start(&app, session.inner());
+    }
     log::info!("added net {file}");
     Ok(models_info(&app))
 }
@@ -440,6 +465,7 @@ fn remove_model(
         .active
         .as_deref()
         == Some(&file);
+    let had_human = models::human_net(&d).is_some();
     models::remove(&d, &file)?;
     log::info!("removed net {file}");
     if settings.model.as_deref() == Some(file.as_str()) {
@@ -448,8 +474,8 @@ fn remove_model(
             setup::save_settings(&config_dir(&app)?, &settings)?;
         }
     }
-    if was_active && !first_start {
-        start_engine(app.clone(), session.inner().clone());
+    if was_active || had_human != models::human_net(&d).is_some() {
+        restart_unless_first_start(&app, session.inner());
     }
     Ok(models_info(&app))
 }

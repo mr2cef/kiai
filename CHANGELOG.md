@@ -3,6 +3,12 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- Human-like opponents (ADR 0009): play against KataGo's net trained on human games, from 20k to 9d, with modern or classic openings, or in the style of professionals from the 1850s to the 2020s. The net (99 MB) downloads on demand from the new-game form or Settings → Engine. The player line and saved games name the opponent, e.g. "Human-like 5k".
+- Thinking time: the AI answers obvious moves at once and takes longer over difficult ones, up to a limit set in the new-game form (Instant to 3 minutes). "Play now" ends the wait.
+
+### Fixed
+- English only: file dialogs, the text-field menu and the installers no longer follow the system language, except the Windows file dialogs. The right-click menu with "Reload" is gone outside text fields.
 
 ## [0.6.0] - 2026-12-21
 ### Added

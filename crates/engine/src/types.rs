@@ -119,6 +119,23 @@ impl Query {
         self
     }
 
+    /// Asks for `humanPolicy`: how a person with `profile` (e.g. `rank_5k`)
+    /// would play the last position of `game`.
+    ///
+    /// Unlike in an analysis, the recent moves count: people answer them.
+    pub fn human(id: impl Into<String>, game: &Game, profile: &str) -> Self {
+        let mut q = Query::for_game(id, game)
+            .turns(vec![game.move_count()])
+            .visits(1);
+        q.include_policy = true;
+        q.override_settings = Some(serde_json::json!({
+            "humanSLProfile": profile,
+            "ignorePreRootHistory": false,
+            "rootNumSymmetriesToSample": 2,
+        }));
+        q
+    }
+
     /// Number of final responses KataGo will send for this query.
     pub fn expected_responses(&self) -> usize {
         self.analyze_turns.as_ref().map_or(1, |t| t.len().max(1))
@@ -176,6 +193,10 @@ pub struct Response {
     /// Row-major, length N*N, then one entry for pass.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<Vec<f64>>,
+    /// Like `policy`, from the human net at the query's `humanSLProfile`
+    /// (needs `-human-model` and `includePolicy`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub human_policy: Option<Vec<f64>>,
     /// Row-major, length N*N, +1 = Black owns (with `BLACK` perspective).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ownership: Option<Vec<f64>>,

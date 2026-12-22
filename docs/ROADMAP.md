@@ -55,6 +55,7 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 
 ## M6: Engine choices
 - [x] 6.1 Net manager: Light / Balanced / Standard / Strongest from a pinned catalog, add your own net file, remove nets, cancel downloads (ADR 0008)
+- [x] 6.2 Human-like opponents and past pros with KataGo's human net (ADR 0009, issue #23)
 
 ## Later
 - SGF editor: markup (TR/SQ/CR/MA/LB, arrows, lines), editing comments, move annotations (BM/TE …), NGF/GIB import, encoding detection for Asian charsets, reading KaTrain's `KT` analysis
@@ -63,4 +64,3 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - Online "intuition mode" (both players get the inverted signal)
 - Auto-update
 - Thresholds scaled to player rank
-- Human-like net (`b18c384nbt-humanv0`) for rank-based AI play

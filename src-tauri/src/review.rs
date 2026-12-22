@@ -556,10 +556,7 @@ impl Reviewer {
     /// Reviews the game in progress (or just finished) in the session.
     pub async fn open_current_game(&self, visits: u32) -> Result<ReviewState, ReviewError> {
         let (game, opts) = self.session.game().await.ok_or(ReviewError::NoReview)?;
-        let opponent = match opts.strength {
-            coach::AiStrength::Full => "KataGo".to_string(),
-            coach::AiStrength::Rank { rank } => format!("KataGo ({rank})"),
-        };
+        let opponent = opts.strength.to_string();
         let tree = tree_from_game(&game, opts.human, &opponent);
         self.open(tree, Some(opts.human), None, visits).await
     }
@@ -842,6 +839,7 @@ mod tests {
                             current_player: to_move,
                         },
                         policy: None,
+                        human_policy: None,
                         ownership: q.include_ownership.then(|| vec![0.5; 81]),
                     }
                 })

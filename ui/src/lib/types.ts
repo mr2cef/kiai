@@ -50,6 +50,8 @@ export type GameState = {
   stones: (Color | null)[][];
   toMove: Color;
   human: Color;
+  /** Name of the AI opponent, e.g. "Human-like 5k". */
+  opponent: string;
   moveNumber: number;
   lastMove: Point | null;
   lastWasPass: boolean;
@@ -243,6 +245,16 @@ export type ModelsInfo = {
   active: string | null;
   /** KIAI_KATAGO_MODEL is set and wins over the choice. */
   envOverride: boolean;
+  human: HumanNet;
+};
+
+/** The extra net for human-like opponents (ADR 0009). */
+export type HumanNet = {
+  id: string;
+  file: string;
+  sizeMb: number;
+  installed: boolean;
+  removable: boolean;
 };
 
 export type DownloadProgress = { received: number; total: number | null };
@@ -276,7 +288,13 @@ export type NewGame = {
 };
 
 /** `rank` is e.g. "15k" or "2d". */
-export type AiStrength = { type: "full" } | { type: "rank"; rank: string };
+export type AiStrength =
+  | { type: "full" }
+  | { type: "rank"; rank: string }
+  /** Like a person of this rank; `classic`: openings before AlphaZero. */
+  | { type: "human"; rank: string; classic: boolean }
+  /** Like professionals around this year. */
+  | { type: "pro"; year: number };
 
 export type CueSpec = {
   sound: string;

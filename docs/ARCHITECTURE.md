@@ -74,6 +74,7 @@ Two passes end the game. The session then asks KataGo for the ownership of the f
   - kyu: `0.6 × 2^(-(k − 1)/5)`, i.e. 0.6 at 1k, halving every 5 ranks (≈ 0.04 at 20k)
   - dan: linear from 0.6 (1k) to 1.0 (9d). 9d sees every move, so it plays the raw policy without search. Only "full strength" adds search.
 - The rank labels are rough. They are not calibrated against human players.
+- **Human-like** (`rank_…`, `preaz_…`) and **past pros** (`proyear_…`), ADR 0009: moves come from KataGo's net trained on human games, which runs next to the main net (`-human-model`). After the rating, the session sends a second query with `Query::human` (1 visit, `humanSLProfile`, recent moves included) and `coach::ai_styles::pick_human_move` draws a move at random, weighted by `humanPolicy`. It passes when the main net's best move is a pass. The rating query stays the same.
 
 Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 40 moves per sampled level, point loss judged at 100 visits). The kyu range separates clearly. Below about 1 point per move (1k and stronger), 4 games on 9×9 are too noisy to order the dan ranks; a 19×19 calibration with more games is open work.
 

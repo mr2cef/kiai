@@ -27,6 +27,13 @@ const models = (over: Partial<ModelsInfo> = {}): ModelsInfo => ({
   removable: [],
   active: "b18.bin.gz",
   envOverride: false,
+  human: {
+    id: "human",
+    file: "human.bin.gz",
+    sizeMb: 99,
+    installed: false,
+    removable: false,
+  },
   ...over,
 });
 

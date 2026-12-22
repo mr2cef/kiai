@@ -2,7 +2,7 @@
 // and what the play screen shows. Feedback and sound settings live in
 // feedback.toml (Rust).
 
-import type { Grade } from "../types";
+import type { AiStrength, Grade } from "../types";
 import { DEFAULT_SEED, palette, type Mode } from "./palette";
 
 export type Scheme = "system" | "light" | "dark";
@@ -15,6 +15,10 @@ type Stored = {
   visits: number;
   /** Longest wait of the AI before a difficult move, in seconds. */
   thinkingSecs: number;
+  /** The same for human-like opponents, who think by default. */
+  thinkingSecsHuman: number;
+  /** The last opponent; null: nothing chosen yet. */
+  opponent: AiStrength | null;
 };
 
 const KEY = "kiai.prefs";
@@ -24,6 +28,8 @@ const DEFAULTS: Stored = {
   showWinrate: false,
   visits: 200,
   thinkingSecs: 0,
+  thinkingSecsHuman: 10,
+  opponent: null,
 };
 
 function load(): Stored {
@@ -43,6 +49,8 @@ class Prefs {
   showWinrate = $state(false);
   visits = $state(200);
   thinkingSecs = $state(0);
+  thinkingSecsHuman = $state(10);
+  opponent = $state<AiStrength | null>(null);
   systemDark = $state(darkQuery()?.matches ?? true);
 
   mode: Mode = $derived(
@@ -61,6 +69,8 @@ class Prefs {
     this.showWinrate = s.showWinrate;
     this.visits = s.visits;
     this.thinkingSecs = s.thinkingSecs;
+    this.thinkingSecsHuman = s.thinkingSecsHuman;
+    this.opponent = s.opponent;
   }
 
   save() {
@@ -70,6 +80,8 @@ class Prefs {
       showWinrate: this.showWinrate,
       visits: this.visits,
       thinkingSecs: this.thinkingSecs,
+      thinkingSecsHuman: this.thinkingSecsHuman,
+      opponent: this.opponent,
     };
     try {
       globalThis.localStorage?.setItem(KEY, JSON.stringify(s));
