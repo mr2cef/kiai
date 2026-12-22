@@ -28,6 +28,8 @@ export const api = {
   gameState: () => invoke<GameState | null>("game_state"),
   play: (p: Point) => invoke<void>("play", { x: p.x, y: p.y }),
   pass: () => invoke<void>("pass"),
+  /** "Play now": ends the AI's thinking time. */
+  hurry: () => invoke<void>("hurry"),
   undo: () => invoke<GameState>("undo"),
   resign: () => invoke<GameState>("resign"),
   feedbackConfig: () => invoke<FeedbackConfig>("feedback_config"),

@@ -480,6 +480,8 @@ pub struct FeedbackConfig {
     pub urgent_cue: UrgentCue,
     pub heartbeat: Heartbeat,
     pub stone: StoneSound,
+    /// How long the AI waits before it answers.
+    pub thinking: crate::pacing::Thinking,
 }
 
 /// Result of loading a user config.
@@ -637,6 +639,7 @@ impl FeedbackConfig {
         if !(0.0..=1.0).contains(&self.stone.volume) {
             e.push("stone: volume 0..1".into());
         }
+        e.extend(self.thinking.validate());
         e
     }
 }

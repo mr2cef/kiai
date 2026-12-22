@@ -179,6 +179,13 @@ async fn pass(session: State<'_, Session>) -> CmdResult<()> {
     session.pass().await.map_err(err)
 }
 
+/// "Play now": ends the AI's thinking time.
+#[tauri::command]
+async fn hurry(session: State<'_, Session>) -> CmdResult<()> {
+    session.hurry().await;
+    Ok(())
+}
+
 #[tauri::command]
 async fn undo(session: State<'_, Session>) -> CmdResult<GameState> {
     session.undo().await.map_err(err)
@@ -225,12 +232,13 @@ async fn set_feedback_preset(
     session: State<'_, Session>,
     preset: Preset,
 ) -> CmdResult<FeedbackConfig> {
-    // Sound set and volume are a taste, not part of a preset: keep them.
+    // Sound set, volume and pacing are a taste, not part of a preset.
     let old = session.feedback().await;
     let config = FeedbackConfig {
         sound_set: old.sound_set,
         master_volume: old.master_volume,
         mute: old.mute,
+        thinking: old.thinking,
         ..FeedbackConfig::preset(preset)
     };
     save_feedback_config(app, session, config).await
@@ -601,6 +609,7 @@ pub fn run() {
             game_state,
             play,
             pass,
+            hurry,
             undo,
             resign,
             feedback_config,

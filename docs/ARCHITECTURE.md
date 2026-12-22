@@ -81,6 +81,17 @@ Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 4
 |---|---|---|---|---|---|---|---|---|---|
 | Points lost per move | 6.7 | 3.6 | 2.6 | 2.0 | 0.4 | 0.16 | 0.42 | 0.03 | 0.02 |
 
+### Thinking time
+
+KataGo spends the same effort on every position, so Kiai adds the wait itself (`coach::pacing`, issue #24):
+
+`wait = longest × (1 − p)^exponent × opening × chance`, never more than `longest`, the "Thinking time" the player picks (0 = instant, up to 3 min).
+
+- `p` is how obvious the reply is: the policy share of KataGo's move at full strength, of the policy's **top** move for the rank levels (they often play an unlikely move by chance and would think longest about their worst moves).
+- The first moves are quicker, because many are equally good and the policy alone would call them difficult.
+- Only the reply waits. The player's move is rated at once, and computing time counts towards the wait. `Session::hurry` ("Play now"), undo, resign and a new game end it.
+- Slider steps, exponent, opening and variation are `[thinking]` in `feedback.toml`; changing the preset keeps them.
+
 ## Review (M3)
 
 - `go_core::sgf` reads and writes SGF. It is pure, like the rest of `go_core`. A file becomes an `SgfTree` (an arena of nodes with properties); the first child is the main line.

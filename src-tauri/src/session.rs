@@ -32,6 +32,9 @@ pub struct NewGame {
     pub strength: AiStrength,
     /// Fixed handicap stones for Black (0 or 2–9); White then moves first.
     pub handicap: u8,
+    /// Longest time the AI waits before a difficult move, in seconds
+    /// (0 = it answers at once).
+    pub thinking_secs: u32,
 }
 
 impl Default for NewGame {
@@ -43,6 +46,7 @@ impl Default for NewGame {
             visits: 200,
             strength: AiStrength::Full,
             handicap: 0,
+            thinking_secs: 0,
         }
     }
 }
@@ -79,6 +83,8 @@ pub struct GameState {
     pub result: Option<GameResult>,
     /// KataGo is thinking (rating and/or AI move).
     pub thinking: bool,
+    /// The AI takes its time and can be told to play now.
+    pub can_hurry: bool,
     /// Ratings of the human's moves still on the board, oldest first.
     pub ratings: Vec<RatedMove>,
     /// Human's winrate after the last rated move.
@@ -170,6 +176,10 @@ struct Inner {
     thinking: bool,
     query_seq: u64,
     running_query: Option<String>,
+    /// Ends the wait before the AI's reply. Sending = play now; dropping it
+    /// (undo, resign, new game) wakes the turn, which then sees that it is
+    /// superseded.
+    hurry: Option<oneshot::Sender<()>>,
     ratings: Vec<RatedMove>,
     /// Background analysis of the position the human has to move in.
     ponder: Option<Ponder>,
@@ -259,6 +269,7 @@ impl Session {
                 thinking: false,
                 query_seq: 0,
                 running_query: None,
+                hurry: None,
                 ratings: Vec::new(),
                 ponder: None,
                 count: None,
@@ -368,6 +379,7 @@ impl Session {
             visits,
             strength: AiStrength::Full,
             handicap: setup.handicap,
+            thinking_secs: 0,
         };
         let game = Game::with_handicap(opts.size, opts.komi, usize::from(opts.handicap))?;
         let (stop_tx, stop_rx) = oneshot::channel();
@@ -673,7 +685,22 @@ impl Session {
         Ok(state)
     }
 
+    /// "Play now": the AI answers as soon as KataGo is done.
+    pub async fn hurry(&self) {
+        let mut inner = self.inner.lock().await;
+        let Some(tx) = inner.hurry.take() else {
+            return;
+        };
+        let _ = tx.send(());
+        let state = snapshot(&inner);
+        drop(inner);
+        if let Some(s) = state {
+            self.sink.emit(Event::State(Box::new(s)));
+        }
+    }
+
     async fn cancel_running(&self, inner: &mut Inner) {
+        inner.hurry = None;
         if let Some(id) = inner.running_query.take() {
             self.terminate(&id).await;
         }
@@ -879,6 +906,7 @@ impl Session {
                 }
                 inner.thinking = false;
                 inner.running_query = None;
+                inner.hurry = None;
                 let state = snapshot(&inner);
                 drop(inner);
                 this.sink.emit(Event::Error {
@@ -905,7 +933,7 @@ impl Session {
         };
 
         // 1. Build the query while holding the lock, then release it.
-        let (query, n, size, human, feedback, strength, seed, online) = {
+        let (query, n, size, human, feedback, strength, seed, online, longest, hurried) = {
             let mut inner = self.inner.lock().await;
             if inner.generation != generation {
                 return Ok(());
@@ -929,6 +957,13 @@ impl Session {
             q.include_policy = strength.needs_policy();
             inner.running_query = Some(id);
             let seed = inner.rng.next_u64();
+            let longest = Duration::from_secs(u64::from(
+                inner.opts.thinking_secs.min(coach::pacing::MAX_SECS),
+            ));
+            let (tx, hurried) = oneshot::channel();
+            if !online && !longest.is_zero() {
+                inner.hurry = Some(tx);
+            }
             (
                 q,
                 n,
@@ -938,6 +973,8 @@ impl Session {
                 strength,
                 seed,
                 online,
+                longest,
+                hurried,
             )
         };
 
@@ -1031,6 +1068,7 @@ impl Session {
             }
             inner.thinking = false;
             inner.running_query = None;
+            inner.hurry = None;
             let state = snapshot(&inner).expect("game");
             drop(inner);
             self.sink.emit(Event::MoveRated(Box::new(r.clone())));
@@ -1084,9 +1122,21 @@ impl Session {
             Color::Black => 1.0 - after.root_info.winrate,
             Color::White => after.root_info.winrate,
         };
-        let elapsed = started.elapsed();
-        if elapsed < self.timing.ai_delay {
-            tokio::time::sleep(self.timing.ai_delay - elapsed).await;
+        // Computing counts towards the wait: a slow computer never waits on top.
+        let think = coach::think_time(
+            &feedback.thinking,
+            longest,
+            coach::obviousness(strength, &after),
+            n,
+            size,
+            &mut ai_styles::Rng::new(!seed),
+        );
+        tokio::time::sleep_until(started + self.timing.ai_delay).await;
+        if think > self.timing.ai_delay {
+            tokio::select! {
+                () = tokio::time::sleep_until(started + think) => {}
+                _ = hurried => {}
+            }
         }
 
         let mut inner = self.inner.lock().await;
@@ -1094,6 +1144,7 @@ impl Session {
             return Ok(());
         }
         inner.running_query = None;
+        inner.hurry = None;
         let game = inner.game.as_mut().ok_or(SessionError::NoGame)?;
         if game.move_count() >= RESIGN_MIN_MOVES && ai_winrate < RESIGN_WINRATE {
             game.resign(human.opponent())?;
@@ -1231,6 +1282,7 @@ fn snapshot(inner: &Inner) -> Option<GameState> {
         captures_white: game.captures_by(Color::White),
         result: game.result(),
         thinking: inner.thinking,
+        can_hurry: inner.thinking && inner.hurry.is_some(),
         ratings: inner.ratings.clone(),
         winrate,
         score_lead: last_rating.map(|r| r.score_lead_after),
@@ -1456,6 +1508,74 @@ mod tests {
         assert_eq!(rated[0].move_number, 1);
         assert_eq!(st.ratings.len(), 1);
         assert!(rec.errors().is_empty());
+    }
+
+    /// Session whose AI finds every reply difficult (`prior` 0.0), so a long
+    /// thinking time is really used.
+    async fn slow_thinker(secs: u32) -> (Session, Arc<Recorder>) {
+        let engine = FakeEngine::new(|q: &Query| {
+            let mut out = answers(q, 0.0, false);
+            for r in &mut out {
+                r.move_infos[0].prior = 0.0;
+            }
+            Ok(out)
+        });
+        let mut fb = FeedbackConfig::default();
+        fb.thinking.opening_moves = 0;
+        fb.thinking.variation = 0.0;
+        let (s, rec) = session_with(engine, fb).await;
+        s.new_game(NewGame {
+            thinking_secs: secs,
+            ..NewGame::default()
+        })
+        .await
+        .unwrap();
+        (s, rec)
+    }
+
+    #[tokio::test]
+    async fn difficult_reply_waits_but_the_rating_does_not() {
+        let (s, rec) = slow_thinker(60).await;
+        s.play(p(4, 4)).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let st = s.state().await.unwrap();
+        assert!(st.thinking && st.can_hurry);
+        assert_eq!(st.move_number, 1, "the AI still thinks");
+        assert_eq!(rec.rated().len(), 1, "the human's move is rated at once");
+
+        s.hurry().await;
+        settle(&s).await;
+        let st = s.state().await.unwrap();
+        assert_eq!(st.move_number, 2, "play now ends the wait");
+        assert!(!st.can_hurry);
+    }
+
+    #[tokio::test]
+    async fn undo_resign_and_new_game_end_the_wait() {
+        let (s, _) = slow_thinker(60).await;
+        s.play(p(4, 4)).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let st = s.undo().await.unwrap();
+        assert!(!st.thinking && !st.can_hurry);
+        assert_eq!(st.move_number, 0);
+
+        s.play(p(4, 4)).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let st = s.resign().await.unwrap();
+        assert!(!st.thinking && !st.can_hurry);
+
+        let st = s.new_game(NewGame::default()).await.unwrap();
+        assert!(!st.can_hurry);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(s.state().await.unwrap().move_number, 0, "no late reply");
+    }
+
+    #[tokio::test]
+    async fn instant_thinking_time_replies_at_once() {
+        let (s, _) = slow_thinker(0).await;
+        s.play(p(4, 4)).await.unwrap();
+        settle(&s).await;
+        assert_eq!(s.state().await.unwrap().move_number, 2);
     }
 
     #[tokio::test]

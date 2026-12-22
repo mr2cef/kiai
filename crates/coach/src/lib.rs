@@ -4,11 +4,13 @@
 //! - [`rater`]: KataGo analysis → [`MoveRating`]
 //! - [`cue`]: grade + config → [`Cue`] for the UI
 //! - [`ai_styles`]: weakened AI opponents (policy sampling)
+//! - [`pacing`]: how long the AI waits before it answers
 //! - [`summary`]: game summary for the review
 
 pub mod ai_styles;
 pub mod config;
 pub mod cue;
+pub mod pacing;
 pub mod rater;
 pub mod summary;
 
@@ -21,6 +23,7 @@ pub use cue::{
     Cue, HeartbeatCue, STONE_TAKES, heartbeat_bpm, resolve, resolve_capture, resolve_heartbeat,
     resolve_preview, resolve_stone, resolve_stone_for, resolve_urgent, should_undo, stone_take,
 };
+pub use pacing::{Thinking, obviousness, think_time};
 pub use rater::{Confidence, MoveRating, is_urgent, rate};
 
 use serde::{Deserialize, Serialize};

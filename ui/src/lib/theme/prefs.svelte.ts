@@ -13,6 +13,8 @@ type Stored = {
   showWinrate: boolean;
   /** KataGo visits per analysed position (play and review). */
   visits: number;
+  /** Longest wait of the AI before a difficult move, in seconds. */
+  thinkingSecs: number;
 };
 
 const KEY = "kiai.prefs";
@@ -21,6 +23,7 @@ const DEFAULTS: Stored = {
   scheme: "system",
   showWinrate: false,
   visits: 200,
+  thinkingSecs: 0,
 };
 
 function load(): Stored {
@@ -39,6 +42,7 @@ class Prefs {
   scheme = $state<Scheme>("system");
   showWinrate = $state(false);
   visits = $state(200);
+  thinkingSecs = $state(0);
   systemDark = $state(darkQuery()?.matches ?? true);
 
   mode: Mode = $derived(
@@ -56,6 +60,7 @@ class Prefs {
     this.scheme = s.scheme;
     this.showWinrate = s.showWinrate;
     this.visits = s.visits;
+    this.thinkingSecs = s.thinkingSecs;
   }
 
   save() {
@@ -64,6 +69,7 @@ class Prefs {
       scheme: this.scheme,
       showWinrate: this.showWinrate,
       visits: this.visits,
+      thinkingSecs: this.thinkingSecs,
     };
     try {
       globalThis.localStorage?.setItem(KEY, JSON.stringify(s));

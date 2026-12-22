@@ -57,6 +57,8 @@ export type GameState = {
   capturesWhite: number;
   result: GameResult | null;
   thinking: boolean;
+  /** The AI takes its time and can be told to play now. */
+  canHurry: boolean;
   ratings: RatedMove[];
   winrate: number | null;
   scoreLead: number | null;
@@ -269,6 +271,8 @@ export type NewGame = {
   strength: AiStrength;
   /** 0 or 2–9 handicap stones for Black. */
   handicap: number;
+  /** Longest wait before a difficult move, in seconds (0 = instant). */
+  thinkingSecs: number;
 };
 
 /** `rank` is e.g. "15k" or "2d". */
@@ -334,4 +338,11 @@ export type FeedbackConfig = {
     volume: number;
   };
   stone: { enabled: boolean; sound: string; volume: number };
+  /** How long the AI waits before it answers. */
+  thinking: {
+    steps: number[];
+    exponent: number;
+    opening_moves: number;
+    variation: number;
+  };
 };

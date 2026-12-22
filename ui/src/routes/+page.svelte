@@ -65,6 +65,7 @@
     visits: 200,
     strength: { type: "full" },
     handicap: 0,
+    thinkingSecs: 0,
   });
   /** The captured stones are heard just after the stone lands. */
   const CAPTURE_DELAY_MS = 120;
@@ -239,6 +240,7 @@
           : { type: "rank", rank: opponent };
       opts.komi = opts.handicap >= 2 ? HANDICAP_KOMI : EVEN_KOMI;
       opts.visits = prefs.visits;
+      opts.thinkingSecs = prefs.thinkingSecs;
       game = await api.newGame($state.snapshot(opts));
       playing = opponent;
       newGameOpen = false;
@@ -289,6 +291,7 @@
     lastRated = null;
     await api.undo().catch(showError);
   }
+  const hurry = () => api.hurry().catch(showError);
   async function resign() {
     confirmResign = false;
     await api.resign().catch(showError);
@@ -421,6 +424,9 @@
               <span class="state faint small">
                 {#if turn && c !== game.human && game.thinking}
                   <span class="dot"></span> thinking
+                  {#if game.canHurry}
+                    <button class="quiet now" onclick={hurry}>Play now</button>
+                  {/if}
                 {:else if turn}
                   to play
                 {/if}
@@ -541,6 +547,7 @@
             bind:opts
             bind:opponent
             levels={info?.aiLevels ?? []}
+            thinkingSteps={feedback?.thinking.steps ?? []}
             sizes={info?.boardSizes ?? [9, 13, 19]}
             {ready}
             evenKomi={EVEN_KOMI}
@@ -576,6 +583,7 @@
             bind:opts
             bind:opponent
             levels={info?.aiLevels ?? []}
+            thinkingSteps={feedback?.thinking.steps ?? []}
             sizes={info?.boardSizes ?? [9, 13, 19]}
             {ready}
             evenKomi={EVEN_KOMI}
@@ -700,6 +708,12 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  .now {
+    height: 28px;
+    padding: 0 8px;
+    margin-right: -8px;
+    font-size: var(--fs-sm);
   }
   .dot {
     width: 6px;

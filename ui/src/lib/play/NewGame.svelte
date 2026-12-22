@@ -1,13 +1,17 @@
 <script lang="ts">
   // The new-game form: board, colour and opponent; handicap on request.
   import type { NewGame } from "../types";
+  import { prefs } from "../theme/prefs.svelte";
   import { opponentLabel } from "./opponent";
+  import { shortTime, thinkingIndex, thinkingLabel } from "./thinking";
 
   type Props = {
     opts: NewGame;
     /** "full" or a rank like "10k". */
     opponent: string;
     levels: string[];
+    /** Steps of the thinking-time slider, in seconds. */
+    thinkingSteps: number[];
     sizes: number[];
     ready: boolean;
     evenKomi: number;
@@ -18,6 +22,7 @@
     opts = $bindable(),
     opponent = $bindable(),
     levels,
+    thinkingSteps,
     sizes,
     ready,
     evenKomi,
@@ -28,6 +33,8 @@
   /** Slider positions: every rank, weakest first, then full strength. */
   let steps = $derived([...levels, "full"]);
   let index = $derived(Math.max(0, steps.indexOf(opponent)));
+  let thinkingAt = $derived(thinkingIndex(thinkingSteps, prefs.thinkingSecs));
+  let thinking = $derived(thinkingLabel(thinkingSteps[thinkingAt] ?? 0));
 </script>
 
 <div class="form">
@@ -76,6 +83,33 @@
       <span>{levels[0] ?? "20k"}</span><span>1d</span><span>Full</span>
     </div>
   </div>
+
+  {#if thinkingSteps.length > 1}
+    <div class="field">
+      <span class="label"
+        >Thinking time <span class="value">{thinking}</span></span
+      >
+      <input
+        type="range"
+        min="0"
+        max={thinkingSteps.length - 1}
+        step="1"
+        value={thinkingAt}
+        oninput={(e) =>
+          (prefs.thinkingSecs = thinkingSteps[Number(e.currentTarget.value)])}
+        aria-label="Thinking time"
+        aria-valuetext={thinking}
+        title="The longest KataGo waits before a difficult move. Obvious moves stay quick."
+      />
+      <div class="scale faint small">
+        <span
+          >{thinkingSteps[0] === 0
+            ? "Instant"
+            : shortTime(thinkingSteps[0])}</span
+        ><span>{shortTime(thinkingSteps[thinkingSteps.length - 1])}</span>
+      </div>
+    </div>
+  {/if}
 
   <details open={opts.handicap > 0}>
     <summary>Handicap</summary>
