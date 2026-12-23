@@ -521,7 +521,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "coach"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "engine",
  "go_core",
@@ -1157,7 +1157,7 @@ dependencies = [
 
 [[package]]
 name = "engine"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "go_core",
  "log",
@@ -1717,7 +1717,7 @@ dependencies = [
 
 [[package]]
 name = "go_core"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "encoding_rs",
  "serde",
@@ -2609,7 +2609,7 @@ dependencies = [
 
 [[package]]
 name = "kiai"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "coach",
  "engine",
@@ -3019,7 +3019,7 @@ dependencies = [
 
 [[package]]
 name = "net"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "go_core",
  "iroh",
