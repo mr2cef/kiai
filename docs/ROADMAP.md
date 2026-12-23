@@ -32,6 +32,8 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - [x] 3.3 Game summary: accuracy, moves per grade, biggest mistakes
 - [x] 3.4 Territory (ownership) overlay
 - [x] Variations in the review: try moves, make main line, delete
+- [x] SGF editor with undo and a variation tree (#26)
+- [x] Review together with friends (ADR 0011)
 
 ## v0.2.1: fixes (shipped in 0.3.0)
 - [x] AppImage plays no sound: WebKit finds no GStreamer elements (`appsrc`, `autoaudiosink`, `decodebin`, `giostreamsrc`). Installing GStreamer on the host does not help. Fix: `bundle.linux.appimage.bundleMediaFramework: true` in `src-tauri/tauri.release.conf.json`, plus `gstreamer1.0-plugins-base` and `gstreamer1.0-plugins-good` on the Ubuntu runner in `release.yml`. Done when the CI AppImage plays the stone sound on Arch. Check that the bundled libraries are not rpath-patched into breaking, like KataGo was.
@@ -59,7 +61,7 @@ Detailed work packages with acceptance criteria: [DEVELOPMENT_PLAN.md](DEVELOPME
 - [x] 6.3 One concept for menus, dialogs and settings ([UI_STRUCTURE.md](UI_STRUCTURE.md), issue #22)
 
 ## Later
-- SGF editor: markup (TR/SQ/CR/MA/LB, arrows, lines), editing comments, move annotations (BM/TE …), NGF/GIB import, encoding detection for Asian charsets, reading KaTrain's `KT` analysis
+- SGF editor, what is left: choosing the side to move, freehand pen, counting territory, flattening, position search, image export, rotating, NGF/GIB import, guessing undeclared Asian encodings, reading KaTrain's `KT` analysis
 - Continue playing against the AI from any review position
 - Online: reconnect after a dropped connection; a lobby for strangers (Nostr or iroh-gossip)
 - Online "intuition mode" (both players get the inverted signal)

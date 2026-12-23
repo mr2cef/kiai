@@ -43,7 +43,9 @@ The Linux and Windows packages include KataGo and its neural net. The builds are
 | Review: whole-game analysis of both players, score graph, next mistake, summary, territory overlay | ✓ |
 | Variations in the review, SGF open/save (variations and comments kept) | ✓ |
 | Play a friend online with an invitation code, peer to peer, live feedback if both agree | ✓ |
-| SGF editor features (markup, annotations, NGF/GIB import) | later |
+| SGF editor: stones, signs, text, arrows, comments, judgements, variation tree, undo | ✓ |
+| Review together with up to seven friends, by invitation code | ✓ |
+| NGF/GIB import, freehand drawing, position search | later |
 
 ## Tech in one sentence
 
