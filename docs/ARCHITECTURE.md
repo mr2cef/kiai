@@ -29,7 +29,7 @@ crates/
   go_core/        # board, rules, ko, scoring, SGF. No I/O.
   engine/         # KataGo process mgmt + analysis JSON protocol
   coach/          # rating logic (FEEDBACK_MODEL.md), cues, AI strength styles
-  net/            # online games: invitation codes, game link over iroh (ADR 0007)
+  net/            # rooms for friends over iroh, invitation codes (ADR 0007, 0012)
 src-tauri/        # Tauri app (crate `kiai`): commands, events, settings
   binaries/       # KataGo sidecar (fetched, gitignored)
 ui/               # SvelteKit (static adapter) + TS
@@ -56,11 +56,15 @@ docs/
 - Sidecar naming: `src-tauri/binaries/katago-<target-triple>[.exe]`. It is registered as `externalBin` only in the release configs (`src-tauri/tauri.release*.conf.json`), so dev builds and CI work without KataGo. The release workflow runs the fetch script first. At runtime `src-tauri/src/paths.rs` searches: env override, next to the exe, dev sidecar, PATH, Homebrew. On Windows the release DLLs must ship next to the exe. macOS has no official binary, so we use Homebrew's for dev and build our own for release.
 - Start `katago analysis -config analysis.cfg -model <net>.bin.gz` as a long-lived child process (Tauri `externalBin` sidecar).
 - Send one JSON query per line on stdin and read JSON responses from stdout. Match them by `id`.
-- Per move we send a query with `analyzeTurns` for the position **before** and **after** the player's move. Fields used: `rootInfo.scoreLead`, `rootInfo.winrate`, `moveInfos[]` (move, visits, scoreLead, winrate, prior, order), and optionally `ownership`.
-- Use `reportDuringSearch` so feedback can appear fast (rough) and then refine.
-- **Pondering:** while the human thinks, the session analyses their position in the background. The result drives the urgent cue and is reused as the "before" analysis of the next rating, so a rating query usually only analyses one position. A move played before pondering finishes terminates it.
-- Cancel stale queries with `{"action":"terminate"}` when a new move arrives.
+- **One analysis per position** (ADR 0012, `src-tauri/src/session/analysis.rs`): each position of a game is analysed as soon as it arises, also while the human thinks. The rating of a move (from the positions before and after it), the urgent cue, the AI's reply, the count and the review read the same result. Fields used: `rootInfo`, `moveInfos[]`, `ownership`, and `policy` for the rank levels.
+- `reportDuringSearchEvery` brings partial results, for a first guess when the final one takes longer than 1.5 s.
+- `Session::ask` is the only place in a game that talks to KataGo. Undo, resigning and a new game stop running queries with `{"action":"terminate"}`; results that still arrive are dropped (`generation`).
+- How closely KataGo looks (visits) is a preference of the UI, which tells Rust once (`set_visits`). Games and reviews both use it.
 - GPU backends: ship OpenCL (portable) by default. Allow users to swap in a CUDA/TensorRT/Metal build or use the Eigen (CPU) fallback.
+
+## The flow of a game
+
+`Session::go_on` runs after every change of the position: the start, a move by the human, the AI or a friend, an undo, a take-back in teaching mode. It starts the analyses this app has to do, sends the state to the UI, and spawns the rest: the rating of the human's move, then the AI's reply, or the count. Against a friend the reply is the friend's message instead of KataGo's.
 
 ## End of game
 
@@ -74,7 +78,7 @@ Two passes end the game. The session then asks KataGo for the ownership of the f
   - kyu: `0.6 × 2^(-(k − 1)/5)`, i.e. 0.6 at 1k, halving every 5 ranks (≈ 0.04 at 20k)
   - dan: linear from 0.6 (1k) to 1.0 (9d). 9d sees every move, so it plays the raw policy without search. Only "full strength" adds search.
 - The rank labels are rough. They are not calibrated against human players.
-- **Human-like** (`rank_…`, `preaz_…`) and **past pros** (`proyear_…`), ADR 0009: moves come from KataGo's net trained on human games, which runs next to the main net in the same KataGo (`-human-model`), loaded with the first game that needs it. After the rating, the session sends a second query with `Query::human` (1 visit, `humanSLProfile`, recent moves included) and `coach::ai_styles::pick_human_move` draws a move at random, weighted by `humanPolicy`. It passes when the main net's best move is a pass. The rating query stays the same.
+- **Human-like** (`rank_…`, `preaz_…`) and **past pros** (`proyear_…`), ADR 0009: moves come from KataGo's net trained on human games, which runs next to the main net in the same KataGo (`-human-model`), loaded with the first game that needs it. For the reply, the session sends a query of its own with `Query::human` (1 visit, `humanSLProfile`, recent moves included) and `coach::ai_styles::pick_human_move` draws a move at random, weighted by `humanPolicy`. It passes when the main net's best move is a pass. The analysis for the rating stays the same.
 
 Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 40 moves per sampled level, point loss judged at 100 visits). The kyu range separates clearly. Below about 1 point per move (1k and stronger), 4 games on 9×9 are too noisy to order the dan ranks; a 19×19 calibration with more games is open work.
 
@@ -98,19 +102,19 @@ KataGo spends the same effort on every position, so Kiai adds the wait itself (`
 - `go_core::sgf` reads and writes SGF. It is pure, like the rest of `go_core`. A file becomes an `SgfTree` (an arena of nodes with properties); the first child is the main line.
 - `src-tauri/src/review/` uses that tree as the review tree, so comments, unknown properties and variations survive a save. Next to each node it stores KataGo's analysis of the position after it, with ownership.
 - Saving never loses data: all games of the file are written back (only the first one is shown), properties change only where KataGo has an analysis, and the new text replaces the old file in one step. Files are read in the encoding their `CA` names (ADR 0010) and written as UTF-8.
-- Analysis runs per line in one query (`analyzeTurns`), and only for positions without an analysis. Opening a game analyses the main line with progress events. A new variation is usually one position.
-- Ratings, the summary and the graph are derived from the analyses when the state is built. The UI renders `ReviewState` (sent as a `review` event) and calls `review_*` commands.
-- The `Reviewer` keeps two reviews, the game on the play screen and one SGF file, and shows one of them (`ReviewState.source`). Opening the review of a running game again appends its new moves, drops moves that were taken back, and keeps the user's variations.
-- Every change is an `Edit` (`go_core::edit`), made from a `Change` the UI sends (`review_change`). `History` turns edits into undo and redo, separately for each author. Free stones or a side to move in the middle of a record start a new KataGo query (`Segment`).
-- A shared review (`review/shared.rs`, ADR 0011) goes through one place, `Reviews::perform`: the host applies the actions of all people and sends out the resulting edits. A guest's copy is the third review, `Source::Shared`.
+- Analysis runs per line in one query (`analyzeTurns`), and only for positions without an analysis. Opening a file analyses the main line with progress events. A new variation is usually one position. The review of the game takes over the game's analyses and waits for those still under way (`Review::learn`).
+- Ratings, the summary and the graph are derived from the analyses when the state is built. The UI renders `ReviewState`, which comes as a `review` event, once per change; commands do not return it. What the user does is one `Action` (`review_act`).
+- The `Reviewer` keeps two reviews, the game on the play screen and one SGF file or friend's review, and shows one of them (`ReviewState.source`). Opening the review of a running game again appends its new moves, drops moves that were taken back, and keeps the user's variations.
+- Every change is an `Edit` (`go_core::edit`), made from a `Change` the UI sends. `History` turns edits into undo and redo, separately for each author. Free stones or a side to move in the middle of a record start a new KataGo query (`Segment`).
+- A shared review (`review/shared.rs`, ADR 0011) goes through one place, `Reviews::perform`: the host applies the actions of all people and sends out the resulting edits. A guest's copy lies in the place of the file, and the guest's own KataGo leaves it alone while connected.
 - Handicap: `Game::with_setup` / `with_handicap` hold setup stones. KataGo gets them as `initialStones` + `initialPlayer`.
-- Not supported yet: setup stones after the root (`AB`/`AW`/`AE` in later nodes; the line stops there), non-square or other board sizes than 9/13/19.
+- Not supported yet: non-square or other board sizes than 9/13/19.
 
 ## Online games (M5)
 
-`crates/net` connects two apps with iroh (ADR 0007). The host's `Invite` shows a code (one-time token + iroh address); the guest's `join` reads the host's `GameSetup` and accepts or declines. Afterwards a `Link` carries JSON-line messages (`move`, `resign`, `count`).
+`crates/net` connects apps with iroh (ADR 0007, 0012). A `Room` is opened for a `Purpose` (a game for one guest, a review for seven) and has a code (one-time secret + iroh address); a `Guest` joins with it. Both carry any JSON-line messages; the crate knows nothing about Go.
 
-`Session::start_online` runs the game on a link: the human's moves are sent, the friend's moves arrive through a reader task and are checked by `go_core`. KataGo only rates the human's moves (if feedback was agreed) and, on the host, counts; the guest takes the host's dead stones. `GameState.online` tells the UI (`host`, `feedback`, `connected`). The Tauri commands `online_invite`, `online_join`, `online_accept` and `online_cancel` are in `src-tauri/src/online.rs`.
+`session/online.rs` defines the messages of a game: `Setup` → `Accept` or `Decline`, then `Move`, `Resign`, `Analysis` and `Count`. `Session::start_online` runs the game on a `Link`: the human's moves are sent, the friend's moves arrive through a reader task and are checked by `go_core`. Only the host's KataGo works: it analyses the positions (if feedback was agreed) and counts, and the guest gets the results. Each side rates its own player's moves. `GameState.online` tells the UI (`host`, `feedback`, `connected`). The Tauri commands `online_invite`, `online_join`, `online_accept` and `online_cancel` are in `src-tauri/src/online.rs`.
 
 ## Language
 

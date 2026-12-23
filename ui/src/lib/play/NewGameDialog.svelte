@@ -16,7 +16,6 @@
     sizes: number[];
     /** KataGo can play. */
     ready: boolean;
-    visits: number;
     evenKomi: number;
     handicapKomi: number;
     /** What a new game would end or lose, in a sentence; asks first. */
@@ -34,7 +33,6 @@
     responseSteps,
     sizes,
     ready,
-    visits,
     evenKomi,
     handicapKomi,
     warning,
@@ -95,7 +93,7 @@
     />
   {:else}
     {#if warning}<p class="small muted">{warning}</p>{/if}
-    <Friend bind:this={friend} {sizes} {visits} komi={evenKomi} {onerror} />
+    <Friend bind:this={friend} {sizes} komi={evenKomi} {onerror} />
   {/if}
 </Dialog>
 

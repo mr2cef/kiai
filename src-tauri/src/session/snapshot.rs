@@ -8,26 +8,24 @@ const SHOWN_RATINGS: usize = 3;
 
 pub(super) fn snapshot(inner: &Inner) -> Option<GameState> {
     let game = inner.game.as_ref()?;
-    let (last_move, last_was_pass) = match game.last_move() {
-        Some((_, Move::Play { point })) => (Some(point), false),
-        Some((_, Move::Pass)) => (None, true),
-        None => (None, false),
-    };
-    let last_rating = inner.ratings.last().map(|r| &r.rating);
-    let human_turn = !game.is_over() && game.to_move() == inner.opts.human;
-    let urgent = human_turn
-        && inner
-            .ponder
-            .as_ref()
-            .and_then(|p| p.result.as_ref())
-            .is_some_and(|r| coach::is_urgent(&inner.feedback, r));
-    let winrate = last_rating.map(|r| r.winrate_after);
-    let no_feedback = inner.online.as_ref().is_some_and(|o| !o.feedback);
-    let urgent = urgent && !no_feedback;
-    let heartbeat = if game.is_over() || no_feedback {
-        None
-    } else {
-        coach::resolve_heartbeat(&inner.feedback, winrate.unwrap_or(0.5))
+    let last = game.last_move().map(|(_, mv)| mv);
+    let mut ratings: Vec<RatedMove> = (1..=game.move_count())
+        .rev()
+        .filter_map(|n| inner.rated(n))
+        .take(SHOWN_RATINGS)
+        .collect();
+    ratings.reverse();
+    let last_rating = ratings.last().map(|r| r.rating.clone());
+    let winrate = last_rating.as_ref().map(|r| r.winrate_after);
+    // A point can be played again after a capture (ko): a rating belongs to
+    // the stone, not to the point.
+    ratings.retain(|r| {
+        r.point
+            .is_none_or(|p| game.placed_by(p) == Some(r.move_number))
+    });
+    let (ownership, dead) = match &inner.count {
+        Some(Count::Done { ownership, dead }) => (Some(ownership.clone()), dead.clone()),
+        _ => (None, Vec::new()),
     };
     Some(GameState {
         size: game.size(),
@@ -35,49 +33,36 @@ pub(super) fn snapshot(inner: &Inner) -> Option<GameState> {
         stones: game.board().rows(),
         to_move: game.to_move(),
         human: inner.opts.human,
-        opponent: inner.opts.strength.to_string(),
+        opponent: inner.opponent(),
         move_number: game.move_count(),
-        last_move,
-        last_was_pass,
+        last_move: last.and_then(Move::point),
+        last_was_pass: last == Some(Move::Pass),
         captures_black: game.captures_by(Color::Black),
         captures_white: game.captures_by(Color::White),
         result: game.result(),
         thinking: inner.thinking,
         can_hurry: inner.thinking && inner.hurry.is_some(),
-        // A point can be played again after a capture (ko): a rating belongs
-        // to the stone, not to the point.
-        ratings: inner
-            .ratings
-            .iter()
-            .skip(inner.ratings.len().saturating_sub(SHOWN_RATINGS))
-            .filter(|r| {
-                r.point
-                    .is_none_or(|p| game.placed_by(p) == Some(r.move_number))
-            })
-            .cloned()
-            .collect(),
+        ratings,
         winrate,
         score_lead: last_rating.map(|r| r.score_lead_after),
-        urgent,
-        heartbeat,
+        urgent: inner.is_urgent(),
+        heartbeat: if game.is_over() || !inner.has_feedback() {
+            None
+        } else {
+            coach::resolve_heartbeat(&inner.feedback, winrate.unwrap_or(0.5))
+        },
         stone_sound: coach::resolve_stone_for(&inner.feedback, game.move_count()),
         capture_sound: (game.last_captured() > 0)
             .then(|| coach::resolve_capture(&inner.feedback))
             .flatten(),
-        ko: if human_turn {
+        ko: if inner.human_to_move() {
             ko_points(game)
         } else {
             Vec::new()
         },
         counting: matches!(inner.count, Some(Count::Running)),
-        ownership: match &inner.count {
-            Some(Count::Done { ownership, .. }) => Some(ownership.clone()),
-            _ => None,
-        },
-        dead: match &inner.count {
-            Some(Count::Done { dead, .. }) => dead.clone(),
-            _ => Vec::new(),
-        },
+        ownership,
+        dead,
         online: inner.online.as_ref().map(|o| OnlineInfo {
             host: o.host,
             feedback: o.feedback,

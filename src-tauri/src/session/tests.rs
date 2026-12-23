@@ -1,5 +1,6 @@
-use super::background::dead_stones;
+use super::analysis::dead_stones;
 use super::snapshot::ko_points;
+use super::snapshot::snapshot;
 use super::*;
 use coach::{Confidence, Grade};
 use engine::{EngineError, FakeEngine, MoveInfo, RootInfo};
@@ -147,6 +148,14 @@ async fn session(engine: FakeEngine, mode: Mode) -> (Session, Arc<Recorder>) {
 
 /// Session with `fb`, but every grade audible (`min_grade = brilliant`).
 async fn session_with(engine: FakeEngine, fb: FeedbackConfig) -> (Session, Arc<Recorder>) {
+    session_timed(engine, fb, Timing::default().first_guess).await
+}
+
+async fn session_timed(
+    engine: FakeEngine,
+    fb: FeedbackConfig,
+    first_guess: Duration,
+) -> (Session, Arc<Recorder>) {
     let rec = Arc::new(Recorder::default());
     let fb = FeedbackConfig {
         min_grade: Grade::Brilliant,
@@ -157,6 +166,7 @@ async fn session_with(engine: FakeEngine, fb: FeedbackConfig) -> (Session, Arc<R
         fb,
         Timing {
             ai_delay: Duration::ZERO,
+            first_guess,
         },
     );
     s.set_engine(Arc::new(engine)).await;
@@ -202,7 +212,6 @@ async fn a_rating_belongs_to_the_stone_not_to_the_point() {
     s.play(p(4, 4)).await.unwrap();
     settle(&s).await;
     let mut inner = s.inner.lock().await;
-    let rated = inner.ratings[0].clone();
     // A ko: Black takes at C8, White takes back at B8, and after a threat
     // Black takes at C8 again.
     let mut game = Game::new(9, 7.0).unwrap();
@@ -224,28 +233,30 @@ async fn a_rating_belongs_to_the_stone_not_to_the_point() {
     ] {
         game.play(p(x, y)).unwrap();
     }
-    let rating = |move_number, x, y| RatedMove {
-        move_number,
-        point: Some(p(x, y)),
-        ..rated.clone()
-    };
-    inner.ratings = vec![rating(1, 1, 0), rating(9, 2, 1)];
-    inner.game = Some(game.clone());
-    let shown = |inner: &Inner| -> Vec<usize> {
-        let ratings = snapshot(inner).unwrap().ratings;
+    // Which moves KataGo has rated.
+    let mut shown = |game: &Game, rated: &[usize]| -> Vec<usize> {
+        inner.game = Some(game.clone());
+        inner.analyses.clear();
+        for turn in rated.iter().flat_map(|n| [n - 1, *n]) {
+            let to_move = if turn % 2 == 0 { "B" } else { "W" };
+            let result = resp(turn, to_move, 0.0, "E5");
+            inner.analyses.insert(
+                turn,
+                Analysis {
+                    result,
+                    visits: 100,
+                },
+            );
+        }
+        let ratings = snapshot(&inner).unwrap().ratings;
         ratings.iter().map(|r| r.move_number).collect()
     };
-    assert_eq!(shown(&inner), [1], "the stone at C8 was captured");
+    assert_eq!(shown(&game, &[1, 9]), [1], "the stone at C8 was captured");
     game.play(p(2, 1)).unwrap();
-    inner.game = Some(game);
-    assert_eq!(shown(&inner), [1], "the new stone is not rated yet");
-    inner.ratings.push(rating(15, 2, 1));
-    assert_eq!(shown(&inner), [1, 15]);
+    assert_eq!(shown(&game, &[1, 9]), [1], "the new stone is not rated yet");
+    assert_eq!(shown(&game, &[1, 9, 15]), [1, 15]);
     // Only the last three rated moves are shown.
-    inner.ratings.insert(1, rating(3, 0, 1));
-    inner.ratings.insert(2, rating(5, 1, 2));
-    inner.ratings.remove(3);
-    assert_eq!(shown(&inner), [3, 5, 15]);
+    assert_eq!(shown(&game, &[1, 3, 5, 15]), [3, 5, 15]);
 }
 
 /// Fake KataGo with a human net that always plays A9 (or A8), and that
@@ -412,19 +423,8 @@ async fn blunder_gets_blunder_cue() {
 }
 
 #[tokio::test]
-async fn instant_rates_before_ai_move_delayed_after() {
+async fn the_rating_comes_before_the_reply() {
     let (s, rec) = session(fake(0.0), Mode::Instant).await;
-    s.new_game(NewGame::default()).await.unwrap();
-    s.play(p(4, 4)).await.unwrap();
-    settle(&s).await;
-    let k = rec.kinds();
-    let rated_at = k.iter().position(|e| *e == "rated").unwrap();
-    assert!(
-        rated_at < k.len() - 1,
-        "instant: rating before final state {k:?}"
-    );
-
-    let (s, rec) = session(fake(0.0), Mode::Delayed).await;
     s.new_game(NewGame::default()).await.unwrap();
     s.play(p(4, 4)).await.unwrap();
     settle(&s).await;
@@ -437,7 +437,7 @@ async fn instant_rates_before_ai_move_delayed_after() {
         .iter()
         .position(|e| matches!(e, Event::State(st) if st.move_number == 2))
         .unwrap();
-    assert!(ai_moved_at < rated_at, "delayed: rating after the AI move");
+    assert!(rated_at < ai_moved_at);
 }
 
 #[tokio::test]
@@ -465,56 +465,30 @@ async fn off_mode_has_no_cue() {
     assert!(rec.rated()[0].cue.is_none());
 }
 
-fn timing_cfg(fire_on: FireOn, max_wait_ms: u64) -> FeedbackConfig {
-    FeedbackConfig {
-        mode: Mode::Instant,
-        fire_on,
-        max_wait_ms,
-        ..FeedbackConfig::default()
-    }
-}
-
 #[tokio::test]
-async fn provisional_fires_once_and_final_refines_silently() {
-    let engine = slow_fake(10.0, 0.0, Duration::from_millis(60));
-    let (s, rec) = session_with(engine, timing_cfg(FireOn::Provisional, 0)).await;
-    s.new_game(NewGame::default()).await.unwrap();
-    s.play(p(0, 0)).await.unwrap();
-    settle(&s).await;
-    let rated = rec.rated();
-    assert_eq!(rated.len(), 1, "the signal fires exactly once");
-    assert_eq!(rated[0].rating.grade, Grade::Blunder);
-    assert_eq!(rated[0].rating.confidence, Confidence::Provisional);
-    let st = s.state().await.unwrap();
-    let stored = &st.ratings[0];
-    assert_eq!(stored.rating.grade, Grade::Excellent, "refined by final");
-    assert_eq!(stored.rating.confidence, Confidence::Final);
-    assert_eq!(stored.cue, rated[0].cue, "keeps the cue that was played");
-    assert_eq!(st.move_number, 2, "AI replied after the final result");
-}
-
-#[tokio::test]
-async fn max_wait_fires_provisional_when_final_is_late() {
-    let engine = slow_fake(10.0, 10.0, Duration::from_millis(150));
-    let (s, rec) = session_with(engine, timing_cfg(FireOn::Final, 20)).await;
+async fn a_first_guess_comes_once_and_the_result_corrects_it_silently() {
+    let engine = slow_fake(10.0, 0.0, Duration::from_millis(150));
+    let wait = Duration::from_millis(20);
+    let (s, rec) = session_timed(engine, FeedbackConfig::default(), wait).await;
     s.new_game(NewGame::default()).await.unwrap();
     s.play(p(0, 0)).await.unwrap();
     tokio::time::sleep(Duration::from_millis(80)).await;
     let rated = rec.rated();
-    assert_eq!(rated.len(), 1, "fired after max_wait_ms, before the final");
+    assert_eq!(rated.len(), 1, "before the final result");
+    assert_eq!(rated[0].rating.grade, Grade::Blunder);
     assert_eq!(rated[0].rating.confidence, Confidence::Provisional);
     settle(&s).await;
-    assert_eq!(rec.rated().len(), 1, "final result does not fire again");
-    assert_eq!(
-        s.state().await.unwrap().ratings[0].rating.confidence,
-        Confidence::Final
-    );
+    assert_eq!(rec.rated().len(), 1, "the signal comes exactly once");
+    let st = s.state().await.unwrap();
+    assert_eq!(st.ratings[0].rating.grade, Grade::Excellent, "corrected");
+    assert_eq!(st.ratings[0].rating.confidence, Confidence::Final);
+    assert_eq!(st.move_number, 2, "the AI replied after the final result");
 }
 
 #[tokio::test]
-async fn final_within_max_wait_fires_final() {
+async fn a_quick_result_needs_no_first_guess() {
     let engine = slow_fake(0.0, 10.0, Duration::from_millis(5));
-    let (s, rec) = session_with(engine, timing_cfg(FireOn::Final, 2000)).await;
+    let (s, rec) = session(engine, Mode::Instant).await;
     s.new_game(NewGame::default()).await.unwrap();
     s.play(p(0, 0)).await.unwrap();
     settle(&s).await;
@@ -525,20 +499,19 @@ async fn final_within_max_wait_fires_final() {
 }
 
 #[tokio::test]
-async fn no_partials_requested_without_early_firing() {
-    let engine = slow_fake(0.0, 0.0, Duration::ZERO);
-    let probe = engine.clone();
-    let (s, rec) = session_with(engine, timing_cfg(FireOn::Final, 0)).await;
+async fn teaching_never_takes_back_on_a_guess() {
+    let engine = slow_fake(10.0, 0.0, Duration::from_millis(60));
+    let fb = FeedbackConfig {
+        mode: Mode::Teaching,
+        ..FeedbackConfig::default()
+    };
+    let (s, rec) = session_timed(engine, fb, Duration::ZERO).await;
     s.new_game(NewGame::default()).await.unwrap();
-    s.play(p(4, 4)).await.unwrap();
+    s.play(p(0, 0)).await.unwrap();
     settle(&s).await;
+    assert_eq!(s.state().await.unwrap().move_number, 2);
     assert_eq!(rec.rated().len(), 1);
-    assert!(
-        probe
-            .queries()
-            .iter()
-            .all(|q| q.report_during_search_every.is_none())
-    );
+    assert_eq!(rec.rated()[0].rating.grade, Grade::Excellent);
 }
 
 /// Like [`fake`], but every position has one clearly best move: the
@@ -633,7 +606,7 @@ async fn background_analysis_is_reused_for_the_rating() {
 }
 
 #[tokio::test]
-async fn moving_before_the_background_analysis_cancels_it() {
+async fn moving_during_the_analysis_does_not_start_it_again() {
     let engine = slow_fake(0.0, 0.0, Duration::from_millis(50));
     let probe = engine.clone();
     let (s, rec) = session(engine, Mode::Instant).await;
@@ -641,17 +614,18 @@ async fn moving_before_the_background_analysis_cancels_it() {
     wait_for(|| probe.queries().len() == 1).await;
     s.play(p(4, 4)).await.unwrap();
     settle(&s).await;
-    assert_eq!(
-        probe.terminated(),
-        ["p1"],
-        "stale background analysis stopped"
-    );
-    assert_eq!(
-        probe.queries()[1].analyze_turns,
-        Some(vec![0, 1]),
-        "rating analyses both positions itself"
-    );
+    wait_for(|| probe.queries().len() == 3).await;
+    assert!(probe.terminated().is_empty());
+    let turns: Vec<_> = probe
+        .queries()
+        .iter()
+        .map(|q| q.analyze_turns.clone())
+        .collect();
+    assert_eq!(turns, [Some(vec![0]), Some(vec![1]), Some(vec![2])]);
     assert_eq!(rec.rated().len(), 1);
+    // An undo stops what is of no use any more.
+    s.undo().await.unwrap();
+    assert_eq!(probe.terminated().len(), 1);
 }
 
 #[tokio::test]
@@ -914,15 +888,12 @@ async fn live_game_rates_moves_with_real_katago() {
         },
         Timing {
             ai_delay: Duration::ZERO,
+            ..Timing::default()
         },
     );
     s.set_engine(Arc::new(kg)).await;
-    s.new_game(NewGame {
-        visits: 100,
-        ..NewGame::default()
-    })
-    .await
-    .unwrap();
+    s.set_visits(100).await;
+    s.new_game(NewGame::default()).await.unwrap();
 
     // Tengen (E5) is a fine first move on 9x9; A1 later is a clear blunder.
     s.play(p(4, 4)).await.unwrap();
@@ -1142,13 +1113,14 @@ async fn full_game(kg: Arc<engine::KataGo>, size: u8, rank: &str) {
     let rec = Arc::new(Recorder::default());
     let timing = Timing {
         ai_delay: Duration::ZERO,
+        ..Timing::default()
     };
     let s = Session::new(rec.clone(), FeedbackConfig::default(), timing);
     s.set_engine(Arc::new(Scoped(kg.clone(), format!("{size}-{rank}-"))))
         .await;
+    s.set_visits(50).await;
     s.new_game(NewGame {
         size,
-        visits: 50,
         strength: human(rank),
         ..NewGame::default()
     })
@@ -1229,33 +1201,33 @@ async fn resign() {
 
 // ---- online games (two sessions over a local iroh link) ----
 
-/// Host (Black) and guest (White), connected on this machine.
+/// Host (Black) and guest (White), connected on this machine. Only the
+/// host has a KataGo.
 async fn online_pair(
+    engine: FakeEngine,
     feedback: bool,
-    mode: Mode,
 ) -> ((Session, Arc<Recorder>), (Session, Arc<Recorder>)) {
-    let setup = net::GameSetup {
+    let setup = GameSetup {
         size: 9,
         komi: 7.0,
         handicap: 0,
         host: Color::Black,
         feedback,
     };
-    let invite = net::Invite::new(net::Network::Local).await.unwrap();
-    let code = invite.code();
+    let invite = Invite::new(net::Network::Local).await.unwrap();
+    let code = invite.code().to_string();
     let waiting = tokio::spawn(invite.wait(setup.clone()));
-    let offer = net::join(&code, net::Network::Local).await.unwrap();
-    let guest_link = offer.accept().await.unwrap();
+    let offer = Offer::get(&code, net::Network::Local).await.unwrap();
+    assert_eq!(offer.setup, setup);
+    let guest_link = offer.accept();
     let host_link = waiting.await.unwrap().unwrap();
-    let host = session(fake(10.0), mode).await;
-    let guest = session(fake(10.0), mode).await;
-    host.0
-        .start_online(host_link, &setup, true, 50)
-        .await
-        .unwrap();
+    let host = session(engine, Mode::Instant).await;
+    let guest = session(fake(0.0), Mode::Instant).await;
+    *guest.0.engine.lock().await = None;
+    host.0.start_online(host_link, &setup, true).await.unwrap();
     guest
         .0
-        .start_online(guest_link, &setup, false, 50)
+        .start_online(guest_link, &setup, false)
         .await
         .unwrap();
     (host, guest)
@@ -1275,7 +1247,7 @@ async fn until(s: &Session, f: impl Fn(&GameState) -> bool) -> GameState {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn online_moves_reach_the_friend_and_each_side_rates_its_own() {
-    let ((host, hrec), (guest, grec)) = online_pair(true, Mode::Instant).await;
+    let ((host, hrec), (guest, grec)) = online_pair(fake(10.0), true).await;
     assert_eq!(guest.state().await.unwrap().human, Color::White);
     assert_eq!(
         guest.play(p(2, 2)).await,
@@ -1294,6 +1266,18 @@ async fn online_moves_reach_the_friend_and_each_side_rates_its_own() {
     assert_eq!(hrec.rated()[0].rating.grade, Grade::Excellent);
     assert_eq!(grec.rated()[0].rating.grade, Grade::Blunder);
     assert_eq!(grec.rated()[0].move_number, 2);
+    // Both know every position, so neither review needs KataGo.
+    for s in [&host, &guest] {
+        for _ in 0..200 {
+            if s.current_game().await.unwrap().analyses.len() == 3 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let g = s.current_game().await.unwrap();
+        assert_eq!(g.analyses.keys().copied().collect::<Vec<_>>(), [0, 1, 2]);
+        assert!(g.pending.is_empty());
+    }
     // Nobody played for the friend, and nothing was taken back.
     let st = host.state().await.unwrap();
     assert_eq!(st.move_number, 2);
@@ -1304,7 +1288,7 @@ async fn online_moves_reach_the_friend_and_each_side_rates_its_own() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn online_without_feedback_rates_nothing() {
-    let ((host, hrec), (guest, grec)) = online_pair(false, Mode::Instant).await;
+    let ((host, hrec), (guest, grec)) = online_pair(fake(10.0), false).await;
     host.play(p(0, 0)).await.unwrap();
     until(&guest, |s| s.move_number == 1).await;
     guest.play(p(1, 1)).await.unwrap();
@@ -1316,27 +1300,50 @@ async fn online_without_feedback_rates_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn online_delayed_feedback_waits_for_the_friend() {
-    let ((host, hrec), (guest, _)) = online_pair(true, Mode::Delayed).await;
-    host.play(p(0, 0)).await.unwrap();
-    until(&host, |s| s.ratings.len() == 1).await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(hrec.rated().is_empty(), "cue waits for the reply");
-    until(&guest, |s| s.move_number == 1).await;
-    guest.play(p(4, 4)).await.unwrap();
-    until(&host, |s| s.move_number == 2).await;
-    for _ in 0..100 {
-        if !hrec.rated().is_empty() {
-            break;
+async fn a_declined_offer_starts_no_game() {
+    let setup = GameSetup {
+        size: 9,
+        komi: 7.0,
+        handicap: 0,
+        host: Color::Black,
+        feedback: false,
+    };
+    let invite = Invite::new(net::Network::Local).await.unwrap();
+    let code = invite.code().to_string();
+    let waiting = tokio::spawn(invite.wait(setup));
+    let offer = Offer::get(&code, net::Network::Local).await.unwrap();
+    offer.decline().await;
+    let result = waiting.await.unwrap();
+    assert!(matches!(result, Err(net::NetError::Declined)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_hosts_count_ends_the_game_for_both() {
+    let engine = FakeEngine::new(|q: &Query| {
+        let mut out = answers(q, 0.0, false);
+        for r in &mut out {
+            r.ownership = Some(vec![1.0; 81]);
         }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!(hrec.rated().len(), 1);
+        Ok(out)
+    });
+    let ((host, hrec), (guest, grec)) = online_pair(engine, false).await;
+    host.play(p(4, 4)).await.unwrap();
+    until(&guest, |s| s.move_number == 1).await;
+    guest.play(p(0, 0)).await.unwrap();
+    until(&host, |s| s.move_number == 2).await;
+    host.pass().await.unwrap();
+    until(&guest, |s| s.move_number == 3).await;
+    guest.pass().await.unwrap();
+    let h = until(&host, |s| s.ownership.is_some()).await;
+    let g = until(&guest, |s| s.ownership.is_some()).await;
+    assert_eq!((h.result, &h.dead), (g.result, &g.dead));
+    assert_eq!(g.dead, [p(0, 0)]);
+    assert!(hrec.errors().is_empty() && grec.errors().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn online_resign_and_two_passes_end_the_game_on_both_sides() {
-    let ((host, _), (guest, _)) = online_pair(false, Mode::Instant).await;
+    let ((host, _), (guest, _)) = online_pair(fake(10.0), false).await;
     host.pass().await.unwrap();
     until(&guest, |s| s.move_number == 1).await;
     guest.pass().await.unwrap();
@@ -1346,7 +1353,7 @@ async fn online_resign_and_two_passes_end_the_game_on_both_sides() {
     let g = until(&guest, |s| s.result.is_some() && !s.counting).await;
     assert_eq!(h.result, g.result);
 
-    let ((host, _), (guest, grec)) = online_pair(false, Mode::Instant).await;
+    let ((host, _), (guest, grec)) = online_pair(fake(10.0), false).await;
     host.resign().await.unwrap();
     let g = until(&guest, |s| s.result.is_some()).await;
     assert!(matches!(
@@ -1360,7 +1367,7 @@ async fn online_resign_and_two_passes_end_the_game_on_both_sides() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn online_friend_leaving_is_reported() {
-    let ((host, _), (guest, grec)) = online_pair(false, Mode::Instant).await;
+    let ((host, _), (guest, grec)) = online_pair(fake(10.0), false).await;
     host.new_game(NewGame::default()).await.unwrap(); // leaves the online game
     let st = until(&guest, |s| !s.online.as_ref().unwrap().connected).await;
     assert!(st.result.is_none());

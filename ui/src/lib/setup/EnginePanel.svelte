@@ -2,12 +2,13 @@
   // KataGo setup: backend and neural net (WP 2.8, ADR 0008). Shown by the
   // first-start wizard and under Settings → Engine.
   import { onMount } from "svelte";
-  import { api, onDownloadProgress, pickNetFile } from "../api";
+  import { api, pickNetFile } from "../api";
   import type { Backend, EngineInfo, ModelsInfo, SetupInfo } from "../types";
   import Icon from "../ui/Icon.svelte";
   import HumanNet from "./HumanNet.svelte";
   import { initialNet, modelChoice, netRows } from "./nets";
-  import { formatMb, percent } from "./progress";
+  import { download } from "./download.svelte";
+  import DownloadProgress from "./DownloadProgress.svelte";
 
   type Props = {
     info: SetupInfo;
@@ -25,10 +26,6 @@
   let selected = $state<string | null>(initialNet(info.models, info.backend));
   /** The user picked a net; until then the selection follows the backend. */
   let picked = $state(false);
-  /** Catalog id being downloaded. */
-  let downloading = $state<string | null>(null);
-  let received = $state(0);
-  let total = $state<number | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
   /** File whose remove button was pressed: asks once more. */
@@ -53,7 +50,7 @@
   let changed = $derived(
     backend !== info.backend || selected !== info.models.active,
   );
-  let canApply = $derived(!!current?.installed && !downloading && !busy);
+  let canApply = $derived(!!current?.installed && !download.id && !busy);
 
   /** Nothing installed yet: offer the net that suits the backend. */
   function chooseBackend(b: Backend) {
@@ -66,26 +63,18 @@
     picked = true;
   }
 
-  onMount(() => {
-    const un = onDownloadProgress((p) => {
-      received = p.received;
-      total = p.total;
-    });
-    return () => void un.then((f) => f());
+  // A download started before this was opened may still be running.
+  onMount(async () => {
+    models = (await download.result()) ?? models;
   });
 
-  async function download(id: string, file: string) {
+  async function get(id: string, file: string) {
     choose(file);
-    downloading = id;
     error = null;
-    received = 0;
-    total = null;
     try {
-      models = await api.downloadModel(id);
+      models = (await download.run(id)) ?? models;
     } catch (e) {
-      if (!String(e).includes("cancelled")) error = String(e);
-    } finally {
-      downloading = null;
+      error = String(e);
     }
   }
 
@@ -200,7 +189,7 @@
     {/if}
     <div class="nets" role="radiogroup" aria-label="Neural network">
       {#each rows as r (r.file)}
-        {@const isDownloading = downloading === r.catalogId && !!r.catalogId}
+        {@const isDownloading = download.id === r.catalogId && !!r.catalogId}
         <div class="net" class:on={selected === r.file}>
           <label>
             <input
@@ -223,21 +212,11 @@
           </label>
           <span class="state">
             {#if isDownloading}
-              <span class="progress">
-                <progress value={received} max={total ?? undefined}></progress>
-                <small class="num"
-                  >{total
-                    ? `${percent(received, total)} %`
-                    : formatMb(received)}</small
-                >
-              </span>
-              <button class="quiet" onclick={() => api.cancelDownload()}
-                >Cancel</button
-              >
+              <DownloadProgress />
             {:else if !r.installed && r.catalogId}
               <button
-                onclick={() => download(r.catalogId!, r.file)}
-                disabled={!!downloading}
+                onclick={() => get(r.catalogId!, r.file)}
+                disabled={!!download.id}
                 aria-label={`Download ${r.label}, ${r.sizeMb} MB`}
                 ><Icon name="download" size={14} />
                 <span class="num">{r.sizeMb} MB</span></button
@@ -252,7 +231,7 @@
               <button
                 class="icon"
                 onclick={() => (confirmRemove = r.file)}
-                disabled={!!downloading}
+                disabled={!!download.id}
                 aria-label={`Remove ${r.label}`}
                 title="Remove from this computer"
                 ><Icon name="trash" size={16} /></button
@@ -263,7 +242,7 @@
       {/each}
     </div>
     <div class="add">
-      <button class="quiet" onclick={addFile} disabled={!!downloading}
+      <button class="quiet" onclick={addFile} disabled={!!download.id}
         ><Icon name="plus" size={14} /> Add a net file…</button
       >
       <small class="faint"
@@ -284,7 +263,7 @@
 
   {#if wizard}
     <div class="actions">
-      {#if current && !current.installed && !downloading}
+      {#if current && !current.installed && !download.id}
         <span class="faint small">Download the net first.</span>
       {/if}
       <button class="primary" onclick={apply} disabled={!canApply}
@@ -392,15 +371,6 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-  }
-  .progress {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 2px;
-  }
-  .progress progress {
-    width: 96px;
   }
   .add {
     display: flex;

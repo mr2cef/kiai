@@ -8,8 +8,6 @@
 sound_set = "goban"
 mode = "instant"
 min_grade = "inaccuracy"
-fire_on = "final"
-max_wait_ms = 1500
 master_volume = 0.8
 mute = false
 soften_when_decided = true

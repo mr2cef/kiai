@@ -1,6 +1,6 @@
 <script lang="ts">
   // Settings → Feedback: what Kiai shows about your moves. A preset up front,
-  // KataGo's estimate on the play screen; mode, timing, marks per grade and
+  // KataGo's estimate on the play screen; mode, marks per grade and
   // thresholds under "Advanced". What you hear is under Settings → Sound.
   // Every change is saved at once.
   import { api } from "../api";
@@ -54,7 +54,6 @@
 
   const MODES: { id: Mode; label: string; hint: string }[] = [
     { id: "instant", label: "Instant", hint: "Right after your move." },
-    { id: "delayed", label: "Delayed", hint: "After KataGo has replied." },
     {
       id: "teaching",
       label: "Teaching",
@@ -177,34 +176,6 @@
                 >{GRADE_LABEL[g]} and worse</option
               >{/each}
           </select>
-        </label>
-      {/if}
-      {#if config.mode === "instant"}
-        <label class="setting">
-          <span>Timing</span>
-          <select
-            value={config.fire_on}
-            onchange={(e) => {
-              const v = e.currentTarget.value as "final" | "provisional";
-              save((c) => (c.fire_on = v));
-            }}
-          >
-            <option value="final">When the analysis is final</option>
-            <option value="provisional">As fast as possible</option>
-          </select>
-        </label>
-        <label class="setting">
-          <span
-            >Wait at most <small>milliseconds, then use a first guess</small
-            ></span
-          >
-          <input
-            type="number"
-            min="0"
-            step="100"
-            value={config.max_wait_ms}
-            onchange={num((c, v) => (c.max_wait_ms = v))}
-          />
         </label>
       {/if}
     </div>

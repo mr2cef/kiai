@@ -18,7 +18,6 @@
     roles?: string[];
     /** The active set's sounds: listen plays a role as the set's sound. */
     setSounds?: SetSounds | null;
-    aliases: Record<string, string>;
     volume: number;
     onchange: (v: string) => void;
     /** Opens a file dialog; `null` hides the file option. */
@@ -31,14 +30,13 @@
     sounds,
     roles = [],
     setSounds = null,
-    aliases,
     volume,
     onchange,
     onpickfile = null,
     listen = true,
   }: Props = $props();
 
-  let groups = $derived(soundGroups(sounds, aliases, roles));
+  let groups = $derived(soundGroups(sounds, roles));
   let file = $derived(isUserFile(value, sounds));
 
   async function change(v: string) {
@@ -48,11 +46,7 @@
   }
 
   let playable = $derived(
-    file
-      ? value
-      : value === "none"
-        ? null
-        : resolveSound(value, aliases, setSounds),
+    file ? value : value === "none" ? null : resolveSound(value, setSounds),
   );
 
   function play() {
@@ -79,7 +73,7 @@
     {#each groups as g (g.label)}
       <optgroup label={g.label}>
         {#each g.names as s (s)}
-          <option value={s}>{soundLabel(s, aliases)}</option>
+          <option value={s}>{soundLabel(s)}</option>
         {/each}
       </optgroup>
     {/each}

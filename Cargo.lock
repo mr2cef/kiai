@@ -3022,7 +3022,6 @@ dependencies = [
 name = "net"
 version = "0.8.1"
 dependencies = [
- "go_core",
  "iroh",
  "iroh-tickets",
  "log",

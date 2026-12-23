@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-14.
+Accepted, 2026-12-14. The library sounds and short names went with ADR 0012.
 
 ## Context
 

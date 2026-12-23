@@ -3,6 +3,22 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- The review of your game is there at once: it uses what KataGo found out during the game. A move has the same grade in both.
+- Against a friend only the host's KataGo works, and both get feedback from it. The guest does not need a running KataGo.
+- **You and your friends need the same version**: this one cannot connect to 0.8 or older.
+- A friend's review takes the place of the open file. Kiai asks first if that has unsaved changes.
+- The rating waits at most 1.5 seconds for KataGo, then gives a first guess and corrects it silently.
+- A download of a net goes on when you close the dialog, and its progress is shown when you come back.
+- A changed analysis depth also applies to records that are already open.
+
+### Removed
+- The feedback mode "Delayed" and the timing settings. Settings that used them load as "Instant".
+- 58 single sounds from before the sound sets. The five sets and your own files stay.
+
+### Fixed
+- The panel on the right kept showing the first guess after KataGo had corrected the rating.
+- The engine settings stayed empty when `KIAI_KATAGO_MODEL` pointed at a net of the list.
 
 ## [0.8.1] - 2026-12-23
 ### Changed

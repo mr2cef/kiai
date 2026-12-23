@@ -19,7 +19,7 @@ Everything has exactly one home. The only exception is mute, which is also in th
 `TopBar.svelte` is the same in both places: `[ Play | Review ]`, mute, settings. There is no ☰ menu.
 
 - **Play:** the game, Pass / Undo / Resign, "New game…".
-- **Review:** the tools for a game record. The game, one SGF file and a friends' review are kept side by side ("This game | file.sgf | Friends"; shown only if there is more than one). Switching places or reviews loses nothing. The review of a running game follows it.
+- **Review:** the tools for a game record. The game and one SGF file are kept side by side ("This game | file.sgf"; shown only if there are both). A friend's review takes the place of the file ("With friends"). Switching places or reviews loses nothing. The review of a running game follows it.
 
 ## Review panel
 
@@ -55,4 +55,4 @@ A new tool goes into one of these parts; there is no sixth.
 4. A disabled control says why (as a tooltip in the Review panel).
 5. Common choices on top, one collapsed "Advanced" at the bottom.
 6. Every dialog uses `Dialog.svelte`: it closes with ✕, `Esc` and a click outside, keeps the focus inside and returns it, and scrolls when it is too tall. Only the first-start wizard cannot be dismissed.
-7. Leaving something that would be lost (running game, unsaved changes in Review, also when the window is closed) asks first; nothing else does.
+7. Leaving something that would be lost (running game, unsaved changes in Review, also when joining friends or closing the window) asks first; nothing else does.

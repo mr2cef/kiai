@@ -3,16 +3,17 @@
   // one. The game starts as a `state` event with `online` set; the page then
   // closes the dialog around this.
   import { api } from "../api";
-  import type { Color, OfferInfo } from "../types";
+  import type { Color, GameSetup } from "../types";
+  import InviteCode from "../ui/InviteCode.svelte";
+  import BoardChoice from "./BoardChoice.svelte";
+  import StoneDot from "./StoneDot.svelte";
 
   type Props = {
     sizes: number[];
-    /** KataGo visits for the live feedback. */
-    visits: number;
     komi: number;
     onerror: (e: unknown) => void;
   };
-  let { sizes, visits, komi, onerror }: Props = $props();
+  let { sizes, komi, onerror }: Props = $props();
 
   let tab = $state<"invite" | "join">("invite");
 
@@ -22,12 +23,11 @@
   let feedback = $state(true);
   let code = $state<string | null>(null);
   let creating = $state(false);
-  let copied = $state(false);
 
   // Join
   let pasted = $state("");
   let connecting = $state(false);
-  let offer = $state<OfferInfo | null>(null);
+  let offer = $state<GameSetup | null>(null);
   let accepting = $state(false);
 
   async function createCode() {
@@ -37,25 +37,13 @@
         size,
         komi,
         handicap: 0,
-        color,
+        host: color,
         feedback,
-        visits,
       });
     } catch (e) {
       onerror(e);
     } finally {
       creating = false;
-    }
-  }
-
-  async function copy() {
-    if (!code) return;
-    try {
-      await navigator.clipboard.writeText(code);
-      copied = true;
-      setTimeout(() => (copied = false), 2000);
-    } catch (e) {
-      onerror(e);
     }
   }
 
@@ -73,7 +61,7 @@
   async function accept() {
     accepting = true;
     try {
-      await api.onlineAccept(visits);
+      await api.onlineAccept();
     } catch (e) {
       onerror(e);
       offer = null;
@@ -95,7 +83,8 @@
     tab = t;
   }
 
-  const colorName = (c: Color) => (c === "black" ? "Black" : "White");
+  /** The colour the host leaves for you. */
+  let yours = $derived<Color>(offer?.host === "black" ? "white" : "black");
 </script>
 
 <div class="segmented" role="group" aria-label="Invite or join">
@@ -109,30 +98,12 @@
 
 {#if tab === "invite"}
   {#if !code}
-    <div class="field">
-      <span class="label">Board</span>
-      <div class="segmented" role="group" aria-label="Board size">
-        {#each sizes as s (s)}
-          <button aria-pressed={size === s} onclick={() => (size = s)}
-            >{s}×{s}</button
-          >
-        {/each}
-      </div>
-    </div>
-    <div class="field">
-      <span class="label">You play</span>
-      <div class="segmented" role="group" aria-label="Your colour">
-        {#each ["black", "white"] as const as c (c)}
-          <button aria-pressed={color === c} onclick={() => (color = c)}
-            ><span class="stone {c}"></span>{colorName(c)}</button
-          >
-        {/each}
-      </div>
-    </div>
+    <BoardChoice {sizes} bind:size bind:color />
     <label class="setting">
       <span
         >Live feedback <small
-          >Both of you hear and see how good your own moves are</small
+          >Both of you hear and see how good your own moves are. KataGo runs on
+          your computer.</small
         ></span
       >
       <input type="checkbox" bind:checked={feedback} />
@@ -145,10 +116,7 @@
       Send this code to your friend. They open Kiai, choose New game… → Friend
       online → Join with a code, and paste it.
     </p>
-    <textarea class="code" readonly rows="5" value={code}></textarea>
-    <button class="primary" onclick={copy}
-      >{copied ? "Copied" : "Copy code"}</button
-    >
+    <InviteCode {code} readonly {onerror} />
     <p class="waiting muted small">
       <span class="dot"></span> Waiting for your friend… The code works once, while
       this window is open.
@@ -156,13 +124,7 @@
   {/if}
 {:else if !offer}
   <p class="muted">Paste the code your friend sent you.</p>
-  <textarea
-    class="code"
-    rows="4"
-    placeholder="kiai…"
-    bind:value={pasted}
-    spellcheck="false"
-  ></textarea>
+  <InviteCode bind:code={pasted} />
   <button
     class="primary big"
     onclick={connect}
@@ -174,8 +136,8 @@
   <ul class="offer">
     <li>{offer.size}×{offer.size}, komi {offer.komi}</li>
     <li>
-      You play <span class="stone {offer.you}"></span>
-      {colorName(offer.you)}
+      You play <StoneDot color={yours} />
+      {yours === "black" ? "Black" : "White"}
     </li>
     <li>
       {offer.feedback
@@ -192,30 +154,8 @@
 {/if}
 
 <style>
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .label {
-    font-size: var(--fs-sm);
-    font-weight: 500;
-    color: var(--text-2);
-  }
   .segmented {
     display: flex;
-  }
-  .code {
-    width: 100%;
-    font-family: ui-monospace, monospace;
-    font-size: var(--fs-sm);
-    word-break: break-all;
-    resize: none;
-    padding: 10px 12px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    background: var(--sunken);
-    color: var(--text);
   }
   .big {
     height: 44px;
@@ -248,20 +188,5 @@
   .row {
     display: flex;
     gap: 8px;
-  }
-  .stone {
-    display: inline-block;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    vertical-align: -1px;
-  }
-  .stone.black {
-    background: #111;
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.25);
-  }
-  .stone.white {
-    background: #f2f0ea;
-    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25);
   }
 </style>

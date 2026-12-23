@@ -13,6 +13,23 @@ pub enum Move {
     Pass,
 }
 
+impl Move {
+    /// GTP vertex, or `pass`.
+    pub fn to_gtp(self, size: u8) -> String {
+        match self {
+            Move::Play { point } => crate::to_gtp(point, size),
+            Move::Pass => "pass".into(),
+        }
+    }
+
+    pub fn point(self) -> Option<Point> {
+        match self {
+            Move::Play { point } => Some(point),
+            Move::Pass => None,
+        }
+    }
+}
+
 /// Rule set. Kiai uses area scoring, positional superko and no suicide, and
 /// passes the same rules to KataGo so both always agree on legality.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

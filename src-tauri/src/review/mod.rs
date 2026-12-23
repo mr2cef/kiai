@@ -26,16 +26,16 @@ mod tests;
 mod view;
 
 pub use change::Change;
+pub use shared::Action;
 pub use view::ReviewState;
 
 use crate::session::{Event, Session, SessionError};
-use go_core::Move;
 use go_core::edit::{Author, EditError};
 use go_core::sgf::{self, SgfTree};
 use record::{Review, Reviews};
 use save::{tree_from_game, write_file};
 use serde::{Deserialize, Serialize};
-use shared::{Action, Update};
+use shared::Update;
 use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -71,10 +71,8 @@ pub enum Source {
     /// The game on the play screen.
     #[default]
     Game,
-    /// An SGF file.
+    /// An SGF file, or a friend's review.
     File,
-    /// A friend's review.
-    Shared,
 }
 
 /// Reviews with variations that are not in a file yet.
@@ -82,7 +80,6 @@ pub enum Source {
 pub struct Unsaved {
     pub game: bool,
     pub file: bool,
-    pub shared: bool,
 }
 
 /// The review, shared between Tauri commands and analysis tasks.
@@ -138,7 +135,6 @@ impl Reviewer {
             .filter(|s| s.connected)
             .map(|s| s.source);
         s.has_file = inner.file.is_some();
-        s.has_shared = inner.joined.is_some();
         s.open_file = inner.file.as_ref().and_then(|r| r.file.clone());
         s.unsaved = Unsaved {
             // Variations of an earlier game are not asked about again.
@@ -147,7 +143,6 @@ impl Reviewer {
                 .as_ref()
                 .is_some_and(|r| r.unsaved && r.game_id == game_id),
             file: inner.file.as_ref().is_some_and(|r| r.unsaved),
-            shared: inner.joined.as_ref().is_some_and(|r| r.unsaved),
         };
         s.progress.running |= self.queued.load(std::sync::atomic::Ordering::SeqCst) > 0;
         Ok(s)
@@ -161,9 +156,8 @@ impl Reviewer {
         tree: SgfTree,
         human: Option<go_core::Color>,
         file: Option<String>,
-        visits: u32,
-    ) -> Result<ReviewState, ReviewError> {
-        self.put(Review::new(tree, human, file, visits)?, Source::File)
+    ) -> Result<(), ReviewError> {
+        self.put(Review::new(tree, human, file)?, Source::File)
             .await
     }
 
@@ -173,7 +167,7 @@ impl Reviewer {
             + 1
     }
 
-    async fn put(&self, mut review: Review, source: Source) -> Result<ReviewState, ReviewError> {
+    async fn put(&self, mut review: Review, source: Source) -> Result<(), ReviewError> {
         let generation = self.next_generation();
         let config = self.session.feedback().await;
         review.generation = generation;
@@ -193,54 +187,16 @@ impl Reviewer {
             }
         }
         self.spawn_analysis(generation, main_end, true);
-        let s = self.state().await?;
-        self.session.sink().emit(Event::Review(Box::new(s.clone())));
-        Ok(s)
+        self.emit().await;
+        Ok(())
     }
 
-    /// Shows the review of the game in progress (or just finished). A review
-    /// that exists already follows the game and keeps its variations.
-    pub async fn open_current_game(&self, visits: u32) -> Result<ReviewState, ReviewError> {
-        let current = self
-            .session
-            .current_game()
-            .await
-            .ok_or(ReviewError::NoReview)?;
-        let follow = {
-            let mut inner = self.inner.lock().await;
-            match inner.game.as_mut().filter(|r| r.game_id == current.id) {
-                Some(r) => {
-                    r.visits = visits;
-                    let edits = r.follow_game(&current.game)?;
-                    let cursor = r.cursor;
-                    inner.active = Source::Game;
-                    if let Some(s) = inner.shared.as_ref().filter(|s| s.source == Source::Game) {
-                        for edit in edits {
-                            s.tell(Update::Edit { edit, cursor: None });
-                        }
-                        s.tell(Update::Cursor { node: cursor });
-                    }
-                    true
-                }
-                None => false,
-            }
-        };
-        if follow {
-            return self.resume().await;
+    /// Shows one of the reviews again. The one of the game is made when it
+    /// is needed and follows the game from then on.
+    pub async fn show(&self, source: Source) -> Result<(), ReviewError> {
+        if source == Source::Game {
+            return self.show_current_game().await;
         }
-        let tree = tree_from_game(&current.game, current.human, &current.opponent);
-        let mut review = Review::new(tree, Some(current.human), None, visits)?;
-        review.game_id = current.id;
-        review.game_path = review.tree.main_line();
-        if current.game.result().is_none() {
-            // A running game opens at the latest move.
-            review.cursor = *review.game_path.last().expect("has the root");
-        }
-        self.put(review, Source::Game).await
-    }
-
-    /// Shows the opened file again.
-    pub async fn show_file(&self) -> Result<ReviewState, ReviewError> {
         {
             let mut inner = self.inner.lock().await;
             if inner.file.is_none() {
@@ -251,9 +207,47 @@ impl Reviewer {
         self.resume().await
     }
 
-    /// Analyses what is still missing in the shown review, e.g. new moves of
-    /// a running game, or everything if KataGo was not ready before.
-    async fn resume(&self) -> Result<ReviewState, ReviewError> {
+    /// Brings the review of the game on the play screen up to date and shows
+    /// it. The user's variations stay, and KataGo's analyses are taken over.
+    async fn show_current_game(&self) -> Result<(), ReviewError> {
+        let current = self
+            .session
+            .current_game()
+            .await
+            .ok_or(ReviewError::NoReview)?;
+        {
+            let mut inner = self.inner.lock().await;
+            if let Some(r) = inner.game.as_mut().filter(|r| r.game_id == current.id) {
+                let edits = r.follow_game(&current.game)?;
+                let news = r.learn(&current);
+                let (cursor, generation) = (r.cursor, r.generation);
+                inner.active = Source::Game;
+                if let Some(s) = inner.shared.as_ref().filter(|s| s.source == Source::Game) {
+                    for edit in edits {
+                        s.tell(Update::Edit { edit, cursor: None });
+                    }
+                    s.tell(Update::Cursor { node: cursor });
+                }
+                inner.tell_analysis(generation, &news);
+                drop(inner);
+                return self.resume().await;
+            }
+        }
+        let tree = tree_from_game(&current.game, current.human, &current.opponent);
+        let mut review = Review::new(tree, Some(current.human), None)?;
+        review.game_id = current.id;
+        review.game_path = review.tree.main_line();
+        if current.game.result().is_none() {
+            // A running game opens at the latest move.
+            review.cursor = *review.game_path.last().expect("has the root");
+        }
+        review.learn(&current);
+        self.put(review, Source::Game).await
+    }
+
+    /// Analyses what is still missing in the shown review, e.g. everything
+    /// if KataGo was not ready before.
+    async fn resume(&self) -> Result<(), ReviewError> {
         let (generation, main_end, idle) = {
             let inner = self.inner.lock().await;
             let r = inner.active().ok_or(ReviewError::NoReview)?;
@@ -264,43 +258,20 @@ impl Reviewer {
             self.spawn_analysis(generation, main_end, true);
         }
         self.emit().await;
-        self.state().await
+        Ok(())
     }
 
-    /// Shows the friends' review again.
-    pub async fn show_shared(&self) -> Result<ReviewState, ReviewError> {
-        {
-            let mut inner = self.inner.lock().await;
-            if inner.joined.is_none() {
-                return Err(ReviewError::NoReview);
-            }
-            inner.active = Source::Shared;
-        }
-        self.emit().await;
-        self.state().await
-    }
-
-    /// Opens a record from text, e.g. a pasted one. Returns the state and
-    /// how many games it holds.
-    pub async fn open_text(
-        &self,
-        text: &str,
-        visits: u32,
-    ) -> Result<(ReviewState, usize), ReviewError> {
+    /// Opens a record from text, e.g. a pasted one.
+    pub async fn open_text(&self, text: &str) -> Result<(), ReviewError> {
         let games = sgf::parse(text.as_bytes())
             .map_err(|_| ReviewError::Other("this text is not SGF".into()))?;
-        self.open_games(games, None, visits).await
+        self.open_games(games, None).await
     }
 
-    /// Opens the first game of an SGF file. Returns the state and how many
-    /// games the file holds.
-    pub async fn open_file(
-        &self,
-        path: &str,
-        visits: u32,
-    ) -> Result<(ReviewState, usize), ReviewError> {
+    /// Opens the first game of an SGF file.
+    pub async fn open_file(&self, path: &str) -> Result<(), ReviewError> {
         let bytes = std::fs::read(path).map_err(|e| ReviewError::Other(format!("{path}: {e}")))?;
-        self.open_games(sgf::parse(&bytes)?, Some(path.to_string()), visits)
+        self.open_games(sgf::parse(&bytes)?, Some(path.to_string()))
             .await
     }
 
@@ -308,18 +279,16 @@ impl Reviewer {
         &self,
         mut games: Vec<SgfTree>,
         path: Option<String>,
-        visits: u32,
-    ) -> Result<(ReviewState, usize), ReviewError> {
-        let count = games.len();
+    ) -> Result<(), ReviewError> {
         let after = games.split_off(1);
         let tree = games.remove(0);
-        let mut review = Review::new(tree, None, path, visits)?;
+        let mut review = Review::new(tree, None, path)?;
         review.unsaved = review.file.is_none();
         review.others = [games, after];
-        Ok((self.put(review, Source::File).await?, count))
+        self.put(review, Source::File).await
     }
 
-    pub async fn save(&self, path: &str) -> Result<ReviewState, ReviewError> {
+    pub async fn save(&self, path: &str) -> Result<(), ReviewError> {
         let cfg = self.session.feedback().await;
         {
             let mut inner = self.inner.lock().await;
@@ -331,45 +300,7 @@ impl Reviewer {
             r.unsaved = false;
         }
         self.emit().await;
-        self.state().await
-    }
-
-    pub async fn goto(&self, node: usize) -> Result<ReviewState, ReviewError> {
-        self.act(Action::Goto { node }).await
-    }
-
-    /// Plays a move at the cursor: follows an existing child with that move
-    /// or adds a new variation, then analyses it.
-    pub async fn play(&self, mv: Move) -> Result<ReviewState, ReviewError> {
-        let node = {
-            let inner = self.inner.lock().await;
-            inner.active().ok_or(ReviewError::NoReview)?.cursor
-        };
-        self.act(Action::Play { node, mv }).await
-    }
-
-    /// Removes a variation (a node and everything after it). The root
-    /// cannot be removed.
-    pub async fn delete(&self, node: usize) -> Result<ReviewState, ReviewError> {
-        self.change(Change::Delete { node }).await
-    }
-
-    /// Makes the line to `node` the main line.
-    pub async fn promote(&self, node: usize) -> Result<ReviewState, ReviewError> {
-        self.change(Change::MakeMain { node }).await
-    }
-
-    /// Changes the record the user looks at.
-    pub async fn change(&self, change: Change) -> Result<ReviewState, ReviewError> {
-        self.act(Action::Change { change }).await
-    }
-
-    pub async fn undo(&self) -> Result<ReviewState, ReviewError> {
-        self.act(Action::Undo).await
-    }
-
-    pub async fn redo(&self) -> Result<ReviewState, ReviewError> {
-        self.act(Action::Redo).await
+        Ok(())
     }
 
     /// The SGF text of a variation, for the clipboard.
@@ -383,12 +314,7 @@ impl Reviewer {
     }
 
     /// Starts an empty record.
-    pub async fn new_record(
-        &self,
-        size: u8,
-        komi: f32,
-        visits: u32,
-    ) -> Result<ReviewState, ReviewError> {
+    pub async fn new_record(&self, size: u8, komi: f32) -> Result<(), ReviewError> {
         let mut tree = SgfTree::default();
         sgf::GameInfo {
             size,
@@ -397,12 +323,11 @@ impl Reviewer {
             ..Default::default()
         }
         .write_to(tree.root_mut(), save::APP);
-        self.put(Review::new(tree, None, None, visits)?, Source::File)
-            .await
+        self.put(Review::new(tree, None, None)?, Source::File).await
     }
 
     /// Shows another game of the opened file.
-    pub async fn show_game(&self, index: usize) -> Result<ReviewState, ReviewError> {
+    pub async fn show_game(&self, index: usize) -> Result<(), ReviewError> {
         let review = {
             let mut inner = self.inner.lock().await;
             let old = inner.file.as_mut().ok_or(ReviewError::NoReview)?;
@@ -417,7 +342,7 @@ impl Reviewer {
             }
             let after = games.split_off(index + 1);
             let tree = games.pop().expect("index is in range");
-            let mut new = Review::new(tree, None, old.file.clone(), old.visits)?;
+            let mut new = Review::new(tree, None, old.file.clone())?;
             new.others = [games, after];
             new.unsaved = old.unsaved;
             new

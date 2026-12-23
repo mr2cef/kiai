@@ -16,8 +16,7 @@ pub mod summary;
 
 pub use ai_styles::{AiStrength, Rank};
 pub use config::{
-    FeedbackConfig, FireOn, Loaded, Mode, Preset, SET_ROLES, SOUND_ALIASES, SOUND_LIBRARY,
-    SoundSet, library_sound, sound_in_set,
+    FeedbackConfig, Loaded, Mode, Preset, SET_ROLES, SOUND_LIBRARY, SoundSet, sound_in_set,
 };
 pub use cue::{
     Cue, HeartbeatCue, STONE_TAKES, heartbeat_bpm, resolve, resolve_capture, resolve_heartbeat,

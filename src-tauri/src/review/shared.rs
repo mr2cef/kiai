@@ -9,21 +9,21 @@
 //! ([`Shared::alone`]), while the shared review goes on.
 
 use super::record::{Review, Reviews};
-use super::{Change, ME, ReviewError, ReviewState, Reviewer, Source, change};
+use super::{Change, ME, ReviewError, Reviewer, Source, change};
 use crate::session::Event;
 use coach::FeedbackConfig;
-use engine::{MoveInfo, Response, RootInfo};
+use engine::Compact;
 use go_core::Move;
 use go_core::edit::{Author, Edit, EditError};
 use go_core::sgf::SgfTree;
-use net::{Network, RoomEvent, RoomSender};
+use net::{Network, Purpose, RoomEvent, RoomSender};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
 /// What somebody does. Guests send it to the host.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
-pub(super) enum Action {
+pub enum Action {
     Goto {
         node: usize,
     },
@@ -65,6 +65,7 @@ pub(super) enum Update {
     },
     Analysis {
         node: usize,
+        visits: u32,
         analysis: Compact,
     },
     People {
@@ -89,7 +90,7 @@ pub(super) struct Welcome {
     people: Vec<Person>,
     tree: SgfTree,
     cursor: usize,
-    analyses: Vec<(usize, Compact)>,
+    analyses: Vec<(usize, u32, Compact)>,
     show_analysis: bool,
     /// Everybody sees the same grades: those of the host's thresholds.
     grading: Grading,
@@ -219,57 +220,6 @@ impl Person {
     }
 }
 
-/// How much of a move's line is sent on.
-const LINE: usize = 10;
-
-/// An analysis without what a review does not show, for sending.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Compact {
-    root: RootInfo,
-    moves: Vec<MoveInfo>,
-    /// Percent, +100 = Black.
-    ownership: Option<Vec<i8>>,
-}
-
-impl Compact {
-    pub(super) fn of(r: &Response) -> Self {
-        let round = |v: f64, by: f64| (v * by).round() / by;
-        let mut moves = r.move_infos.clone();
-        moves.sort_by_key(|m| m.order);
-        for m in &mut moves {
-            // Only the best line is shown.
-            m.pv.truncate(if m.order == 0 { LINE } else { 0 });
-            m.winrate = round(m.winrate, 1e4);
-            m.score_lead = round(m.score_lead, 1e3);
-            m.prior = round(m.prior, 1e4);
-        }
-        Compact {
-            root: r.root_info.clone(),
-            moves,
-            ownership: r
-                .ownership
-                .as_ref()
-                .map(|o| o.iter().map(|v| (v * 100.0).round() as i8).collect()),
-        }
-    }
-
-    fn into_response(self) -> Response {
-        Response {
-            id: String::new(),
-            turn_number: 0,
-            is_during_search: false,
-            move_infos: self.moves,
-            root_info: self.root,
-            policy: None,
-            human_policy: None,
-            ownership: self
-                .ownership
-                .map(|o| o.into_iter().map(|v| f64::from(v) / 100.0).collect()),
-        }
-    }
-}
-
 enum Role {
     Host {
         guests: RoomSender<Update>,
@@ -344,6 +294,11 @@ impl Shared {
         self.connected && !self.show_analysis
     }
 
+    /// The host's word counts here.
+    pub(super) fn follows(&self) -> bool {
+        self.connected && matches!(self.role, Role::Guest { .. })
+    }
+
     pub(super) fn config(&self) -> Option<&FeedbackConfig> {
         self.config.as_ref()
     }
@@ -386,7 +341,7 @@ impl Shared {
                 .data
                 .iter()
                 .enumerate()
-                .filter_map(|(n, d)| Some((n, Compact::of(d.analysis.as_ref()?))))
+                .filter_map(|(n, d)| Some((n, d.visits, Compact::of(d.analysis.as_ref()?))))
                 .collect(),
             show_analysis: self.show_analysis,
             grading: Grading::of(config),
@@ -427,9 +382,18 @@ impl Reviews {
         }
     }
 
-    /// The host shows another record in the shared place: guests follow.
+    /// Another record is in the shared place. The host's guests go along; a
+    /// guest who opens something else leaves.
     pub(super) fn replaced(&mut self, source: Source, config: &FeedbackConfig) {
         if self.shared.as_ref().is_none_or(|s| s.source != source) {
+            return;
+        }
+        if self
+            .shared
+            .as_ref()
+            .is_some_and(|s| matches!(s.role, Role::Guest { .. }))
+        {
+            self.shared = None;
             return;
         }
         if let Some(s) = self.shared.as_mut() {
@@ -443,7 +407,6 @@ impl Reviews {
         let review = match source {
             Source::Game => self.game.as_ref(),
             Source::File => self.file.as_ref(),
-            Source::Shared => self.joined.as_ref(),
         };
         if let (Some(s), Some(r)) = (&self.shared, review)
             && let Role::Host { guests, .. } = &s.role
@@ -461,10 +424,13 @@ type Work = Option<(u64, usize, bool)>;
 
 impl Reviewer {
     /// Something the user of this computer does to the shown review.
-    pub(super) async fn act(&self, action: Action) -> Result<ReviewState, ReviewError> {
+    pub async fn act(&self, action: Action) -> Result<(), ReviewError> {
         let work = {
             let mut inner = self.inner.lock().await;
             let shared = inner.is_shared();
+            if !shared && matches!(action, Action::Writing { .. }) {
+                return inner.active().map(drop).ok_or(ReviewError::NoReview);
+            }
             if shared
                 && let Some(s) = &inner.shared
                 && let Role::Guest { send } = &s.role
@@ -479,7 +445,7 @@ impl Reviewer {
         };
         self.analyse(work);
         self.emit().await;
-        self.state().await
+        Ok(())
     }
 
     fn analyse(&self, work: Work) {
@@ -493,7 +459,7 @@ impl Reviewer {
         if self.inner.lock().await.active().is_none() {
             return Err(ReviewError::NoReview);
         }
-        let mut room = net::Room::<Action, Update>::open(network)
+        let mut room = net::Room::<Action, Update>::open(Purpose::Review, network)
             .await
             .map_err(|e| ReviewError::Other(e.to_string()))?;
         let code = room.code().to_string();
@@ -501,7 +467,7 @@ impl Reviewer {
         let id = {
             let mut inner = self.inner.lock().await;
             // The user may be back from a private copy or have left.
-            inner.end_shared();
+            inner.shared = None;
             inner.shared_seq += 1;
             let source = inner.active;
             inner.shared = Some(Shared {
@@ -602,27 +568,23 @@ impl Reviewer {
     }
 
     /// Joins a friend's review.
-    pub async fn join(
-        &self,
-        code: &str,
-        name: &str,
-        network: Network,
-    ) -> Result<ReviewState, ReviewError> {
-        let (mut guest, first) = net::Guest::<Action, Update>::join(code, name, network)
-            .await
-            .map_err(|e| ReviewError::Other(e.to_string()))?;
+    pub async fn join(&self, code: &str, name: &str, network: Network) -> Result<(), ReviewError> {
+        let (mut guest, first) =
+            net::Guest::<Action, Update>::join(Purpose::Review, code, name, network)
+                .await
+                .map_err(|e| ReviewError::Other(e.to_string()))?;
         let Update::Welcome(welcome) = first else {
             return Err(ReviewError::Other(net::NetError::Protocol.to_string()));
         };
         let (stop, mut stopped) = oneshot::channel::<()>();
         let id = {
             let mut inner = self.inner.lock().await;
-            inner.end_shared();
+            inner.shared = None;
             inner.shared_seq += 1;
             let id = inner.shared_seq;
             inner.shared = Some(Shared {
                 id,
-                source: Source::Shared,
+                source: Source::File,
                 me: welcome.you,
                 role: Role::Guest {
                     send: Box::new(guest.sender()),
@@ -636,8 +598,11 @@ impl Reviewer {
                 _stop: stop,
             });
             let generation = self.next_generation();
-            inner.on_welcome(*welcome, generation)?;
-            inner.active = Source::Shared;
+            if let Err(e) = inner.on_welcome(*welcome, generation) {
+                inner.shared = None;
+                return Err(e);
+            }
+            inner.active = Source::File;
             id
         };
         let this = self.clone();
@@ -654,7 +619,7 @@ impl Reviewer {
             guest.close().await;
         });
         self.emit().await;
-        self.state().await
+        Ok(())
     }
 
     /// The guest's side: what the host says. False once it is over.
@@ -694,15 +659,15 @@ impl Reviewer {
     }
 
     /// Ends the shared review for everybody (host), or leaves it.
-    pub async fn leave(&self) -> Result<ReviewState, ReviewError> {
-        self.inner.lock().await.end_shared();
+    pub async fn leave(&self) -> Result<(), ReviewError> {
+        self.inner.lock().await.shared = None;
         self.emit().await;
-        self.state().await
+        Ok(())
     }
 
     /// Steps aside with a private copy, or comes back. The copy is dropped
     /// then, unless `share_line` puts its line into the shared review.
-    pub async fn alone(&self, on: bool, share_line: bool) -> Result<ReviewState, ReviewError> {
+    pub async fn alone(&self, on: bool, share_line: bool) -> Result<(), ReviewError> {
         let work = {
             let mut inner = self.inner.lock().await;
             let generation = self.next_generation();
@@ -739,11 +704,11 @@ impl Reviewer {
         };
         self.analyse(work);
         self.emit().await;
-        self.state().await
+        Ok(())
     }
 
     /// Shows or hides KataGo's opinion for everybody. Only the host can.
-    pub async fn show_analysis(&self, on: bool) -> Result<ReviewState, ReviewError> {
+    pub async fn show_analysis(&self, on: bool) -> Result<(), ReviewError> {
         {
             let mut inner = self.inner.lock().await;
             match inner.shared.as_mut() {
@@ -759,14 +724,6 @@ impl Reviewer {
             }
         }
         self.emit().await;
-        self.state().await
-    }
-
-    /// The user starts or stops writing a comment.
-    pub async fn writing(&self, node: Option<usize>) -> Result<(), ReviewError> {
-        if self.inner.lock().await.is_shared() {
-            self.act(Action::Writing { node }).await?;
-        }
         Ok(())
     }
 }
@@ -785,24 +742,27 @@ impl Alone {
 
 impl Reviews {
     /// Passes a new analysis on, if it belongs to the shared review.
-    pub(super) fn tell_analysis(&mut self, generation: u64, nodes: &[usize], r: &Response) {
-        let Some(source) = self.shared.as_ref().map(|s| s.source) else {
+    pub(super) fn tell_analysis(&self, generation: u64, nodes: &[usize]) {
+        let Some(s) = &self.shared else {
             return;
         };
-        let is_shared = self
-            .slot(source)
-            .as_ref()
-            .is_some_and(|r| r.generation == generation);
-        if let Some(s) = self.shared.as_ref().filter(|_| is_shared) {
-            for &node in nodes {
-                let analysis = Compact::of(r);
-                s.tell(Update::Analysis { node, analysis });
+        let review = match s.source {
+            Source::Game => &self.game,
+            Source::File => &self.file,
+        };
+        let Some(r) = review.as_ref().filter(|r| r.generation == generation) else {
+            return;
+        };
+        for &node in nodes {
+            let data = &r.data[node];
+            if let Some(a) = &data.analysis {
+                s.tell(Update::Analysis {
+                    node,
+                    visits: data.visits,
+                    analysis: Compact::of(a),
+                });
             }
         }
-    }
-
-    fn end_shared(&mut self) {
-        self.shared = None;
     }
 
     /// Does `action` to a review and tells the guests, if it is shared.
@@ -885,14 +845,16 @@ impl Reviews {
         if !w.tree.is_consistent() || !w.tree.is_attached(w.cursor) {
             return Err(bad());
         }
-        let mut review = Review::new(w.tree, None, None, 0)?;
+        let mut review = Review::new(w.tree, None, None)?;
         review.generation = generation;
         review.cursor = w.cursor;
-        for (n, a) in w.analyses {
-            review.data.get_mut(n).ok_or_else(bad)?.analysis = Some(a.into_response());
+        for (n, visits, a) in w.analyses {
+            let data = review.data.get_mut(n).ok_or_else(bad)?;
+            data.analysis = Some(a.into_response());
+            data.visits = visits;
         }
         review.unsaved = true;
-        self.joined = Some(review);
+        self.file = Some(review);
         if let Some(s) = self.shared.as_mut() {
             s.me = w.you;
             s.people = w.people;
@@ -905,7 +867,7 @@ impl Reviews {
 
     /// Follows the host.
     fn on_change(&mut self, update: Update) -> Result<(), ReviewError> {
-        let (Some(s), Some(r)) = (self.shared.as_mut(), self.joined.as_mut()) else {
+        let (Some(s), Some(r)) = (self.shared.as_mut(), self.file.as_mut()) else {
             return Err(ReviewError::NoReview);
         };
         match update {
@@ -916,9 +878,14 @@ impl Reviews {
                 }
             }
             Update::Cursor { node } => r.go(node)?,
-            Update::Analysis { node, analysis } => {
-                r.data.get_mut(node).ok_or(EditError::NoNode)?.analysis =
-                    Some(analysis.into_response());
+            Update::Analysis {
+                node,
+                visits,
+                analysis,
+            } => {
+                let data = r.data.get_mut(node).ok_or(EditError::NoNode)?;
+                data.analysis = Some(analysis.into_response());
+                data.visits = visits;
             }
             Update::People { people } => s.people = people,
             Update::ShowAnalysis { on } => s.show_analysis = on,

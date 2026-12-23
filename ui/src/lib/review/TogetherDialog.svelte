@@ -2,28 +2,29 @@
   // Review with friends: invite them, join them, and what the host decides.
   import { api } from "../api";
   import Dialog from "../ui/Dialog.svelte";
+  import InviteCode from "../ui/InviteCode.svelte";
   import { prefs } from "../theme/prefs.svelte";
   import type { ReviewState } from "../types";
   import { doing } from "./together";
 
   type Props = {
     review: ReviewState | null;
-    onupdate: (r: ReviewState) => void;
     /** A friend's review is on the screen now. */
-    onjoined: (r: ReviewState) => void;
+    onjoined: () => void;
     onerror: (e: unknown) => void;
     onclose: () => void;
   };
-  let { review, onupdate, onjoined, onerror, onclose }: Props = $props();
+  let { review, onjoined, onerror, onclose }: Props = $props();
 
   let shared = $derived(review?.shared?.connected ? review.shared : null);
   let tab = $state<"invite" | "join">(
     // svelte-ignore state_referenced_locally
-    review && review.source !== "shared" ? "invite" : "join",
+    review && !review.shared ? "invite" : "join",
   );
   let code = $state("");
   let busy = $state(false);
-  let copied = $state(false);
+  /** Joining replaces the record that is open: asks once more. */
+  let asked = $state(false);
 
   async function run(f: () => Promise<void>) {
     busy = true;
@@ -40,22 +41,22 @@
     run(async () => {
       await api.reviewShare(prefs.name.trim());
     });
-  const join = () =>
-    run(async () => onjoined(await api.reviewJoin(code, prefs.name.trim())));
+  const join = () => {
+    if (review?.unsaved.file && !asked) {
+      asked = true;
+      return;
+    }
+    return run(async () => {
+      await api.reviewJoin(code, prefs.name.trim());
+      onjoined();
+    });
+  };
   const leave = () =>
     run(async () => {
-      onupdate(await api.reviewLeave());
+      await api.reviewLeave();
       onclose();
     });
-  const showAnalysis = (on: boolean) =>
-    run(async () => onupdate(await api.reviewShowAnalysis(on)));
-  const copy = () =>
-    run(async () => {
-      if (!shared?.code) return;
-      await navigator.clipboard.writeText(shared.code);
-      copied = true;
-      setTimeout(() => (copied = false), 2000);
-    });
+  const showAnalysis = (on: boolean) => run(() => api.reviewShowAnalysis(on));
 </script>
 
 <Dialog title="Review together" width={440} {onclose}>
@@ -66,10 +67,7 @@
         Together… → Join, and paste it. It works for up to seven friends, and
         again after a lost connection.
       </p>
-      <textarea class="code" readonly rows="5" value={shared.code}></textarea>
-      <button class="primary" onclick={copy}
-        >{copied ? "Copied" : "Copy code"}</button
-      >
+      <InviteCode code={shared.code} readonly {onerror} />
     {/if}
     <div>
       {#each shared.people as p (p.id)}
@@ -124,22 +122,15 @@
         >{busy ? "Creating code…" : "Create invitation code"}</button
       >
     {:else}
-      <textarea
-        class="code"
-        rows="5"
-        placeholder="kiaireview…"
-        aria-label="Invitation code"
-        spellcheck="false"
-        bind:value={code}
-      ></textarea>
-      {#if review?.unsaved.shared}
-        <p class="faint small">
-          This replaces your copy of the last shared review. Save it first if
-          you want to keep it.
+      <InviteCode bind:code />
+      {#if asked}
+        <p class="small" role="alert">
+          Your friend's review replaces the record you have open. Your changes
+          to it are not saved and will be lost.
         </p>
       {/if}
       <button class="primary" onclick={join} disabled={busy || !code.trim()}
-        >{busy ? "Connecting…" : "Join"}</button
+        >{busy ? "Connecting…" : asked ? "Join without saving" : "Join"}</button
       >
     {/if}
   {/if}
@@ -153,17 +144,5 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-  }
-  .code {
-    width: 100%;
-    font-family: ui-monospace, monospace;
-    font-size: var(--fs-sm);
-    word-break: break-all;
-    resize: none;
-    padding: 10px 12px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    background: var(--sunken);
-    color: var(--text);
   }
 </style>

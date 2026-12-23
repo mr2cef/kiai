@@ -4,19 +4,21 @@
 use super::save::strip_generated;
 use super::shared::{Action, Alone, Shared};
 use super::{ReviewError, Source};
+use crate::session::CurrentGame;
 use coach::{FeedbackConfig, MoveRating};
 use engine::Response;
 use go_core::edit::{Author, Edit, EditError, History};
 use go_core::sgf::{self, GameInfo, SgfTree};
-use go_core::{Color, Game, Move, markup, to_gtp};
+use go_core::{Color, Game, Move, markup};
 use std::collections::BTreeSet;
-
-/// For a guest who tries something alone: the host decides otherwise.
-const MIN_VISITS: u32 = 100;
 
 #[derive(Default, Clone)]
 pub(super) struct NodeData {
     pub(super) analysis: Option<Response>,
+    /// How closely KataGo was asked to look.
+    pub(super) visits: u32,
+    /// The game on the play screen is having it analysed.
+    pub(super) pending: bool,
     /// Bumped when an edit changes the position, so that a running analysis
     /// of the old one is not taken for the new one.
     pub(super) revision: u32,
@@ -41,7 +43,6 @@ pub(super) struct Review {
     pub(super) cursor: usize,
     pub(super) file: Option<String>,
     pub(super) human: Option<Color>,
-    pub(super) visits: u32,
     /// Bumped when the review is replaced; older analyses are dropped.
     pub(super) generation: u64,
     pub(super) query_seq: u64,
@@ -72,7 +73,6 @@ impl Review {
         tree: SgfTree,
         human: Option<Color>,
         file: Option<String>,
-        visits: u32,
     ) -> Result<Self, ReviewError> {
         let info = GameInfo::read(tree.root())?;
         // Validates the setup (stones on the board).
@@ -86,7 +86,6 @@ impl Review {
             cursor: 0,
             file,
             human,
-            visits,
             generation: 0,
             query_seq: 0,
             running: BTreeSet::new(),
@@ -159,6 +158,33 @@ impl Review {
         // What was played is not the user's work.
         self.unsaved = unsaved;
         Ok(done)
+    }
+
+    /// Takes over what KataGo has found out about the game so far, and says
+    /// for which nodes.
+    pub(super) fn learn(&mut self, game: &CurrentGame) -> Vec<usize> {
+        let mut news = Vec::new();
+        for d in &mut self.data {
+            d.pending = false;
+        }
+        let same_start = start(&self.tree, &self.info).is_ok_and(|g| {
+            g.komi() == game.game.komi() && g.start().rows() == game.game.start().rows()
+        });
+        if !same_start {
+            return news; // edited here: other positions for KataGo
+        }
+        for (turn, &node) in self.game_path.iter().enumerate() {
+            let data = &mut self.data[node];
+            data.pending = game.pending.contains(&turn);
+            if let Some(a) = game.analyses.get(&turn)
+                && (data.analysis.is_none() || data.visits < a.visits)
+            {
+                data.analysis = Some(a.result.clone());
+                data.visits = a.visits;
+                news.push(node);
+            }
+        }
+        news
     }
 
     fn follow_with(&mut self, edit: Edit) -> Result<Edit, ReviewError> {
@@ -245,7 +271,6 @@ impl Review {
             cursor: self.cursor,
             file: None,
             human: self.human,
-            visits: self.visits.max(MIN_VISITS),
             generation,
             query_seq: 0,
             running: BTreeSet::new(),
@@ -411,11 +436,15 @@ impl Review {
         let parent = self.tree.nodes[id].parent?;
         let before = self.data[parent].analysis.as_ref()?;
         let after = self.data[id].analysis.as_ref()?;
-        let gtp = match mv {
-            Move::Play { point } => to_gtp(point, self.info.size),
-            Move::Pass => "pass".into(),
-        };
-        Some(coach::rate(cfg, self.info.size, color, &gtp, before, after))
+        let size = self.info.size;
+        Some(coach::rate(
+            cfg,
+            size,
+            color,
+            &mv.to_gtp(size),
+            before,
+            after,
+        ))
     }
 
     pub(super) fn user_comment(&self, id: usize) -> Option<String> {
@@ -424,13 +453,12 @@ impl Review {
     }
 }
 
-/// The review of the game and of a file, and which one is shown.
+/// The review of the game and of a file (or a friend's review), and which
+/// one is shown.
 #[derive(Default)]
 pub(super) struct Reviews {
     pub(super) game: Option<Review>,
     pub(super) file: Option<Review>,
-    /// The guest's copy of a shared review.
-    pub(super) joined: Option<Review>,
     pub(super) active: Source,
     pub(super) shared: Option<Shared>,
     pub(super) shared_seq: u64,
@@ -441,7 +469,6 @@ impl Reviews {
         match source {
             Source::Game => &mut self.game,
             Source::File => &mut self.file,
-            Source::Shared => &mut self.joined,
         }
     }
 
@@ -461,7 +488,6 @@ impl Reviews {
         match self.active {
             Source::Game => self.game.as_ref(),
             Source::File => self.file.as_ref(),
-            Source::Shared => self.joined.as_ref(),
         }
     }
 
@@ -473,11 +499,14 @@ impl Reviews {
         self.slot(self.active).as_mut()
     }
 
-    /// The review an analysis belongs to, unless it was replaced.
+    /// The review this app's KataGo looks at, unless it was replaced.
     pub(super) fn by_generation(&mut self, generation: u64) -> Option<&mut Review> {
+        // KataGo runs at the host.
+        let guest = self.shared.as_ref().is_some_and(Shared::follows);
+        let file = self.file.as_mut().filter(|_| !guest);
         let alone = self.shared.as_mut().and_then(|s| s.alone.as_mut());
         let alone = alone.map(|a| &mut a.review);
-        [self.game.as_mut(), self.file.as_mut(), alone]
+        [self.game.as_mut(), file, alone]
             .into_iter()
             .flatten()
             .find(|r| r.generation == generation)

@@ -7,7 +7,7 @@ export type Grade =
 export type Visual = "none" | "dot" | "ring" | "flash";
 export type Preset =
   "silent" | "minimal" | "coach" | "full" | "intuition" | "custom";
-export type Mode = "off" | "instant" | "delayed" | "teaching";
+export type Mode = "off" | "instant" | "teaching";
 
 export type Cue = {
   sound: string | null;
@@ -91,24 +91,13 @@ export type OnlineInfo = {
   connected: boolean;
 };
 
-/** What the host offers in an invitation. */
-export type InviteOptions = {
+/** A game offered to a friend, who plays the other colour. */
+export type GameSetup = {
   size: number;
   komi: number;
   handicap: number;
   /** The host's colour. */
-  color: Color;
-  feedback: boolean;
-  visits: number;
-};
-
-/** An invitation as the guest sees it. */
-export type OfferInfo = {
-  size: number;
-  komi: number;
-  handicap: number;
-  /** The guest's colour. */
-  you: Color;
+  host: Color;
   feedback: boolean;
 };
 
@@ -195,7 +184,26 @@ export type Change =
   | { type: "makeMain"; node: number }
   | { type: "reorder"; node: number; index: number };
 
-export type ReviewSource = "game" | "file" | "shared";
+export type Move = { type: "play"; point: Point } | { type: "pass" };
+
+/** What the user does in a review; the logic is in Rust. */
+export type Action =
+  | { type: "goto"; node: number }
+  | { type: "play"; node: number; move: Move }
+  | { type: "change"; change: Change }
+  | { type: "undo" }
+  | { type: "redo" }
+  /** The comment being written; nobody else can meanwhile. */
+  | { type: "writing"; node: number | null };
+
+/** A record to open. */
+export type GameRecord =
+  | { type: "file"; path: string }
+  /** SGF text, e.g. pasted from another program. */
+  | { type: "text"; text: string }
+  | { type: "new"; size: number; komi: number };
+
+export type ReviewSource = "game" | "file";
 
 export type Person = {
   /** 0 is the host. */
@@ -252,14 +260,13 @@ export type PlayerSummary = {
 };
 
 export type ReviewState = {
-  /** The game on the play screen, or an SGF file. Both are kept. */
+  /** The game on the play screen, or an SGF file or a friend's review. */
   source: ReviewSource;
   /** The open SGF file, also while the game is shown. */
   openFile: string | null;
   /** Variations that are not in a file yet. */
-  unsaved: { game: boolean; file: boolean; shared: boolean };
+  unsaved: { game: boolean; file: boolean };
   hasFile: boolean;
-  hasShared: boolean;
   info: {
     size: number;
     komi: number;
@@ -378,13 +385,12 @@ export type AppInfo = {
   version: string;
   boardSizes: number[];
   aiLevels: string[];
-  /** Built-in sounds: set roles, short names (chime …), then all files. */
+  /** Built-in sounds: set roles, then all files. */
   sounds: string[];
   /** Roles of a sound set ("stone", "excellent" …). */
   setRoles: string[];
   /** Per sound set: role → library file (`null`: silent in that set). */
   soundSets: { id: SoundSet; sounds: Record<string, string | null> }[];
-  soundAliases: Record<string, string>;
   feedbackErrors: string[];
   feedbackWarnings: string[];
 };
@@ -393,7 +399,6 @@ export type NewGame = {
   size: number;
   komi: number;
   human: Color;
-  visits: number;
   strength: AiStrength;
   /** 0 or 2–9 handicap stones for Black. */
   handicap: number;
@@ -438,8 +443,6 @@ export type FeedbackConfig = {
   sound_set: SoundSet;
   mode: Mode;
   min_grade: Grade;
-  fire_on: "final" | "provisional";
-  max_wait_ms: number;
   master_volume: number;
   mute: boolean;
   soften_when_decided: boolean;

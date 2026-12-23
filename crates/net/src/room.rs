@@ -1,16 +1,16 @@
-//! Several friends in one place, e.g. a shared review (ADR 0011).
+//! Several friends in one place: a game (ADR 0007) or a review (ADR 0011).
 //!
 //! Everybody is connected to the host, who puts all messages in order. The
-//! code can be used by several friends, and again after a lost connection.
-//! What the messages mean is up to the app (`Up`: guest → host, `Down`:
-//! host → guest); this module only carries them as JSON lines.
+//! code can be used again after a lost connection, and by as many friends as
+//! its [`Purpose`] allows. What the messages mean is up to the app (`Up`:
+//! guest → host, `Down`: host → guest); this module only carries them as
+//! JSON lines.
 
 use crate::{
-    Code, Endpoint, NetError, Network, PROTOCOL_VERSION, Reader, Result, Wire, bind, listen,
-    write_msg,
+    ALPN, Code, Endpoint, NetError, Network, PROTOCOL_VERSION, Purpose, Reader, Result, Wire, bind,
+    listen, write_msg,
 };
 use iroh::endpoint::{Connection, SendStream};
-use iroh_tickets::Ticket;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -19,9 +19,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 
-const ALPN: &[u8] = b"kiai/review/1";
-/// Friends besides the host.
-pub const MAX_GUESTS: usize = 7;
 /// A guest must introduce itself within this time.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 /// Longest message to a guest: a whole record with its analyses.
@@ -34,21 +31,6 @@ const CLOSE_BYE: u32 = 0;
 const CLOSE_VERSION: u32 = 1;
 const CLOSE_TOKEN: u32 = 2;
 const CLOSE_FULL: u32 = 3;
-
-/// Like a [`Code`], but not to be mixed up with one for a game.
-struct RoomCode(Code);
-
-impl Ticket for RoomCode {
-    const KIND: &'static str = "kiaireview";
-
-    fn encode_bytes(&self) -> Vec<u8> {
-        self.0.encode_bytes()
-    }
-
-    fn decode_bytes(bytes: &[u8]) -> std::result::Result<Self, iroh_tickets::ParseError> {
-        Code::decode_bytes(bytes).map(RoomCode)
-    }
-}
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Hello {
@@ -117,9 +99,9 @@ where
     Up: DeserializeOwned + Send + 'static,
     Down: Serialize + Send + Sync + 'static,
 {
-    pub async fn open(network: Network) -> Result<Self> {
-        let (endpoint, code) = listen(network, ALPN).await?;
-        let token = code.token_hex();
+    pub async fn open(purpose: Purpose, network: Network) -> Result<Self> {
+        let (endpoint, code) = listen(network, purpose).await?;
+        let (token, max) = (code.token_hex(), purpose.max_guests());
         let peers: Peers<Down> = Arc::default();
         let (tx, events) = mpsc::unbounded_channel();
         let (stop, mut stopped) = oneshot::channel::<()>();
@@ -142,7 +124,7 @@ where
                         Err(e) => Err(e.to_string()),
                     };
                     match conn {
-                        Ok(conn) => welcome(conn, guest, &token, room, tx).await,
+                        Ok(conn) => welcome(conn, guest, (&token, max), room, tx).await,
                         Err(e) => log::info!("incoming connection failed: {e}"),
                     }
                 });
@@ -153,7 +135,7 @@ where
             accepting.close().await;
         });
         Ok(Room {
-            code: RoomCode(code).encode_string(),
+            code: code.to_string(),
             events,
             peers,
             endpoint,
@@ -161,7 +143,7 @@ where
         })
     }
 
-    /// The code to share. It works for every friend.
+    /// The code to share.
     pub fn code(&self) -> &str {
         &self.code
     }
@@ -188,7 +170,7 @@ where
 async fn welcome<Up, Down>(
     conn: Connection,
     guest: u32,
-    token: &str,
+    (token, max): (&str, usize),
     room: Peers<Down>,
     tx: mpsc::UnboundedSender<RoomEvent<Up>>,
 ) where
@@ -220,7 +202,7 @@ async fn welcome<Up, Down>(
     {
         // `Joined` goes out under the lock, before anything to this guest.
         let mut peers = room.lock().unwrap();
-        if peers.len() >= MAX_GUESTS {
+        if peers.len() >= max {
             conn.close(CLOSE_FULL.into(), b"full");
             return;
         }
@@ -281,12 +263,19 @@ where
 {
     /// Joins the room behind `code`. The first message says whether it
     /// worked: an unwelcome guest gets [`NetError`] instead.
-    pub async fn join(code: &str, name: &str, network: Network) -> Result<(Self, Down)> {
-        let code: String = code
-            .split_whitespace()
-            .collect::<String>()
-            .to_ascii_lowercase();
-        let RoomCode(code) = RoomCode::decode_string(&code).map_err(|_| NetError::BadCode)?;
+    pub async fn join(
+        purpose: Purpose,
+        code: &str,
+        name: &str,
+        network: Network,
+    ) -> Result<(Self, Down)> {
+        let code: Code = code.parse()?;
+        if code.purpose != purpose {
+            return Err(match code.purpose {
+                Purpose::Game => NetError::GameCode,
+                Purpose::Review => NetError::ReviewCode,
+            });
+        }
         let endpoint = bind(network, Vec::new()).await?;
         let connect = |e: String| NetError::Connect(e);
         let conn = endpoint
@@ -363,8 +352,11 @@ mod tests {
     async fn join(room: &mut TestRoom, name: &str) -> (Guest<String, String>, u32) {
         let code = room.code().to_string();
         let name = name.to_string();
-        let guest =
-            tokio::spawn(async move { Guest::join(&code, &name, Network::Local).await.unwrap() });
+        let guest = tokio::spawn(async move {
+            Guest::join(Purpose::Review, &code, &name, Network::Local)
+                .await
+                .unwrap()
+        });
         let Some(RoomEvent::Joined { guest: id, .. }) = room.next().await else {
             panic!("nobody joined");
         };
@@ -376,7 +368,9 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn everybody_talks_through_the_host() {
-        let mut room = TestRoom::open(Network::Local).await.unwrap();
+        let mut room = TestRoom::open(Purpose::Review, Network::Local)
+            .await
+            .unwrap();
         let (mut a, ida) = join(&mut room, "A").await;
         let (mut b, idb) = join(&mut room, "B").await;
         assert_ne!(ida, idb);
@@ -402,20 +396,25 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn unwelcome_guests_learn_why() {
-        let mut room = TestRoom::open(Network::Local).await.unwrap();
+        let mut room = TestRoom::open(Purpose::Review, Network::Local)
+            .await
+            .unwrap();
         let mut guests = Vec::new();
-        for _ in 0..MAX_GUESTS {
+        for _ in 0..Purpose::Review.max_guests() {
             guests.push(join(&mut room, "G").await);
         }
         let code = room.code().to_string();
-        let full = Guest::<String, String>::join(&code, "one more", Network::Local).await;
+        let full =
+            Guest::<String, String>::join(Purpose::Review, &code, "one more", Network::Local).await;
         assert!(matches!(full.err(), Some(NetError::Full)));
 
-        let RoomCode(mut forged) = RoomCode::decode_string(&code).unwrap();
+        let mut forged: Code = code.parse().unwrap();
         forged.token = [0; 16];
-        let forged = RoomCode(forged).encode_string();
-        let bad = Guest::<String, String>::join(&forged, "x", Network::Local).await;
+        let forged = forged.to_string();
+        let bad =
+            Guest::<String, String>::join(Purpose::Review, &forged, "x", Network::Local).await;
         assert!(matches!(bad.err(), Some(NetError::BadCode)));
-        assert!(code.parse::<Code>().is_err(), "not a code for a game");
+        let game = Guest::<String, String>::join(Purpose::Game, &code, "x", Network::Local).await;
+        assert!(matches!(game.err(), Some(NetError::ReviewCode)));
     }
 }
