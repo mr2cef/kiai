@@ -14,12 +14,12 @@
   import Settings, { type Tab } from "$lib/settings/Settings.svelte";
   import Setup from "$lib/setup/Setup.svelte";
   import Board from "$lib/board/Board.svelte";
+  import GamePanel from "$lib/play/GamePanel.svelte";
   import NewGameDialog from "$lib/play/NewGameDialog.svelte";
   import { defaultOpponent, inWords, needsHumanNet } from "$lib/play/opponent";
   import Dialog from "$lib/ui/Dialog.svelte";
   import TopBar, { type Place } from "$lib/ui/TopBar.svelte";
   import { isHelpKey, isTyping } from "$lib/ui/shortcuts";
-  import { GRADE_LABEL, formatLead, formatPercent } from "$lib/feedback/grades";
   import { gradeColor, prefs } from "$lib/theme/prefs.svelte";
   import {
     configureCustomSounds,
@@ -357,16 +357,6 @@
     }
   }
 
-  const name = (g: GameState, c: Color) =>
-    c === g.human ? "You" : g.online ? "Friend" : g.opponent;
-
-  function resultText(g: GameState): string {
-    const r = g.result!;
-    if (r.type === "resign") return `${name(g, r.winner)} won by resignation`;
-    if (!r.winner) return "Draw";
-    return `${name(g, r.winner)} won by ${r.margin} points`;
-  }
-
   function engineText(e: EngineInfo | null): string {
     switch (e?.status) {
       case "error":
@@ -467,144 +457,18 @@
           <button class="primary" onclick={openSgf}>Open SGF…</button>
         </div>
       {:else if game}
-        <div class="players">
-          {#each ["black", "white"] as const as c (c)}
-            {@const turn = !game.result && game.toMove === c}
-            <div class="player" class:turn>
-              <span class="stone {c}"></span>
-              <span class="who" title={name(game, c)}>{name(game, c)}</span>
-              {#if c !== game.human && online}
-                <span class="faint"
-                  >{online.connected ? "online" : "offline"}</span
-                >
-              {/if}
-              <span class="state faint small">
-                {#if turn && c !== game.human && game.thinking}
-                  <span class="dot"></span> thinking
-                  {#if game.canHurry}
-                    <button class="quiet now" onclick={hurry}>Play now</button>
-                  {/if}
-                {:else if turn}
-                  to play
-                {/if}
-              </span>
-            </div>
-          {/each}
-        </div>
-
-        {#if prefs.showWinrate && game.winrate != null}
-          {@const black =
-            game.human === "black" ? game.winrate : 1 - game.winrate}
-          <div class="balance" title="KataGo's estimate">
-            <div class="bar-track">
-              <span style:width={formatPercent(black)}></span>
-            </div>
-            <span class="small muted num"
-              >You {formatPercent(game.winrate)}{#if game.scoreLead != null}
-                · {formatLead(game.scoreLead)}{/if}</span
-            >
-          </div>
-        {/if}
-
-        <div class="verdict" aria-live="polite">
-          {#if game.counting}
-            <p class="muted">
-              {online && !online.host
-                ? "Your friend's KataGo is counting…"
-                : "KataGo is counting…"}
-            </p>
-          {:else if game.result}
-            <p class="result">{resultText(game)}</p>
-            <p class="faint small num">
-              Captured: You {game.human === "black"
-                ? game.capturesBlack
-                : game.capturesWhite} · {name(
-                game,
-                game.human === "black" ? "white" : "black",
-              )}
-              {game.human === "black" ? game.capturesWhite : game.capturesBlack}
-            </p>
-            <div class="after">
-              <button class="primary" onclick={reviewGame}
-                >Review this game</button
-              >
-              {#if !online}
-                <button class="quiet" onclick={undo}>Undo last move</button>
-              {/if}
-            </div>
-          {:else if lastRated}
-            {@const r = lastRated.rating}
-            {@const color = gradeColor(r.grade, lastRated.cue?.color)}
-            {#key lastRated.moveNumber}
-              <div class="rating">
-                <p class="grade" style:color>{GRADE_LABEL[r.grade]}</p>
-                <p class="muted num">
-                  {r.pointLoss < 0.05
-                    ? "No points lost"
-                    : `${r.pointLoss.toFixed(1)} points lost`}
-                  {#if r.best && r.best.toUpperCase() !== r.move.toUpperCase()}
-                    · KataGo: {r.best}
-                  {/if}
-                </p>
-                {#if r.wasUrgent && r.grade === "brilliant"}
-                  <p class="faint small">
-                    Only one move was good here, and you found it.
-                  </p>
-                {/if}
-                {#if lastRated.undone}
-                  <p class="small">Taken back. Try again.</p>
-                {/if}
-              </div>
-            {/key}
-          {/if}
-          {#if !game.result && game.lastWasPass && game.toMove === game.human}
-            <p class="small passed">
-              {online ? "Your friend" : game.opponent} passed. Pass too to end the
-              game.
-            </p>
-          {/if}
-          {#if online && !online.connected && !game.result}
-            <p class="notice">
-              The connection to your friend is lost. Start a new game or invite
-              them again.
-            </p>
-          {/if}
-        </div>
-
-        <div class="foot">
-          {#if !game.result}
-            {#if confirmResign}
-              <div class="confirm">
-                <span>Resign this game?</span>
-                <button class="danger" onclick={resign}>Resign</button>
-                <button class="quiet" onclick={() => (confirmResign = false)}
-                  >Cancel</button
-                >
-              </div>
-            {:else}
-              <div class="actions">
-                <button
-                  onclick={pass}
-                  disabled={!ghost}
-                  title={ghost ? undefined : "Wait for your turn"}>Pass</button
-                >
-                {#if !online}
-                  <button
-                    onclick={undo}
-                    disabled={game.moveNumber === 0}
-                    title={game.moveNumber === 0
-                      ? "No move to take back yet"
-                      : undefined}>Undo</button
-                  >
-                {/if}
-                <button onclick={() => (confirmResign = true)}>Resign</button>
-              </div>
-            {/if}
-          {/if}
-          <button class:primary={!game.result} onclick={openNewGame}
-            >New game…</button
-          >
-        </div>
+        <GamePanel
+          {game}
+          rated={lastRated}
+          canPass={!!ghost}
+          bind:confirmResign
+          onpass={pass}
+          onundo={undo}
+          onresign={resign}
+          onhurry={hurry}
+          onreview={reviewGame}
+          onnewgame={openNewGame}
+        />
       {:else}
         <div class="empty">
           <h2>No game yet</h2>
@@ -687,7 +551,6 @@
     grid-template-columns: 1fr 340px;
     background: var(--bg);
   }
-
   .stage {
     position: relative;
     display: grid;
@@ -695,7 +558,6 @@
     padding: 32px;
     min-width: 0;
   }
-
   .side {
     display: flex;
     flex-direction: column;
@@ -721,152 +583,12 @@
   .notice button {
     margin-left: -14px;
   }
-
-  .players {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .player {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 40px;
-    padding: 0 12px;
-    border-radius: var(--radius);
-  }
-  .player.turn {
-    background: var(--raised);
-  }
-  .who {
-    font-weight: 600;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .player:not(.turn) .who {
-    font-weight: 500;
-    color: var(--text-2);
-  }
-  .state {
-    margin-left: auto;
-    white-space: nowrap;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .now {
-    height: 28px;
-    padding: 0 8px;
-    margin-right: -8px;
-    font-size: var(--fs-sm);
-  }
-  .dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--accent);
-    animation: breathe 1.4s ease-in-out infinite;
-  }
-  @keyframes breathe {
-    50% {
-      opacity: 0.25;
-    }
-  }
-  .stone {
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    flex: none;
-  }
-  .stone.black {
-    background: #121212;
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.2);
-  }
-  .stone.white {
-    background: #f2f0ea;
-    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25);
-  }
-
-  .balance {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .bar-track {
-    flex: 1;
-    height: 6px;
-    border-radius: 3px;
-    background: #f2f0ea;
-    overflow: hidden;
-  }
-  .bar-track span {
-    display: block;
-    height: 100%;
-    background: #121212;
-    transition: width 0.6s var(--ease);
-  }
-
-  .verdict {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding-top: 20px;
-    border-top: 1px solid var(--line);
-    min-height: 100px;
-  }
-  .rating {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    animation: rise 0.2s var(--ease);
-  }
-  .grade {
-    font-size: var(--fs-xl);
-    font-weight: 650;
-    letter-spacing: -0.02em;
-    line-height: 1.15;
-  }
-  .result {
-    font-size: var(--fs-lg);
-    font-weight: 600;
-  }
-  .after {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 10px;
-  }
-  .passed {
-    color: var(--accent);
-  }
-
-  .foot {
-    margin-top: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-  .actions {
-    display: grid;
-    grid-auto-columns: 1fr;
-    grid-auto-flow: column;
-    gap: 8px;
-  }
   .confirm {
     display: flex;
     align-items: center;
     gap: 8px;
     min-height: 36px;
   }
-  .confirm span {
-    flex: 1;
-  }
-  .foot > button {
-    height: 44px;
-  }
-
   .empty {
     display: flex;
     flex-direction: column;
@@ -875,7 +597,6 @@
   .empty .primary {
     height: 44px;
   }
-
   .toast {
     position: fixed;
     left: 50%;
