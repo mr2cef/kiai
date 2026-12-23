@@ -28,7 +28,7 @@ Play stays calm because you are playing. In Review the tools are the point, so a
 1. **The record:** title, "Game info…", `Open… | Save… | Together…`; with friends, who is here and what happened last.
 2. **Board:** 12 tools that say what a click does, one line of help, undo and redo.
 3. **Moves and variations:** steps, jumps to the next mistake, comment or variation, the tree, and its order.
-4. **This move:** judgement, comment, name.
+4. **This move:** the player's own judgement, in words below the signs, and a comment. Name and "Who is better?" are under "More". The sign also stands on the stone and in the tree, where ★ marks key positions.
 5. **KataGo:** one collapsed line, as it is the least important here. KataGo's moves are on the board, only while the Play tool is active: every move it searched, coloured by grade; those with 25 visits or more show their loss, the others are small dots.
 
 A new tool goes into one of these parts; there is no sixth.

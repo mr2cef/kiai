@@ -4,6 +4,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-24
+### Changed
+- Your own judgement of a move (`!!` to `??`) now stands on the stone and in the tree, and the panel says in words what the signs mean.
+- Key positions show a ★ in the tree, and you can jump from one to the next.
+- The name of a position stands above its comment. Name and "Who is better?" moved to "More".
+
 ## [0.9.2] - 2026-12-23
 ### Changed
 - When KataGo or a human-like opponent resigns depends on its strength: on 19×19 it must be more than 20 points (9 dan, professionals, full strength) to 60 points (20 kyu) behind, less on smaller boards. Your win chance must show 100 %, both for ten of its turns in a row. It resigns from move 144 on 19×19 (67 on 13×13, 32 on 9×9). A closer game is played to the end and counted.
@@ -171,7 +177,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Sounds: 58 CC0 recordings replace the synthesized cues; every cue, the heartbeat and the new stone-placement sound can use any of them (settings list with ▶ preview).
 - Fix: the feedback settings dialog crashed on open. Audio device errors are shown; Linux packages depend on the GStreamer good plugins.
 
-[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.9.3...HEAD
+[0.9.3]: https://github.com/mr2cef/kiai/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/mr2cef/kiai/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/mr2cef/kiai/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/mr2cef/kiai/compare/v0.8.1...v0.9.0

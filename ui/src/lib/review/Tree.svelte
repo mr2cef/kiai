@@ -2,6 +2,8 @@
   // The variation tree. Only the visible part is drawn: a game with many
   // variations has thousands of nodes.
   import type { NodeView } from "../types";
+  import { gradeColor } from "../theme/prefs.svelte";
+  import { inWords, signOf } from "./notes";
   import { layoutTree } from "./tree";
 
   type Props = {
@@ -66,7 +68,7 @@
 
   function describe(n: NodeView): string {
     const move = n.gtp ? `Move ${n.moveNumber}, ${n.gtp}` : "Position";
-    return [move, n.name, n.comment && "with a comment"]
+    return [move, n.name, inWords(n), n.comment && "with a comment"]
       .filter(Boolean)
       .join(", ");
   }
@@ -89,6 +91,7 @@
     <path d={lines} class="lines" />
     {#each visible as n (n.id)}
       {@const v = nodes[n.id]}
+      {@const sign = signOf(v)}
       <g transform={`translate(${px(n.x)} ${px(n.y)})`}>
         <title>{describe(v)}</title>
         {#if n.id === cursor}<circle r={R + 2.5} class="cursor" />{/if}
@@ -96,7 +99,19 @@
         {#if v.color}
           <text class={v.color} y="3">{v.moveNumber}</text>
         {/if}
-        {#if v.hotspot}<circle cx={R - 2} cy={-R + 2} r="3" class="key" />{/if}
+        {#if v.hotspot}<text class="key" x={R - 1} y={R + 3}>★</text>{/if}
+        {#if sign}
+          <rect
+            x={R - 7}
+            y={-R - 4}
+            width="13"
+            height="11"
+            rx="5"
+            class="sign"
+            fill={gradeColor(sign.like)}
+          />
+          <text class="sign" x={R - 0.5} y={-R + 4.5}>{sign.sign}</text>
+        {/if}
       </g>
     {/each}
   </svg>
@@ -142,9 +157,9 @@
     stroke: var(--accent);
     stroke-width: 2.5;
   }
-  circle.key {
-    fill: var(--accent);
-    stroke: none;
+  rect.sign {
+    stroke: var(--sunken);
+    stroke-width: 1.5;
   }
   text {
     font-size: 9px;
@@ -156,5 +171,16 @@
   }
   text.white {
     fill: #222;
+  }
+  text.sign {
+    font-weight: 700;
+    fill: #14100a;
+  }
+  text.key {
+    font-size: 12px;
+    fill: var(--accent);
+    stroke: var(--sunken);
+    stroke-width: 2;
+    paint-order: stroke;
   }
 </style>
