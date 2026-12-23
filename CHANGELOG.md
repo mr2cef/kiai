@@ -4,6 +4,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-23
+### Changed
+- When KataGo or a human-like opponent resigns depends on its strength: on 19×19 it must be more than 20 points (9 dan, professionals, full strength) to 60 points (20 kyu) behind, less on smaller boards. Your win chance must show 100 %, both for ten of its turns in a row. It resigns from move 144 on 19×19 (67 on 13×13, 32 on 9×9). A closer game is played to the end and counted.
+
 ## [0.9.1] - 2026-12-23
 ### Changed
 - KataGo and the human-like opponents give up only in the endgame (from move 200 on 19×19, 93 on 13×13, 44 on 9×9) and only when you win with 100 %. Before, they could resign from move 30.
@@ -167,7 +171,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Sounds: 58 CC0 recordings replace the synthesized cues; every cue, the heartbeat and the new stone-placement sound can use any of them (settings list with ▶ preview).
 - Fix: the feedback settings dialog crashed on open. Audio device errors are shown; Linux packages depend on the GStreamer good plugins.
 
-[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/mr2cef/kiai/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/mr2cef/kiai/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/mr2cef/kiai/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/mr2cef/kiai/compare/v0.8.0...v0.8.1
