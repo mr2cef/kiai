@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-18.
+Accepted, 2026-12-18. The protocol and where KataGo runs changed with ADR 0012.
 
 ## Context
 

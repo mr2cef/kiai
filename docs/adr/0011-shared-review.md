@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-23.
+Accepted, 2026-12-23. ADR 0012 uses the same `Room` for games.
 
 ## Context
 

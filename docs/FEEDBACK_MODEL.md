@@ -45,17 +45,15 @@ Optional adjustment: when the game is decided (|winrate − 0.5| > `decided_marg
 
 Global switches:
 
-- `mode`: `off` | `instant` | `delayed` (signal after the AI has replied) | `teaching` (instant + undo on grades ≥ `teaching_undo_from`)
+- `mode`: `off` | `instant` | `teaching` (instant + undo on grades ≥ `teaching_undo_from`)
 - `min_grade`: signals fire only for grades at or worse than this one. For example, `inaccuracy` means good moves stay silent. Set it to `brilliant` to hear everything.
-- `fire_on`: `final` (default, waits for the final analysis) or `provisional` (fires fast and does not fire again when the result is refined)
-- `max_wait_ms`: if the analysis is not final in time, fire with the provisional grade (0 = always wait)
-
-The signal fires **at most once per move**. When it fired on a provisional result, the final result only updates the stored rating (history, graph) silently and keeps the cue that was played. `fire_on` and `max_wait_ms` only apply in `instant` mode: `delayed` fires after the AI's reply anyway, and `teaching` waits for the final result before deciding whether to take the move back.
 - `master_volume`, `mute`
 
-**Sounds.** A sound is `none`, a **role** of the sound set, a library file, or a path to a custom `.ogg/.wav`. The roles are `stone`, `excellent`, `brilliant`, `inaccuracy`, `mistake`, `blunder`, `urgent`, `heartbeat`; a role plays as the active set's sound for it. The library in `ui/static/sounds/` holds every set's files (`goban_mistake`, `temple_urgent` …), four heartbeats (`heartbeat_natural`, `heartbeat_low`, `heartbeat_body`, `heartbeat_far`) and 58 CC0 recordings from Kenney (credits in `CREDITS.md` there). A config names a file without `.ogg`. Short names: `chime` → `excellent`, `click` → `inaccuracy`, `thud` → `mistake`, `buzz` → `blunder`. Names of the retired synthesized sounds (`rin`, `taiko` …) still load and play their role. A saved config keeps the name as written. `pitch` changes the playback rate.
+The signal fires **at most once per move**, before the AI replies. It waits up to 1.5 s for the final analysis and then fires with a first guess (`instant` mode only; `teaching` always waits before it takes a move back). The final result then corrects the grade that is shown, without a second signal. In a game against a friend the analyses come from the host's KataGo; thresholds and cues are each player's own.
 
-**Sound sets** (ADR 0005). `sound_set` picks the set: `goban` (default; close and dry: real stones, crotales, woodblock, tamtam), `temple` (granite, bronze and tamtam in a stone hall), `crystal` (tuned crotales; mistakes turn dissonant), `mist` (slowed bronze and gongs in a wide space) or `silence` (only stone, brilliant and blunder; other roles are silent, visuals stay). Each set's `heartbeat` is one of the four heartbeats. Every set plays Goban's stone (`goban_stone`), so the click on each move stays the same when the set changes; older configs that name `temple_stone`, `mist_stone` … play it too. The files are loudness-balanced per role, so the presets play every cue at volume 1.0. Rust resolves the role, so every preset works with every set. Switching the preset keeps the sound set, the volume and mute. **Settings → Sound** holds everything you hear: volume, mute, the set (with a demo per set), and on/off for the stone, each grade's sound, the urgent cue and the heartbeat; the sound, volume, pitch and beats per grade are under its "Advanced". **Settings → Feedback** holds what Kiai shows and when: the preset, KataGo's estimate on the play screen (win chance and lead in points), mode, `min_grade`, timing, the marks per grade and the thresholds. A grade below `min_grade` stays silent; the Sound tab says so instead of hiding the switch.
+**Sounds.** A sound is `none`, a **role** of the sound set, a library file, or a path to a custom `.ogg/.wav`. The roles are `stone`, `excellent`, `brilliant`, `inaccuracy`, `mistake`, `blunder`, `urgent`, `heartbeat`; a role plays as the active set's sound for it. The library in `ui/static/sounds/` holds every set's files (`goban_mistake`, `temple_urgent` …), four heartbeats (`heartbeat_natural`, `heartbeat_low`, `heartbeat_body`, `heartbeat_far`); credits are in `CREDITS.md` there. A config names a file without `.ogg`. A name that no longer exists gives a warning, and the preset's sound plays. `pitch` changes the playback rate.
+
+**Sound sets** (ADR 0005). `sound_set` picks the set: `goban` (default; close and dry: real stones, crotales, woodblock, tamtam), `temple` (granite, bronze and tamtam in a stone hall), `crystal` (tuned crotales; mistakes turn dissonant), `mist` (slowed bronze and gongs in a wide space) or `silence` (only stone, brilliant and blunder; other roles are silent, visuals stay). Each set's `heartbeat` is one of the four heartbeats. Every set plays Goban's stone (`goban_stone`), so the click on each move stays the same when the set changes. The files are loudness-balanced per role, so the presets play every cue at volume 1.0. Rust resolves the role, so every preset works with every set. Switching the preset keeps the sound set, the volume and mute. **Settings → Sound** holds everything you hear: volume, mute, the set (with a demo per set), and on/off for the stone, each grade's sound, the urgent cue and the heartbeat; the sound, volume, pitch and beats per grade are under its "Advanced". **Settings → Feedback** holds what Kiai shows and when: the preset, KataGo's estimate on the play screen (win chance and lead in points), mode, `min_grade`, the marks per grade and the thresholds. A grade below `min_grade` stays silent; the Sound tab says so instead of hiding the switch.
 
 **Stone sound (optional).** `[stone]` plays a sound each time a stone is placed, by either player. It ignores `mode`, so the click can stay on with feedback off; `mute` and the Silent preset turn it off. Kiai's own stone comes in five takes (`goban_stone`, `goban_stone_2` … `_5`); move `n` plays take `coach::stone_take(n)`, a fixed pseudo-random walk that never repeats a take, so a game sounds natural and the same on replay. When a move captures, `goban_capture` follows the stone (only with Kiai's own stone; a custom stone file plays alone).
 
@@ -80,8 +78,6 @@ preset = "custom"
 sound_set = "goban"   # temple, crystal, mist, silence
 mode = "instant"
 min_grade = "inaccuracy"
-fire_on = "final"
-max_wait_ms = 1500
 master_volume = 0.8
 soften_when_decided = true
 decided_margin = 0.45
@@ -133,7 +129,7 @@ opening_moves = 20
 variation = 0.3
 ```
 
-Validation: thresholds must increase, volumes must be in [0, 1], and unknown keys produce a warning (not a crash). An invalid file falls back to the default preset and shows a notice in the UI.
+Validation: thresholds must increase, volumes must be in [0, 1], and unknown keys produce a warning (not a crash). `fire_on`, `max_wait_ms` and the mode `delayed` of 0.8 are accepted and ignored. An invalid file falls back to the default preset and shows a notice in the UI.
 
 ## 7. Game summary (review)
 
