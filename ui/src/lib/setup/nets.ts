@@ -29,6 +29,12 @@ export function netRows(m: ModelsInfo, backend: Backend): NetRow[] {
     removable: m.removable.includes(c.file),
   }));
   for (const n of m.others) {
+    // KIAI_KATAGO_MODEL may point at a net of the catalog.
+    const listed = rows.find((r) => r.file === n.file);
+    if (listed) {
+      listed.installed = true;
+      continue;
+    }
     rows.push({
       file: n.file,
       label: n.label,

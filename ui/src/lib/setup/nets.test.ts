@@ -71,6 +71,24 @@ describe("net list", () => {
     });
   });
 
+  it("shows a net once when it is in the catalog and set from outside", () => {
+    const m = models({
+      others: [
+        {
+          file: "b10.bin.gz",
+          path: "/nets/b10.bin.gz",
+          catalog: "b10",
+          label: "Light",
+          origin: "external",
+          bytes: 1,
+        },
+      ],
+    });
+    const rows = netRows(m, "cpu");
+    expect(rows.map((r) => r.file)).toEqual(["b10.bin.gz", "b18.bin.gz"]);
+    expect(rows[0].installed).toBe(true);
+  });
+
   it("starts on the running net, or the suggested download", () => {
     expect(initialNet(models(), "cpu")).toBe("b18.bin.gz");
     const none = models({ active: null });
