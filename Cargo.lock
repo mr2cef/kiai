@@ -1721,6 +1721,7 @@ version = "0.7.1"
 dependencies = [
  "encoding_rs",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

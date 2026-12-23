@@ -5,7 +5,9 @@
 
 mod board;
 mod coord;
+pub mod edit;
 mod game;
+pub mod markup;
 pub mod sgf;
 mod zobrist;
 
