@@ -360,7 +360,7 @@
     gap: 12px;
     min-height: 0;
     padding: 12px 20px 0;
-    overflow-y: auto;
+    overflow: hidden auto;
     background: var(--surface);
     border-left: 1px solid var(--line);
   }

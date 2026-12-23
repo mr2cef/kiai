@@ -3,6 +3,12 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- While you play, only your last three moves keep their rating on the board. The review shows all of them.
+
+### Fixed
+- Ko: after taking back, the stone showed the rating of the captured stone that had been there before.
+- The panel on the right could be scrolled sideways by a few pixels.
 
 ## [0.8.0] - 2026-12-23
 ### Added

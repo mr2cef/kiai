@@ -106,11 +106,10 @@
   let cols = $derived(columnLabels(size));
   let stars = $derived(starPoints(size));
 
-  /** Markers for rated stones that are still on the board. */
+  /** Markers for rated stones; Rust sends only those still on the board. */
   let markers = $derived(
     ratings
       .filter((r) => r.point && r.cue && r.cue.visual !== "none")
-      .filter((r) => stones[r.point!.y]?.[r.point!.x] != null)
       .map((r) => ({
         p: r.point!,
         visual: r.cue!.visual,

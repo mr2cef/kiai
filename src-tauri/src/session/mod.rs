@@ -97,7 +97,8 @@ pub struct GameState {
     pub thinking: bool,
     /// The AI takes its time and can be told to play now.
     pub can_hurry: bool,
-    /// Ratings of the human's moves still on the board, oldest first.
+    /// Ratings of the human's last moves whose stones are still on the board,
+    /// oldest first: at most one per point.
     pub ratings: Vec<RatedMove>,
     /// Human's winrate after the last rated move.
     pub winrate: Option<f64>,

@@ -258,6 +258,18 @@ impl Game {
         self.steps.iter().map(|s| (s.color, s.mv))
     }
 
+    /// Number of the move that placed the stone on `p`; `None` for an empty
+    /// point and for stones of the starting position.
+    pub fn placed_by(&self, p: Point) -> Option<usize> {
+        self.board().get(p)?;
+        // Occupied, so the last stone played there was not captured.
+        let last = self
+            .steps
+            .iter()
+            .rposition(|s| s.mv == Move::Play { point: p })?;
+        Some(last + 1)
+    }
+
     pub fn last_move(&self) -> Option<(Color, Move)> {
         self.steps.last().map(|s| (s.color, s.mv))
     }
