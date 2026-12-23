@@ -9,7 +9,7 @@ use std::sync::Mutex as StdMutex;
 use std::time::Duration;
 
 #[derive(Default)]
-struct Recorder(StdMutex<Vec<Event>>);
+pub(super) struct Recorder(StdMutex<Vec<Event>>);
 impl EventSink for Recorder {
     fn emit(&self, e: Event) {
         self.0.lock().unwrap().push(e);
@@ -18,7 +18,7 @@ impl EventSink for Recorder {
 
 /// Black's score lead after turn `t`: every move at the 1-1 point
 /// ("A9"/"aa" on 9x9) loses 5 points for its player; anything else is even.
-fn fake() -> FakeEngine {
+pub(super) fn fake() -> FakeEngine {
     FakeEngine::new(|q: &Query| {
         let played: Vec<&str> = q.moves.iter().map(|m| m[1].as_str()).collect();
         Ok(q.analyze_turns
@@ -64,7 +64,7 @@ fn fake() -> FakeEngine {
     })
 }
 
-async fn reviewer(engine: FakeEngine) -> (Reviewer, Arc<Recorder>) {
+pub(super) async fn reviewer(engine: FakeEngine) -> (Reviewer, Arc<Recorder>) {
     let rec = Arc::new(Recorder::default());
     let s = Session::new(
         rec.clone(),
@@ -90,7 +90,7 @@ fn rec_last_review(rec: &Recorder) -> ReviewState {
         .expect("a review event")
 }
 
-async fn done(r: &Reviewer) -> ReviewState {
+pub(super) async fn done(r: &Reviewer) -> ReviewState {
     for _ in 0..500 {
         let s = r.state().await.unwrap();
         if !s.progress.running {
@@ -425,7 +425,8 @@ async fn game_and_file_are_kept_side_by_side() {
         st.unsaved,
         Unsaved {
             game: true,
-            file: false
+            file: false,
+            shared: false
         }
     );
     r.play(point(8, 8)).await.unwrap();
@@ -524,7 +525,7 @@ async fn live_review_of_a_real_game() {
     assert_eq!(st.ownership.as_ref().map(Vec::len), Some(361));
 }
 
-async fn opened(r: &Reviewer, sgf: &str) {
+pub(super) async fn opened(r: &Reviewer, sgf: &str) {
     r.open(
         sgf::parse(sgf.as_bytes()).unwrap().remove(0),
         None,

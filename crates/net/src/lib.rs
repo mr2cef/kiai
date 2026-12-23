@@ -7,12 +7,19 @@
 //! Handshake: guest → `Hello` (token, version), host → `Setup`, guest →
 //! `Accept` or `Decline`. Then both sides send their moves. Both apps check
 //! every move with `go_core`; this crate only carries messages.
+//!
+//! A [`Room`] connects several friends for a shared review (ADR 0011).
+
+mod room;
+
+pub use room::{Guest, MAX_GUESTS, Room, RoomEvent, RoomSender};
 
 use go_core::{Color, Move, Point};
 use iroh::endpoint::{Connection, RecvStream, SendStream, presets};
 use iroh::{Endpoint, EndpointAddr};
 use iroh_tickets::Ticket;
 use iroh_tickets::endpoint::EndpointTicket;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
@@ -24,7 +31,7 @@ use tokio::sync::mpsc;
 pub const ALPN: &[u8] = b"kiai/game/1";
 /// Protocol version inside `Hello`.
 pub const PROTOCOL_VERSION: u32 = 1;
-/// How long `Invite::new` waits for a relay before handing out the code.
+/// How long an invitation waits for a relay before handing out the code.
 const ONLINE_TIMEOUT: Duration = Duration::from_secs(8);
 /// Longest accepted message line (a `Count` on 19×19 is a few KB).
 const MAX_LINE: usize = 64 * 1024;
@@ -41,6 +48,8 @@ pub enum NetError {
     Declined,
     #[error("your friend uses a different Kiai version (protocol {0}); please both update")]
     Version(u32),
+    #[error("this review is full")]
+    Full,
     #[error("unexpected message from the other app")]
     Protocol,
     #[error("network error: {0}")]
@@ -171,6 +180,20 @@ async fn bind(network: Network, alpns: Vec<Vec<u8>>) -> Result<Endpoint> {
         .map_err(|e| NetError::Io(e.to_string()))
 }
 
+/// An endpoint that waits for friends, and the code that leads to it.
+async fn listen(network: Network, alpn: &[u8]) -> Result<(Endpoint, Code)> {
+    let endpoint = bind(network, vec![alpn.to_vec()]).await?;
+    if network != Network::Local {
+        // The code should carry a relay URL; go on without one after a while.
+        let _ = tokio::time::timeout(ONLINE_TIMEOUT, endpoint.online()).await;
+    }
+    let code = Code {
+        addr: endpoint.addr(),
+        token: random_token(),
+    };
+    Ok((endpoint, code))
+}
+
 fn random_token() -> [u8; 16] {
     // iroh's secret key generator is a CSPRNG; reuse it instead of adding `rand`.
     let key = iroh::SecretKey::generate();
@@ -187,15 +210,7 @@ pub struct Invite {
 
 impl Invite {
     pub async fn new(network: Network) -> Result<Self> {
-        let endpoint = bind(network, vec![ALPN.to_vec()]).await?;
-        if network != Network::Local {
-            // The code should carry a relay URL; go on without one after a while.
-            let _ = tokio::time::timeout(ONLINE_TIMEOUT, endpoint.online()).await;
-        }
-        let code = Code {
-            addr: endpoint.addr(),
-            token: random_token(),
-        };
+        let (endpoint, code) = listen(network, ALPN).await?;
         Ok(Invite { endpoint, code })
     }
 
@@ -335,16 +350,16 @@ impl Wire {
         }
     }
 
-    async fn write(&mut self, msg: &Msg) -> Result<()> {
+    async fn write<M: Serialize>(&mut self, msg: &M) -> Result<()> {
         write_msg(&mut self.send, msg).await
     }
 
-    async fn read(&mut self) -> Result<Msg> {
-        self.reader.read().await
+    async fn read<M: DeserializeOwned>(&mut self) -> Result<M> {
+        self.reader.read(MAX_LINE).await
     }
 }
 
-async fn write_msg(send: &mut SendStream, msg: &Msg) -> Result<()> {
+async fn write_msg<M: Serialize>(send: &mut SendStream, msg: &M) -> Result<()> {
     let mut bytes = serde_json::to_vec(msg).map_err(|e| NetError::Io(e.to_string()))?;
     bytes.push(b'\n');
     send.write_all(&bytes).await.map_err(|_| NetError::Closed)?;
@@ -352,10 +367,11 @@ async fn write_msg(send: &mut SendStream, msg: &Msg) -> Result<()> {
 }
 
 impl Reader {
-    async fn read(&mut self) -> Result<Msg> {
+    /// The next message, at most `max` bytes long.
+    async fn read<M: DeserializeOwned>(&mut self, max: usize) -> Result<M> {
         self.line.clear();
         let n = (&mut self.recv)
-            .take(MAX_LINE as u64)
+            .take(max as u64)
             .read_line(&mut self.line)
             .await
             .map_err(|_| NetError::Closed)?;
@@ -363,7 +379,8 @@ impl Reader {
             return Err(NetError::Closed);
         }
         serde_json::from_str(self.line.trim_end()).map_err(|e| {
-            log::warn!("bad message {:?}: {e}", self.line);
+            let start: String = self.line.chars().take(200).collect();
+            log::warn!("bad message {start:?}: {e}");
             NetError::Protocol
         })
     }
@@ -396,7 +413,7 @@ impl Link {
             let _ = send.finish();
         });
         tokio::spawn(async move {
-            while let Ok(msg) = reader.read().await {
+            while let Ok(msg) = reader.read(MAX_LINE).await {
                 if inc.send(msg).is_err() {
                     break;
                 }

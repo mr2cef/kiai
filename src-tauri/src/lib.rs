@@ -382,6 +382,52 @@ async fn review_show_game(reviewer: State<'_, Reviewer>, index: usize) -> CmdRes
     reviewer.show_game(index).await.map_err(err)
 }
 
+/// Invites friends to the shown review and returns the code for them.
+#[tauri::command]
+async fn review_share(reviewer: State<'_, Reviewer>, name: String) -> CmdResult<String> {
+    let network = net::Network::Internet;
+    reviewer.share(&name, network).await.map_err(err)
+}
+
+/// Joins a friend's review.
+#[tauri::command]
+async fn review_join(
+    reviewer: State<'_, Reviewer>,
+    code: String,
+    name: String,
+) -> CmdResult<ReviewState> {
+    let network = net::Network::Internet;
+    reviewer.join(&code, &name, network).await.map_err(err)
+}
+
+/// Ends the shared review (host) or leaves it (guest).
+#[tauri::command]
+async fn review_leave(reviewer: State<'_, Reviewer>) -> CmdResult<ReviewState> {
+    reviewer.leave().await.map_err(err)
+}
+
+/// Tries something alone, or comes back to the others.
+#[tauri::command]
+async fn review_alone(
+    reviewer: State<'_, Reviewer>,
+    on: bool,
+    share_line: bool,
+) -> CmdResult<ReviewState> {
+    reviewer.alone(on, share_line).await.map_err(err)
+}
+
+/// The host shows or hides KataGo's opinion for everybody.
+#[tauri::command]
+async fn review_show_analysis(reviewer: State<'_, Reviewer>, on: bool) -> CmdResult<ReviewState> {
+    reviewer.show_analysis(on).await.map_err(err)
+}
+
+/// The user starts (a node) or stops writing a comment.
+#[tauri::command]
+async fn review_writing(reviewer: State<'_, Reviewer>, node: Option<usize>) -> CmdResult<()> {
+    reviewer.writing(node).await.map_err(err)
+}
+
 #[tauri::command]
 async fn review_save(reviewer: State<'_, Reviewer>, path: String) -> CmdResult<ReviewState> {
     reviewer.save(&path).await.map_err(err)
@@ -717,6 +763,12 @@ pub fn run() {
             review_copy,
             review_new,
             review_show_game,
+            review_share,
+            review_join,
+            review_leave,
+            review_alone,
+            review_show_analysis,
+            review_writing,
             review_save,
             review_show_file,
             online::online_invite,

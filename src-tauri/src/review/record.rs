@@ -2,13 +2,17 @@
 //! position the user looks at.
 
 use super::save::strip_generated;
+use super::shared::{Action, Alone, Shared};
 use super::{ReviewError, Source};
 use coach::{FeedbackConfig, MoveRating};
 use engine::Response;
-use go_core::edit::{Author, Edit, History};
+use go_core::edit::{Author, Edit, EditError, History};
 use go_core::sgf::{self, GameInfo, SgfTree};
 use go_core::{Color, Game, Move, markup, to_gtp};
 use std::collections::BTreeSet;
+
+/// For a guest who tries something alone: the host decides otherwise.
+const MIN_VISITS: u32 = 100;
 
 #[derive(Default, Clone)]
 pub(super) struct NodeData {
@@ -95,11 +99,6 @@ impl Review {
         })
     }
 
-    pub(super) fn add_move(&mut self, at: usize, color: Color, mv: Move) -> usize {
-        self.data.push(NodeData::default());
-        self.tree.add_child(at, sgf::move_props(color, mv))
-    }
-
     pub(super) fn child_with(&self, at: usize, color: Color, mv: Move) -> Option<usize> {
         self.tree.nodes[at]
             .children
@@ -108,60 +107,154 @@ impl Review {
             .find(|&c| self.mv(c) == Some((color, mv)))
     }
 
-    /// Detaches a node and everything after it. The cursor leaves the branch.
-    pub(super) fn detach(&mut self, id: usize, parent: usize) {
-        self.tree.nodes[parent].children.retain(|&c| c != id);
-        self.tree.nodes[id].parent = None; // no longer written
-        if self.tree.path_to(self.cursor).first() != Some(&0) {
-            self.cursor = parent;
-        }
-    }
-
-    pub(super) fn make_first(&mut self, id: usize, parent: usize) {
-        let children = &mut self.tree.nodes[parent].children;
-        children.retain(|&c| c != id);
-        children.insert(0, id);
-    }
-
-    /// Brings the review of a running game up to date. The user's variations
-    /// stay. Moves the player took back go, unless a variation starts there.
-    pub(super) fn follow_game(&mut self, game: &Game) {
+    /// Brings the review of a running game up to date and returns what
+    /// changed. The user's variations stay. Moves the player took back go,
+    /// unless a variation starts there.
+    pub(super) fn follow_game(&mut self, game: &Game) -> Result<Vec<Edit>, ReviewError> {
+        let unsaved = self.unsaved;
+        let mut done = Vec::new();
         let result = game.result().map(|r| sgf::result_string(&r));
-        self.tree
-            .root_mut()
-            .set("RE", result.clone().into_iter().collect());
-        self.info.result = result;
-
+        if self.tree.root().get("RE") != result.as_deref() {
+            let values = result.into_iter().collect();
+            done.push(self.follow_with(Edit::set(0, "RE", values))?);
+        }
         let moves: Vec<(Color, Move)> = game.moves().collect();
         let same = self.game_path[1..]
             .iter()
             .zip(&moves)
             .take_while(|(id, m)| self.tree.is_attached(**id) && self.mv(**id) == Some(**m))
             .count();
-        if same == moves.len() && same + 1 == self.game_path.len() {
-            return;
+        if same != moves.len() || same + 1 != self.game_path.len() {
+            let at_end = self.cursor == *self.game_path.last().expect("has the root");
+            let old = self.game_path.split_off(same + 1);
+            if let Some(&first) = old.first()
+                && self.tree.is_attached(first)
+                && old.iter().all(|&n| self.tree.nodes[n].children.len() <= 1)
+                && old
+                    .last()
+                    .is_some_and(|&n| self.tree.nodes[n].children.is_empty())
+            {
+                done.push(self.follow_with(Edit::Remove { node: first })?);
+            }
+            for &(color, mv) in &moves[same..] {
+                let at = *self.game_path.last().expect("has the root");
+                let id = match self.child_with(at, color, mv) {
+                    Some(id) => id,
+                    None => {
+                        let id = self.tree.nodes.len();
+                        let props = sgf::move_props(color, mv);
+                        done.push(self.follow_with(Edit::add(at, props))?);
+                        id
+                    }
+                };
+                if self.tree.nodes[at].children.first() != Some(&id) {
+                    done.push(self.follow_with(Edit::Reorder { node: id, index: 0 })?);
+                }
+                self.game_path.push(id);
+            }
+            if at_end {
+                self.cursor = *self.game_path.last().expect("has the root");
+            }
         }
-        let at_end = self.cursor == *self.game_path.last().expect("has the root");
-        let old = self.game_path.split_off(same + 1);
-        if let Some(&first) = old.first()
-            && old.iter().all(|&n| self.tree.nodes[n].children.len() <= 1)
-            && old
-                .last()
-                .is_some_and(|&n| self.tree.nodes[n].children.is_empty())
-        {
-            self.detach(first, self.game_path[same]);
+        // What was played is not the user's work.
+        self.unsaved = unsaved;
+        Ok(done)
+    }
+
+    fn follow_with(&mut self, edit: Edit) -> Result<Edit, ReviewError> {
+        self.follow(&edit)?;
+        Ok(edit)
+    }
+
+    /// Applies an edit that is not the user's own, so it cannot be undone.
+    pub(super) fn follow(&mut self, edit: &Edit) -> Result<(), ReviewError> {
+        let path = self.tree.path_to(self.cursor);
+        self.tree.apply(edit)?;
+        self.edited(&path, edit);
+        Ok(())
+    }
+
+    /// Shows a position.
+    pub(super) fn go(&mut self, id: usize) -> Result<(), ReviewError> {
+        if !self.tree.is_attached(id) {
+            return Err(EditError::NoNode.into());
         }
-        for &(color, mv) in &moves[same..] {
-            let at = *self.game_path.last().expect("has the root");
-            let id = match self.child_with(at, color, mv) {
-                Some(id) => id,
-                None => self.add_move(at, color, mv),
-            };
-            self.make_first(id, at);
-            self.game_path.push(id);
+        self.game_at(id)?;
+        self.cursor = id;
+        Ok(())
+    }
+
+    /// Does what the user wants. Returns the edit it took, and whether there
+    /// are new positions to analyse.
+    pub(super) fn perform(
+        &mut self,
+        source: Source,
+        author: Author,
+        action: Action,
+    ) -> Result<(Option<Edit>, bool), ReviewError> {
+        match action {
+            Action::Goto { node } => {
+                self.go(node)?;
+                Ok((None, false))
+            }
+            Action::Play { node, mv } => {
+                if !self.tree.is_attached(node) {
+                    return Err(EditError::NoNode.into());
+                }
+                let mut game = self.game_at(node)?;
+                let color = game.to_move();
+                game.apply(color, mv)?; // legality
+                // An existing variation is followed.
+                if let Some(id) = self.child_with(node, color, mv) {
+                    self.cursor = id;
+                    return Ok((None, true));
+                }
+                let id = self.tree.nodes.len();
+                let edit = Edit::add(node, sgf::move_props(color, mv));
+                self.edit(author, edit.clone())?;
+                self.cursor = id;
+                Ok((Some(edit), true))
+            }
+            Action::Change { change } => {
+                let edit = change.edit(self, source)?;
+                if edit.is_empty() {
+                    return Ok((None, false));
+                }
+                let next = self.tree.nodes.len();
+                let positions = self.edit(author, edit.clone())?;
+                if change.follows() && next < self.tree.nodes.len() {
+                    self.cursor = next;
+                }
+                Ok((Some(edit), positions))
+            }
+            Action::Undo | Action::Redo => {
+                let (edit, positions) = self.undo(author, action == Action::Redo)?;
+                Ok((Some(edit), positions))
+            }
+            Action::Writing { .. } | Action::Away { .. } => Ok((None, false)),
         }
-        if at_end {
-            self.cursor = *self.game_path.last().expect("has the root");
+    }
+
+    /// A copy to try something without the others.
+    pub(super) fn private_copy(&self, generation: u64) -> Review {
+        Review {
+            tree: self.tree.clone(),
+            others: Default::default(),
+            data: self.data.clone(),
+            info: self.info.clone(),
+            cursor: self.cursor,
+            file: None,
+            human: self.human,
+            visits: self.visits.max(MIN_VISITS),
+            generation,
+            query_seq: 0,
+            running: BTreeSet::new(),
+            main_done: 0,
+            main_total: 0,
+            unsaved: false,
+            game_id: self.game_id,
+            game_path: self.game_path.clone(),
+            history: History::default(),
         }
     }
 
@@ -242,7 +335,7 @@ impl Review {
         Ok(self.edited(&path, &edit))
     }
 
-    pub(super) fn undo(&mut self, author: Author, redo: bool) -> Result<bool, ReviewError> {
+    pub(super) fn undo(&mut self, author: Author, redo: bool) -> Result<(Edit, bool), ReviewError> {
         let path = self.tree.path_to(self.cursor);
         let edit = if redo {
             self.history.redo(&mut self.tree, author)?
@@ -251,7 +344,7 @@ impl Review {
         };
         let changed = self.edited(&path, &edit);
         self.show(&edit);
-        Ok(changed)
+        Ok((edit, changed))
     }
 
     /// Moves to where an edit happened, so that undo is never invisible.
@@ -336,7 +429,11 @@ impl Review {
 pub(super) struct Reviews {
     pub(super) game: Option<Review>,
     pub(super) file: Option<Review>,
+    /// The guest's copy of a shared review.
+    pub(super) joined: Option<Review>,
     pub(super) active: Source,
+    pub(super) shared: Option<Shared>,
+    pub(super) shared_seq: u64,
 }
 
 impl Reviews {
@@ -344,23 +441,43 @@ impl Reviews {
         match source {
             Source::Game => &mut self.game,
             Source::File => &mut self.file,
+            Source::Shared => &mut self.joined,
         }
     }
 
+    /// The user's private copy, if that is what the screen shows.
+    fn alone(&self) -> Option<&Alone> {
+        self.shared
+            .as_ref()
+            .filter(|s| s.source == self.active)?
+            .alone
+            .as_ref()
+    }
+
     pub(super) fn active(&self) -> Option<&Review> {
+        if let Some(a) = self.alone() {
+            return Some(&a.review);
+        }
         match self.active {
             Source::Game => self.game.as_ref(),
             Source::File => self.file.as_ref(),
+            Source::Shared => self.joined.as_ref(),
         }
     }
 
     pub(super) fn active_mut(&mut self) -> Option<&mut Review> {
+        if self.alone().is_some() {
+            let shared = self.shared.as_mut()?;
+            return shared.alone.as_mut().map(|a| &mut a.review);
+        }
         self.slot(self.active).as_mut()
     }
 
     /// The review an analysis belongs to, unless it was replaced.
     pub(super) fn by_generation(&mut self, generation: u64) -> Option<&mut Review> {
-        [self.game.as_mut(), self.file.as_mut()]
+        let alone = self.shared.as_mut().and_then(|s| s.alone.as_mut());
+        let alone = alone.map(|a| &mut a.review);
+        [self.game.as_mut(), self.file.as_mut(), alone]
             .into_iter()
             .flatten()
             .find(|r| r.generation == generation)

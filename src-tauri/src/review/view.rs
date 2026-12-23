@@ -1,6 +1,7 @@
 //! What the review screen renders.
 
 use super::record::Review;
+use super::shared::SharedView;
 use super::{ME, Source, Unsaved};
 use coach::summary::{PlayerSummary, summarize};
 use coach::{FeedbackConfig, MoveRating};
@@ -109,6 +110,27 @@ pub struct ReviewState {
     /// Titles of all games in the file, and which one this is.
     pub games: Vec<String>,
     pub game_index: usize,
+    /// Set while this review is shared with friends.
+    pub shared: Option<SharedView>,
+}
+
+impl ReviewState {
+    /// Leaves out everything KataGo thinks.
+    pub(super) fn hide_analysis(&mut self) {
+        for n in &mut self.nodes {
+            n.rating = None;
+            n.score_lead = None;
+            n.winrate = None;
+        }
+        self.ownership = None;
+        self.suggestion = None;
+        for s in &mut self.summary {
+            *s = summarize(&FeedbackConfig::default(), self.info.size, &[])
+                .into_iter()
+                .find(|e| e.player == s.player)
+                .expect("one for each player");
+        }
+    }
 }
 
 /// Game info properties the editor offers.
@@ -240,6 +262,7 @@ impl Review {
                 .map(title)
                 .collect(),
             game_index: self.others[0].len(),
+            shared: None,
         }
     }
 }
