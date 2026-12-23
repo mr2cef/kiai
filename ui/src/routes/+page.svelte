@@ -1,6 +1,7 @@
 <script lang="ts">
   // Kiai's two places, Play and Review, with the same bar on top. What goes
   // where: docs/UI_STRUCTURE.md.
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount } from "svelte";
   import {
     api,
@@ -88,6 +89,9 @@
   let confirmResign = $state(false);
   /** What to open once the user gives up the changes to this record. */
   let confirmOpen = $state<(() => void) | null>(null);
+  /** The window is being closed with unsaved changes. */
+  let confirmClose = $state(false);
+  const appWindow = getCurrentWindow();
   let reviewDialog = $state<"open" | "together" | "info" | "number" | null>(
     null,
   );
@@ -96,6 +100,7 @@
     settingsOpen ||
       newGameOpen ||
       !!confirmOpen ||
+      confirmClose ||
       !!reviewDialog ||
       setupRequired,
   );
@@ -203,7 +208,15 @@
 
   onMount(() => {
     onAudioError(showError);
-    const unlisten = [onGameEvent(handle), onEngineInfo(engineChanged)];
+    const unlisten = [
+      onGameEvent(handle),
+      onEngineInfo(engineChanged),
+      appWindow.onCloseRequested((e) => {
+        if (!review || !Object.values(review.unsaved).some(Boolean)) return;
+        e.preventDefault();
+        confirmClose = true;
+      }),
+    ];
     api.appInfo().then((i) => (info = i), showError);
     api.engineInfo().then((i) => i && (engine = i), showError);
     api.setupInfo().then((s) => (setup = s), showError);
@@ -592,6 +605,23 @@
           }}>Open without saving</button
         >
         <button class="quiet" onclick={() => (confirmOpen = null)}
+          >Cancel</button
+        >
+      </div>
+    </Dialog>
+  {/if}
+  {#if confirmClose}
+    <Dialog
+      title="Close Kiai?"
+      width={400}
+      onclose={() => (confirmClose = false)}
+    >
+      <p>Your changes in Review are not saved and will be lost.</p>
+      <div class="confirm">
+        <button class="danger" onclick={() => appWindow.destroy()}
+          >Close without saving</button
+        >
+        <button class="quiet" onclick={() => (confirmClose = false)}
           >Cancel</button
         >
       </div>

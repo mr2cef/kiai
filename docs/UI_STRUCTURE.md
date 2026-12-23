@@ -55,4 +55,4 @@ A new tool goes into one of these parts; there is no sixth.
 4. A disabled control says why (as a tooltip in the Review panel).
 5. Common choices on top, one collapsed "Advanced" at the bottom.
 6. Every dialog uses `Dialog.svelte`: it closes with ✕, `Esc` and a click outside, keeps the focus inside and returns it, and scrolls when it is too tall. Only the first-start wizard cannot be dismissed.
-7. Leaving something that would be lost (running game, unsaved variations) asks first; nothing else does. Not done yet: closing the window does not ask.
+7. Leaving something that would be lost (running game, unsaved changes in Review, also when the window is closed) asks first; nothing else does.

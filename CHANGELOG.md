@@ -14,6 +14,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ### Changed
 - The review panel shows all tools at once; KataGo's details fold away at the bottom.
+- Closing the window asks first if there are unsaved changes in Review.
 
 ## [0.7.1] - 2026-12-23
 ### Fixed
