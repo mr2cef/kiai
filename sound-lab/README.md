@@ -46,9 +46,11 @@ after 0.3–3.6 s, so their lead-in is cut to 0.12 s; `temple_mistake` and
 
 `audible.py` (2026-12-23) makes the heartbeats and the urgent cues of Goban,
 Temple and Mist audible on small speakers. Nearly all of their energy lay below
-200 Hz, so they measured as loud as the rest but were 20 to 30 dB too quiet on
-a laptop. It adds overtones and sets the level by what is left above 200 Hz.
-`--measure` shows both values for every file. Run it only once on lab files.
+200 Hz, so they measured as loud as the rest but were hardly heard on a laptop.
+The urgent cue is now two strokes of the set's own bell over the old gong (the
+user chose it from three variants), and the heartbeats get overtones.
+`--measure` shows how much of every file is left above 400 Hz. Run it only once
+on lab files.
 
 ## Rebuild
 

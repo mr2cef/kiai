@@ -7,7 +7,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - KataGo and the human-like opponents give up only in the endgame (from move 200 on 19×19, 93 on 13×13, 44 on 9×9) and only when you win with 100 %. Before, they could resign from move 30.
 
 ### Fixed
-- The heartbeat and the urgent cue were almost inaudible on small speakers, because they were so low. All four heartbeats and the urgent cues of Goban, Temple and Mist now have overtones that such speakers can play.
+- The urgent cue and the heartbeat were almost inaudible on small speakers, because they were so low. In Goban, Temple and Mist the urgent cue is now two strokes of a bell, and all four heartbeats have overtones that such speakers can play.
 
 ## [0.9.0] - 2026-12-23
 ### Changed
