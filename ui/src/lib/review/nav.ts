@@ -42,9 +42,9 @@ export function step(line: number[], cursor: number, dir: number): number {
 }
 
 /** What the ↑ ↓ keys jump to. */
-export type Stop = "mistake" | "comment" | "variation";
+export type Stop = "mistake" | "comment" | "key" | "variation";
 
-/** The next position on `line` with a mistake, a comment or variations. */
+/** The next position on `line` with a mistake, a comment, a ★ or variations. */
 export function findStop(
   nodes: NodeView[],
   line: number[],
@@ -61,7 +61,12 @@ export function findStop(
     i += dir
   ) {
     const n = nodes[line[i]];
-    if (stop === "comment" ? n.comment : n.children.length > 1) return n.id;
+    const found = {
+      comment: !!n.comment,
+      key: n.hotspot,
+      variation: n.children.length > 1,
+    };
+    if (found[stop]) return n.id;
   }
   return null;
 }

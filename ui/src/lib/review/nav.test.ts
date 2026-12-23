@@ -132,6 +132,9 @@ describe("review navigation", () => {
     );
     expect(findStop(list, line, 0, 1, "comment", null)).toBe(3);
     expect(findStop(list, line, 4, -1, "variation", null)).toBe(3);
+    const key = list.map((n) => ({ ...n, hotspot: n.id === 2 }));
+    expect(findStop(key, line, 0, 1, "key", null)).toBe(2);
+    expect(findStop(key, line, 2, 1, "key", null)).toBeNull();
     expect(findStop(list, line, 0, 1, "mistake", "black")).toBe(3);
     expect(findStop(list, line, 3, 1, "comment", null)).toBeNull();
     expect(atMove(list, line, 2)).toBe(2);

@@ -3,6 +3,10 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- Your own judgement of a move (`!!` to `??`) now stands on the stone and in the tree, and the panel says in words what the signs mean.
+- Key positions show a ★ in the tree, and you can jump from one to the next.
+- The name of a position stands above its comment. Name and "Who is better?" moved to "More".
 
 ## [0.9.2] - 2026-12-23
 ### Changed

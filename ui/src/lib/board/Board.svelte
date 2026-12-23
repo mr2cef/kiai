@@ -34,6 +34,8 @@
     alone?: boolean;
     /** Review: colored rings, e.g. the grade of the move shown. */
     marks?: { point: Point; color: string }[];
+    /** Review: the sign somebody gave to the move shown, e.g. "?!". */
+    sign?: { point: Point; text: string; color: string } | null;
     /** Dims the board (e.g. behind the welcome screen). */
     dim?: boolean;
     /** Points the player may not take because of ko (marked, not playable). */
@@ -56,6 +58,7 @@
     anywhere = false,
     alone = false,
     marks = [],
+    sign = null,
     dim = false,
     ko = [],
   }: Props = $props();
@@ -498,6 +501,15 @@
         {/each}
       </g>
     {/if}
+    {#if sign}
+      <g
+        transform={`translate(${sign.point.x + 0.36} ${sign.point.y - 0.36})`}
+        pointer-events="none"
+      >
+        <circle r="0.24" fill={sign.color} class="note" />
+        <text y="0.12" class="note">{sign.text}</text>
+      </g>
+    {/if}
     {#if from}
       <circle cx={from.x} cy={from.y} r="0.3" class="link" />
     {/if}
@@ -625,6 +637,17 @@
     stroke-width: 0.1;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+  circle.note {
+    stroke: #14100a;
+    stroke-width: 0.03;
+  }
+  text.note {
+    font-family: var(--font);
+    font-size: 0.33px;
+    font-weight: 700;
+    fill: #14100a;
+    text-anchor: middle;
   }
   .label-bg {
     pointer-events: none;

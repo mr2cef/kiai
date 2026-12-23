@@ -35,6 +35,14 @@
     ondelete,
   }: Props = $props();
 
+  const STOPS: Record<Stop, string> = {
+    mistake: "Mistake",
+    comment: "Comment",
+    key: "Key position",
+    variation: "Variation",
+  };
+  let goal = $derived(STOPS[stop].toLowerCase());
+
   let own = $derived(branch(review.nodes, review.cursor));
   let onMain = $derived(review.mainLine.includes(review.cursor));
 </script>
@@ -59,21 +67,21 @@
     >
     <span class="spacer"></span>
     <select aria-label="Jump to the next" bind:value={stop}>
-      <option value="mistake">Mistake</option>
-      <option value="comment">Comment</option>
-      <option value="variation">Variation</option>
+      {#each Object.entries(STOPS) as [id, words] (id)}
+        <option value={id}>{words}</option>
+      {/each}
     </select>
     <button
       class="icon"
       onclick={() => onstop(-1)}
-      aria-label="Previous {stop}"
-      title="Previous {stop} (↑)"><Icon name="prev" /></button
+      aria-label="Previous {goal}"
+      title="Previous {goal} (↑)"><Icon name="prev" /></button
     >
     <button
       class="icon"
       onclick={() => onstop(1)}
-      aria-label="Next {stop}"
-      title="Next {stop} (↓)"><Icon name="next" /></button
+      aria-label="Next {goal}"
+      title="Next {goal} (↓)"><Icon name="next" /></button
     >
   </div>
   <Tree nodes={review.nodes} cursor={review.cursor} {ongoto} />

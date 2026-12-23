@@ -20,6 +20,7 @@
   import MoveNotes from "./MoveNotes.svelte";
   import Moves from "./Moves.svelte";
   import { findStop, shortLoss, step, variationLabels, type Stop } from "./nav";
+  import { signOf } from "./notes";
   import { writer } from "./together";
   import { clicked, isLine, type Tool } from "./tools";
 
@@ -91,6 +92,12 @@
       ? [{ point: node.point, color: gradeColor(node.rating.grade) }]
       : [],
   );
+  let sign = $derived.by(() => {
+    const s = signOf(node);
+    return s && node.point
+      ? { point: node.point, text: s.sign, color: gradeColor(s.like) }
+      : null;
+  });
   let drawn = $derived(
     Object.values(review.markup).some((list) => list.length > 0),
   );
@@ -241,6 +248,7 @@
     {from}
     {labels}
     {marks}
+    {sign}
   />
 </section>
 
