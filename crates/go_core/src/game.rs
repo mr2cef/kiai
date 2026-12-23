@@ -230,6 +230,11 @@ impl Game {
         self.rules
     }
 
+    /// The position before the first move.
+    pub fn start(&self) -> &Board {
+        &self.boards[0]
+    }
+
     /// Current position.
     pub fn board(&self) -> &Board {
         self.boards.last().expect("always at least one board")

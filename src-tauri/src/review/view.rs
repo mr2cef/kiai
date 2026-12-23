@@ -1,0 +1,245 @@
+//! What the review screen renders.
+
+use super::record::Review;
+use super::{ME, Source, Unsaved};
+use coach::summary::{PlayerSummary, summarize};
+use coach::{FeedbackConfig, MoveRating};
+use go_core::markup::{self, Markup, MoveNote, PositionNote};
+use go_core::sgf::SgfTree;
+use go_core::{Color, Game, Move, Point, from_gtp, to_gtp};
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+/// One node as the UI sees it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeView {
+    pub id: usize,
+    pub parent: Option<usize>,
+    pub children: Vec<usize>,
+    /// Moves played up to and including this node.
+    pub move_number: usize,
+    pub color: Option<Color>,
+    /// `None` for a pass or a node without a move.
+    pub point: Option<Point>,
+    /// GTP vertex, `"pass"`, or `None` without a move.
+    pub gtp: Option<String>,
+    pub rating: Option<MoveRating>,
+    /// Black's score lead and win rate after this node, once analysed.
+    pub score_lead: Option<f64>,
+    pub winrate: Option<f64>,
+    /// The file's own comment (without Kiai's generated text).
+    pub comment: Option<String>,
+    pub name: Option<String>,
+    pub move_note: Option<MoveNote>,
+    pub position_note: Option<PositionNote>,
+    pub hotspot: bool,
+}
+
+/// KataGo's suggestion for the position at the cursor.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestion {
+    pub gtp: String,
+    pub point: Option<Point>,
+    /// Principal variation (GTP vertices).
+    pub pv: Vec<String>,
+    /// Black's score lead after the suggested move.
+    pub score_lead: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    /// Positions analysed / requested by the main-line analysis.
+    pub done: usize,
+    pub total: usize,
+    /// Any analysis (main line or variation) is running.
+    pub running: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewInfo {
+    pub size: u8,
+    pub komi: f32,
+    pub black: Option<String>,
+    pub white: Option<String>,
+    pub black_rank: Option<String>,
+    pub white_rank: Option<String>,
+    pub result: Option<String>,
+    pub date: Option<String>,
+    /// All game info properties of the file (`PB`, `EV`, …), for the editor.
+    pub details: BTreeMap<String, String>,
+}
+
+/// Everything the review screen renders.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewState {
+    pub source: Source,
+    /// The open SGF file, also while the game is shown.
+    pub open_file: Option<String>,
+    pub unsaved: Unsaved,
+    pub info: ReviewInfo,
+    /// The file the game came from or was saved to.
+    pub file: Option<String>,
+    /// The color the user played, for reviews of their own games.
+    pub human: Option<Color>,
+    /// Every node of the tree, indexed by id.
+    pub nodes: Vec<NodeView>,
+    pub main_line: Vec<usize>,
+    pub cursor: usize,
+    /// Root → cursor → (first children) → end: the line the graph shows.
+    pub line: Vec<usize>,
+    /// `stones[y][x]` at the cursor.
+    pub stones: Vec<Vec<Option<Color>>>,
+    pub to_move: Color,
+    pub last_move: Option<Point>,
+    /// Ownership at the cursor, row-major, +1 = Black, −1 = White.
+    pub ownership: Option<Vec<f64>>,
+    pub suggestion: Option<Suggestion>,
+    /// Summary of the main line: [Black, White].
+    pub summary: [PlayerSummary; 2],
+    pub progress: Progress,
+    /// Marks, labels and lines at the cursor.
+    pub markup: Markup,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    /// Titles of all games in the file, and which one this is.
+    pub games: Vec<String>,
+    pub game_index: usize,
+}
+
+/// Game info properties the editor offers.
+pub(super) const DETAILS: [&str; 18] = [
+    "GN", "PB", "BR", "BT", "PW", "WR", "WT", "KM", "RE", "DT", "EV", "RO", "PC", "RU", "TM", "OT",
+    "SO", "GC",
+];
+
+/// How a game in a collection is called: its name, or its players.
+fn title(tree: &SgfTree) -> String {
+    let text = |id| tree.root().get(id).map(str::trim).filter(|s| !s.is_empty());
+    match (text("GN"), text("PB"), text("PW")) {
+        (Some(name), _, _) => name.to_string(),
+        (_, None, None) => "Untitled".to_string(),
+        (_, b, w) => format!("{} vs {}", b.unwrap_or("Black"), w.unwrap_or("White")),
+    }
+}
+
+impl Review {
+    pub(super) fn state(&self, cfg: &FeedbackConfig) -> ReviewState {
+        let size = self.info.size;
+        // Parents always come before their children.
+        let mut move_numbers: Vec<usize> = Vec::with_capacity(self.tree.nodes.len());
+        for (id, n) in self.tree.nodes.iter().enumerate() {
+            let before = n.parent.map_or(0, |p| move_numbers[p]);
+            move_numbers.push(before + usize::from(self.mv(id).is_some()));
+        }
+        let nodes: Vec<NodeView> = (0..self.tree.nodes.len())
+            .map(|id| {
+                let n = &self.tree.nodes[id];
+                let mv = self.mv(id);
+                let analysis = self.data[id].analysis.as_ref();
+                NodeView {
+                    id,
+                    parent: n.parent,
+                    children: n.children.clone(),
+                    move_number: move_numbers[id],
+                    color: mv.map(|(c, _)| c),
+                    point: match mv {
+                        Some((_, Move::Play { point })) => Some(point),
+                        _ => None,
+                    },
+                    gtp: mv.map(|(_, m)| match m {
+                        Move::Play { point } => to_gtp(point, size),
+                        Move::Pass => "pass".into(),
+                    }),
+                    rating: self.rating(cfg, id),
+                    score_lead: analysis.map(|a| a.root_info.score_lead),
+                    winrate: analysis.map(|a| a.root_info.winrate),
+                    comment: self.user_comment(id),
+                    name: n.get("N").filter(|s| !s.is_empty()).map(String::from),
+                    move_note: markup::move_note(n),
+                    position_note: markup::position_note(n),
+                    hotspot: markup::is_hotspot(n),
+                }
+            })
+            .collect();
+        let main_line = self.tree.main_line();
+        let main_ratings: Vec<(usize, &MoveRating)> = main_line
+            .iter()
+            .filter_map(|&id| {
+                nodes[id]
+                    .rating
+                    .as_ref()
+                    .map(|r| (nodes[id].move_number, r))
+            })
+            .collect();
+        let summary = summarize(cfg, size, &main_ratings);
+        let game = self.game_at(self.cursor).ok();
+        let analysis = self.data[self.cursor].analysis.as_ref();
+        let suggestion = analysis.and_then(|a| {
+            let best = a.best()?;
+            Some(Suggestion {
+                gtp: best.mv.clone(),
+                point: from_gtp(&best.mv, size).ok().flatten(),
+                pv: best.pv.clone(),
+                score_lead: best.score_lead,
+            })
+        });
+        ReviewState {
+            // The reviewer fills in what lies outside this review.
+            source: Source::File,
+            open_file: None,
+            unsaved: Unsaved::default(),
+            info: ReviewInfo {
+                size,
+                komi: self.info.komi,
+                black: self.info.black.clone(),
+                white: self.info.white.clone(),
+                black_rank: self.info.black_rank.clone(),
+                white_rank: self.info.white_rank.clone(),
+                result: self.info.result.clone(),
+                date: self.info.date.clone(),
+                details: DETAILS
+                    .iter()
+                    .filter_map(|id| Some((id.to_string(), self.tree.root().get(id)?.to_string())))
+                    .collect(),
+            },
+            file: self.file.clone(),
+            human: self.human,
+            line: self.line(),
+            main_line,
+            cursor: self.cursor,
+            stones: game.as_ref().map_or_else(
+                || vec![vec![None; size.into()]; size.into()],
+                |g| g.board().rows(),
+            ),
+            to_move: game.as_ref().map_or(Color::Black, Game::to_move),
+            last_move: match self.last_move(self.cursor) {
+                Some(Move::Play { point }) => Some(point),
+                _ => None,
+            },
+            ownership: analysis.and_then(|a| a.ownership.clone()),
+            suggestion,
+            summary,
+            nodes,
+            progress: Progress {
+                done: self.main_done,
+                total: self.main_total,
+                running: !self.running.is_empty(),
+            },
+            markup: markup::read(&self.tree.nodes[self.cursor], size),
+            can_undo: self.history.can_undo(ME),
+            can_redo: self.history.can_redo(ME),
+            games: self.others[0]
+                .iter()
+                .chain([&self.tree])
+                .chain(&self.others[1])
+                .map(title)
+                .collect(),
+            game_index: self.others[0].len(),
+        }
+    }
+}

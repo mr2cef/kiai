@@ -81,6 +81,15 @@ impl Edit {
         }
     }
 
+    /// Whether it changes nothing.
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Edit::Set { props, .. } => props.is_empty(),
+            Edit::Group { edits } => edits.iter().all(Edit::is_empty),
+            _ => false,
+        }
+    }
+
     pub fn set(node: usize, id: &str, values: Vec<String>) -> Edit {
         Edit::Set {
             node,

@@ -11,7 +11,7 @@ use coach::{Cue, FeedbackConfig, Grade, Preset};
 use engine::{EngineStatus, KataGo};
 use go_core::Point;
 use models::ModelsInfo;
-use review::{ReviewState, Reviewer};
+use review::{Change, ReviewState, Reviewer};
 use serde::Serialize;
 use session::{Event, EventSink, GameState, NewGame, Session, Timing};
 use setup::{Backend, EngineSettings};
@@ -343,6 +343,45 @@ async fn review_promote(reviewer: State<'_, Reviewer>, node: usize) -> CmdResult
     reviewer.promote(node).await.map_err(err)
 }
 
+/// Every change of the SGF editor.
+#[tauri::command]
+async fn review_change(reviewer: State<'_, Reviewer>, change: Change) -> CmdResult<ReviewState> {
+    reviewer.change(change).await.map_err(err)
+}
+
+#[tauri::command]
+async fn review_undo(reviewer: State<'_, Reviewer>) -> CmdResult<ReviewState> {
+    reviewer.undo().await.map_err(err)
+}
+
+#[tauri::command]
+async fn review_redo(reviewer: State<'_, Reviewer>) -> CmdResult<ReviewState> {
+    reviewer.redo().await.map_err(err)
+}
+
+/// The SGF text of a variation, for the clipboard.
+#[tauri::command]
+async fn review_copy(reviewer: State<'_, Reviewer>, node: usize) -> CmdResult<String> {
+    reviewer.copy(node).await.map_err(err)
+}
+
+/// Starts an empty record.
+#[tauri::command]
+async fn review_new(
+    reviewer: State<'_, Reviewer>,
+    size: u8,
+    komi: f32,
+    visits: u32,
+) -> CmdResult<ReviewState> {
+    reviewer.new_record(size, komi, visits).await.map_err(err)
+}
+
+/// Shows another game of the opened file.
+#[tauri::command]
+async fn review_show_game(reviewer: State<'_, Reviewer>, index: usize) -> CmdResult<ReviewState> {
+    reviewer.show_game(index).await.map_err(err)
+}
+
 #[tauri::command]
 async fn review_save(reviewer: State<'_, Reviewer>, path: String) -> CmdResult<ReviewState> {
     reviewer.save(&path).await.map_err(err)
@@ -672,6 +711,12 @@ pub fn run() {
             review_pass,
             review_delete,
             review_promote,
+            review_change,
+            review_undo,
+            review_redo,
+            review_copy,
+            review_new,
+            review_show_game,
             review_save,
             review_show_file,
             online::online_invite,
