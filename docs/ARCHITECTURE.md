@@ -86,6 +86,10 @@ Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 4
 |---|---|---|---|---|---|---|---|---|---|
 | Points lost per move | 6.7 | 3.6 | 2.6 | 2.0 | 0.4 | 0.16 | 0.42 | 0.03 | 0.02 |
 
+### Resigning
+
+The AI resigns only when its win chance is below 0.5 % (the player's shows as 100 %) and the game is in the endgame, taken as move 200 on 19×19 and in proportion to the number of points on smaller boards (93 on 13×13, 44 on 9×9).
+
 ### Response time
 
 KataGo spends the same effort on every position, so Kiai adds the wait itself (`coach::pacing`, issue #24):

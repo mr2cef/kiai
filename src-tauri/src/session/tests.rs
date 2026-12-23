@@ -1186,6 +1186,44 @@ async fn human_games(size: u8) {
     }
 }
 
+#[test]
+fn the_ai_gives_up_only_in_a_decided_endgame() {
+    use super::turn::gives_up;
+    for (size, endgame) in [(19, 200), (13, 93), (9, 44)] {
+        assert!(!gives_up(endgame - 1, size, 0.0), "{size}: too early");
+        assert!(gives_up(endgame, size, 0.001), "{size}");
+        assert!(!gives_up(endgame, size, 0.01), "{size}: not decided");
+    }
+}
+
+#[tokio::test]
+async fn a_hopeless_ai_plays_on_until_the_endgame() {
+    let engine = FakeEngine::new(|q: &Query| {
+        let mut out = answers(q, 0.0, false);
+        for r in &mut out {
+            r.root_info.winrate = 0.999; // Black's, the human's
+        }
+        Ok(out)
+    });
+    let (s, _) = session(engine, Mode::Off).await;
+    s.new_game(NewGame::default()).await.unwrap();
+    // The fake AI plays E5 and D4, then passes.
+    let mut points = (0..3).flat_map(|y| (0..9).map(move |x| p(x, y)));
+    for _ in 0..22 {
+        s.play(points.next().unwrap()).await.unwrap();
+        settle(&s).await;
+        assert_eq!(s.state().await.unwrap().result, None);
+    }
+    s.play(points.next().unwrap()).await.unwrap();
+    settle(&s).await;
+    assert_eq!(
+        s.state().await.unwrap().result,
+        Some(GameResult::Resign {
+            winner: Color::Black
+        })
+    );
+}
+
 #[tokio::test]
 async fn resign() {
     let (s, _) = session(fake(0.0), Mode::Instant).await;

@@ -4,6 +4,13 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-23
+### Changed
+- KataGo and the human-like opponents give up only in the endgame (from move 200 on 19×19, 93 on 13×13, 44 on 9×9) and only when you win with 100 %. Before, they could resign from move 30.
+
+### Fixed
+- The urgent cue and the heartbeat were almost inaudible on small speakers, because they were so low. In Goban, Temple and Mist the urgent cue is now two strokes of a bell, and all four heartbeats have overtones that such speakers can play.
+
 ## [0.9.0] - 2026-12-23
 ### Changed
 - The review of your game is there at once: it uses what KataGo found out during the game. A move has the same grade in both.
@@ -160,7 +167,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Sounds: 58 CC0 recordings replace the synthesized cues; every cue, the heartbeat and the new stone-placement sound can use any of them (settings list with ▶ preview).
 - Fix: the feedback settings dialog crashed on open. Audio device errors are shown; Linux packages depend on the GStreamer good plugins.
 
-[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/mr2cef/kiai/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/mr2cef/kiai/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/mr2cef/kiai/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/mr2cef/kiai/compare/v0.7.1...v0.8.0

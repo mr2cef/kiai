@@ -44,6 +44,14 @@ after 0.3–3.6 s, so their lead-in is cut to 0.12 s; `temple_mistake` and
 `mist_mistake` sat 2.5 dB under their target and are lifted (limiter at
 −1 dBFS). Run it again after rebuilding the sets.
 
+`audible.py` (2026-12-23) makes the heartbeats and the urgent cues of Goban,
+Temple and Mist audible on small speakers. Nearly all of their energy lay below
+200 Hz, so they measured as loud as the rest but were hardly heard on a laptop.
+The urgent cue is now two strokes of the set's own bell over the old gong (the
+user chose it from three variants), and the heartbeats get overtones.
+`--measure` shows how much of every file is left above 400 Hz. Run it only once
+on lab files.
+
 ## Rebuild
 
 ```bash
@@ -52,6 +60,8 @@ python3 build.py raw out         # the five sets (takes ~10 min)
 python3 stones.py raw out        # the stone takes and the capture
 python3 polish.py ../ui/static/sounds   # audit fixes on the shipped files
 python3 hb.py                    # heartbeats (run from this folder)
+# copy the sets and heartbeats to ../ui/static/sounds by the names above, then:
+python3 audible.py ../ui/static/sounds  # low cues audible on small speakers
 python3 page.py                  # index.html
 ```
 
