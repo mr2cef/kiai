@@ -10,11 +10,12 @@
 //!   (`B[]`, and `B[tt]` on boards up to 19×19), compressed point lists
 //!   (`AB[dd:ff]`), game info and setup stones / handicap.
 //!
-//! Text encoding: a file is read as UTF-8 when it is valid UTF-8 (or says
-//! `CA[UTF-8]`), otherwise as ISO-8859-1, the FF[4] default. Kiai always
-//! writes UTF-8 and says so in `CA`.
+//! Text encoding: a file is read in the encoding its `CA` names. Without
+//! one, it is UTF-8 when it is valid UTF-8, otherwise ISO-8859-1, the FF[4]
+//! default. Files are always written as UTF-8, and `CA` says so.
 
 use crate::{Color, Move, Point, Setup};
+use encoding_rs::{Encoding, UTF_8, WINDOWS_1252};
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -132,14 +133,18 @@ impl SgfTree {
 
 /// Decodes the bytes of an SGF file (see the module docs for the rules).
 pub fn decode(bytes: &[u8]) -> String {
-    let declared_latin1 = charset(bytes).is_some_and(|c| {
-        let c = c.to_ascii_lowercase();
-        c.contains("8859-1") || c.contains("latin1") || c == "latin-1"
-    });
-    match std::str::from_utf8(bytes) {
-        Ok(s) if !declared_latin1 => s.trim_start_matches('\u{feff}').to_string(),
-        _ => bytes.iter().map(|&b| char::from(b)).collect(),
-    }
+    let declared = charset(bytes).and_then(|c| Encoding::for_label(c.as_bytes()));
+    let text = match (declared, std::str::from_utf8(bytes)) {
+        // Programs that write another encoding than they declare mostly
+        // write UTF-8; the declared one must at least fit the bytes.
+        (Some(e), utf8) if e != UTF_8 => match e.decode_without_bom_handling(bytes) {
+            (_, true) if utf8.is_ok() => utf8.unwrap_or_default().into(),
+            (text, _) => text,
+        },
+        (_, Ok(utf8)) => utf8.into(),
+        _ => WINDOWS_1252.decode_without_bom_handling(bytes).0,
+    };
+    text.trim_start_matches('\u{feff}').to_string()
 }
 
 /// The value of the first `CA[...]` in the file, read as ASCII.
@@ -370,11 +375,18 @@ fn write_tree(out: &mut String, tree: &SgfTree, id: usize) {
     out.push_str(")\n");
 }
 
-/// Writes a collection of games as SGF text.
+/// Writes a collection of games as SGF text, to be stored as UTF-8.
 pub fn write(games: &[SgfTree]) -> String {
     let mut out = String::new();
     for g in games {
-        write_tree(&mut out, g, 0);
+        let mut g = g.clone();
+        // The text is UTF-8 now, whatever the file was read as.
+        let root = g.root_mut();
+        match root.props.iter_mut().find(|p| p.id == "CA") {
+            Some(ca) => ca.values = vec!["UTF-8".into()],
+            None => root.set("CA", vec!["UTF-8".into()]),
+        }
+        write_tree(&mut out, &g, 0);
     }
     out
 }
@@ -626,7 +638,7 @@ mod tests {
 
     #[test]
     fn escapes_soft_breaks_and_line_endings() {
-        let t = &parse(b"(;C[a \\] b \\\\ c\\\nd\r\ne]N[x\\:y])").unwrap()[0];
+        let t = &parse(b"(;CA[UTF-8]C[a \\] b \\\\ c\\\nd\r\ne]N[x\\:y])").unwrap()[0];
         assert_eq!(t.root().get("C"), Some("a ] b \\ cd\ne"));
         assert_eq!(t.root().get("N"), Some("x:y"));
         let out = write(std::slice::from_ref(t));
@@ -661,6 +673,32 @@ mod tests {
                 .count(),
             4
         );
+    }
+
+    #[test]
+    fn reads_the_declared_encoding_and_saves_as_utf8() {
+        // 表 ends in a backslash (0x5C) in Shift_JIS.
+        let sjis = b"(;GM[1]CA[Shift_JIS]PB[\x95\x5c]PW[a])";
+        let games = parse(sjis).unwrap();
+        assert_eq!(games[0].root().get("PB"), Some("表"));
+        assert_eq!(games[0].root().get("PW"), Some("a"));
+        let gbk = b"(;CA[GB2312]PB[\xc0\xee])";
+        assert_eq!(parse(gbk).unwrap()[0].root().get("PB"), Some("李"));
+        // Declared, but the bytes are UTF-8.
+        let wrong = "(;CA[GB2312]PB[李昌鎬 9d])".as_bytes();
+        assert_eq!(parse(wrong).unwrap()[0].root().get("PB"), Some("李昌鎬 9d"));
+
+        for bytes in [
+            &sjis[..],
+            b"(;CA[ISO-8859-1]PB[J\xfcrgen])",
+            b"(;PB[J\xfcrgen])",
+        ] {
+            let before = parse(bytes).unwrap();
+            let text = write(&before);
+            let after = parse(text.as_bytes()).unwrap();
+            assert_eq!(after[0].root().get("CA"), Some("UTF-8"));
+            assert_eq!(after[0].root().get("PB"), before[0].root().get("PB"));
+        }
     }
 
     #[test]
@@ -743,7 +781,7 @@ mod tests {
 
     #[test]
     fn long_games_do_not_overflow_the_stack() {
-        let mut s = String::from("(;SZ[19]");
+        let mut s = String::from("(;CA[UTF-8]SZ[19]");
         for i in 0..20_000 {
             s.push_str(if i % 2 == 0 { ";B[]" } else { ";W[]" });
         }
@@ -809,6 +847,20 @@ mod tests {
                     }
                 }
                 let again = parse(write(&games).as_bytes()).map_err(|e| e.to_string())?;
+                // `write` declares its encoding; the rest stays the same.
+                let mut games = games;
+                for g in &mut games {
+                    let ca = g.root().get("CA").is_some();
+                    let root = g.root_mut();
+                    if ca {
+                        root.props
+                            .iter_mut()
+                            .filter(|p| p.id == "CA")
+                            .for_each(|p| p.values = vec!["UTF-8".into()]);
+                    } else {
+                        root.set("CA", vec!["UTF-8".into()]);
+                    }
+                }
                 if again != games {
                     return Err("round trip changed the tree".into());
                 }
