@@ -112,6 +112,7 @@ impl Reviewer {
                 let Some(r) = inner.by_generation(generation) else {
                     return Ok(()); // review replaced
                 };
+                let mut news = Vec::new();
                 for ((n, turn), revision) in part.nodes.iter().zip(&revisions) {
                     let data = &mut r.data[*n];
                     if *turn == resp.turn_number
@@ -119,11 +120,13 @@ impl Reviewer {
                         && data.analysis.is_none()
                     {
                         data.analysis = Some(resp.clone());
+                        news.push(*n);
                     }
                 }
                 if main {
                     r.main_done += 1;
                 }
+                inner.tell_analysis(generation, &news, &resp);
             }
             // Every update sends the whole record: not for each position.
             if shown.elapsed() >= UPDATE_EVERY {

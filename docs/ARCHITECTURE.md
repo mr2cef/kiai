@@ -38,7 +38,7 @@ ui/               # SvelteKit (static adapter) + TS
   src/lib/board/     # SVG board (kaya, stones)
   src/lib/feedback/  # grade labels, cue playback
   src/lib/play/      # side panel of a game, new-game dialog (computer or friend online)
-  src/lib/review/    # review screen, score graph
+  src/lib/review/    # review screen: tools, tree, notes, friends, KataGo
   src/lib/settings/  # the settings dialog (Feedback, Sound, Appearance, Engine, Help)
   src/lib/setup/     # KataGo setup (first-start wizard, engine section, net list)
   src/lib/ui/        # dialog, top bar, icons (UI_STRUCTURE.md)
@@ -96,11 +96,13 @@ KataGo spends the same effort on every position, so Kiai adds the wait itself (`
 ## Review (M3)
 
 - `go_core::sgf` reads and writes SGF. It is pure, like the rest of `go_core`. A file becomes an `SgfTree` (an arena of nodes with properties); the first child is the main line.
-- `src-tauri/src/review.rs` uses that tree as the review tree, so comments, unknown properties and variations survive a save. Next to each node it stores KataGo's analysis of the position after it, with ownership.
+- `src-tauri/src/review/` uses that tree as the review tree, so comments, unknown properties and variations survive a save. Next to each node it stores KataGo's analysis of the position after it, with ownership.
 - Saving never loses data: all games of the file are written back (only the first one is shown), properties change only where KataGo has an analysis, and the new text replaces the old file in one step. Files are read in the encoding their `CA` names (ADR 0010) and written as UTF-8.
 - Analysis runs per line in one query (`analyzeTurns`), and only for positions without an analysis. Opening a game analyses the main line with progress events. A new variation is usually one position.
 - Ratings, the summary and the graph are derived from the analyses when the state is built. The UI renders `ReviewState` (sent as a `review` event) and calls `review_*` commands.
 - The `Reviewer` keeps two reviews, the game on the play screen and one SGF file, and shows one of them (`ReviewState.source`). Opening the review of a running game again appends its new moves, drops moves that were taken back, and keeps the user's variations.
+- Every change is an `Edit` (`go_core::edit`), made from a `Change` the UI sends (`review_change`). `History` turns edits into undo and redo, separately for each author. Free stones or a side to move in the middle of a record start a new KataGo query (`Segment`).
+- A shared review (`review/shared.rs`, ADR 0011) goes through one place, `Reviews::perform`: the host applies the actions of all people and sends out the resulting edits. A guest's copy is the third review, `Source::Shared`.
 - Handicap: `Game::with_setup` / `with_handicap` hold setup stones. KataGo gets them as `initialStones` + `initialPlayer`.
 - Not supported yet: setup stones after the root (`AB`/`AW`/`AE` in later nodes; the line stops there), non-square or other board sizes than 9/13/19.
 

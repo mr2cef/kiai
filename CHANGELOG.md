@@ -3,6 +3,18 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- An SGF editor in Review (#26): place and remove stones, draw signs, letters, numbers, text, arrows and lines, write comments, judge moves and positions, name them, and edit the game info. Everything can be undone and redone.
+- A tree of all variations. Variations can be reordered, made the main line, deleted, copied and pasted, also as SGF text from other programs.
+- Start with an empty board, or open pasted SGF text. Files with several games let you choose the game.
+- Review together: invite up to seven friends with a code. Everybody sees the same position and can move, draw and write. "Try alone" lets you try something without the others, and show it to them afterwards.
+- KataGo's moves on the board, as in KaTrain: every move it looked at, coloured by its quality, with the loss.
+- Leads and losses in the review in points or as win chance.
+- Jump to the next comment or variation, or to a move number.
+
+### Changed
+- The review panel shows all tools at once; KataGo's details fold away at the bottom.
+- Closing the window asks first if there are unsaved changes in Review.
 
 ## [0.7.1] - 2026-12-23
 ### Fixed

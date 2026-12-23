@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Color, Point, RatedMove } from "../types";
+  import type { Color, Markup, Point, RatedMove } from "../types";
   import { gradeColor } from "../theme/prefs.svelte";
   import {
     columnLabels,
@@ -22,8 +22,16 @@
     ownership?: number[] | null;
     /** Review: letters on the points of existing variations. */
     labels?: { point: Point; label: string }[];
-    /** Review: KataGo's suggested move. */
-    hint?: Point | null;
+    /** Review: moves KataGo looked at; without text they are small dots. */
+    candidates?: { point: Point; color: string; text: string; best: boolean }[];
+    /** Review: signs, labels and lines of the position. */
+    markup?: Markup | null;
+    /** Review: where a line starts that is being drawn. */
+    from?: Point | null;
+    /** Review: every point can be clicked, stones too (drawing). */
+    anywhere?: boolean;
+    /** Review: only you see this (trying something alone). */
+    alone?: boolean;
     /** Review: colored rings, e.g. the grade of the move shown. */
     marks?: { point: Point; color: string }[];
     /** Dims the board (e.g. behind the welcome screen). */
@@ -42,7 +50,11 @@
     onplay,
     ownership = null,
     labels = [],
-    hint = null,
+    candidates = [],
+    markup = null,
+    from = null,
+    anywhere = false,
+    alone = false,
     marks = [],
     dim = false,
     ko = [],
@@ -54,6 +66,15 @@
   const uid = $props.id();
   const id = (name: string) => `${uid}-${name}`;
   const url = (name: string) => `url(#${id(name)})`;
+
+  /** Signs around the origin. */
+  const SIGNS = {
+    triangle: "M0,-0.3L0.27,0.17H-0.27Z",
+    square: "M-0.22,-0.22h0.44v0.44h-0.44Z",
+    circle: "M-0.25,0a0.25,0.25 0 1 0 0.5,0a0.25,0.25 0 1 0 -0.5,0",
+    cross: "M-0.2,-0.2l0.4,0.4M0.2,-0.2l-0.4,0.4",
+    selected: "M-0.12,-0.12h0.24v0.24h-0.24Z",
+  };
 
   /** Ownership below this is not drawn (neutral / unclear). */
   const OWNERSHIP_MIN = 0.2;
@@ -97,6 +118,18 @@
       })),
   );
 
+  /** Signs are drawn dark on wood and white stones, light on black ones. */
+  const ink = (p: Point) =>
+    stones[p.y]?.[p.x] === "black" ? "#f4efe4" : "#1b1207";
+
+  /** The head of an arrow that ends at `to`. */
+  function head(from: Point, to: Point): string {
+    const a = Math.atan2(to.y - from.y, to.x - from.x);
+    const side = (d: number) =>
+      `L${to.x - 0.4 * Math.cos(a + d)},${to.y - 0.4 * Math.sin(a + d)}`;
+    return `M${to.x},${to.y}${side(0.5)}M${to.x},${to.y}${side(-0.5)}`;
+  }
+
   function toPoint(e: PointerEvent): Point | null {
     const svg = e.currentTarget as SVGSVGElement;
     const rect = svg.getBoundingClientRect();
@@ -113,11 +146,12 @@
 
   function click(e: PointerEvent) {
     const p = toPoint(e);
-    if (p && ghost && stones[p.y][p.x] == null && !isKo(p)) onplay(p);
+    if (!p) return;
+    if (anywhere || (ghost && stones[p.y][p.x] == null && !isKo(p))) onplay(p);
   }
 </script>
 
-<div class="wrap" class:dim>
+<div class="wrap" class:dim class:alone>
   <svg
     viewBox={`${-pad} ${-pad} ${span} ${span}`}
     role="grid"
@@ -126,7 +160,7 @@
     onpointermove={move}
     onpointerleave={() => (hover = null)}
     onpointerup={click}
-    class:interactive={ghost !== null}
+    class:interactive={ghost !== null || anywhere}
   >
     <defs>
       <!-- kaya: warm golden wood with a fine, straight grain -->
@@ -355,12 +389,30 @@
       />
     {/each}
 
-    {#if hint && !stones[hint.y]?.[hint.x]}
-      <g class="hint" pointer-events="none">
-        <circle cx={hint.x} cy={hint.y} r={R - 0.04} />
-        <circle cx={hint.x} cy={hint.y} r="0.09" class="core" />
-      </g>
-    {/if}
+    {#each candidates as c (`c${c.point.x},${c.point.y}`)}
+      <circle
+        cx={c.point.x}
+        cy={c.point.y}
+        r={c.text ? 0.44 : 0.16}
+        fill={c.color}
+        opacity={c.text ? 0.94 : 0.65}
+        pointer-events="none"
+      />
+      {#if c.best}
+        <circle
+          cx={c.point.x}
+          cy={c.point.y}
+          r="0.46"
+          class="best"
+          pointer-events="none"
+        />
+      {/if}
+      {#if c.text}
+        <text x={c.point.x} y={c.point.y + 0.12} class="candidate"
+          >{c.text}</text
+        >
+      {/if}
+    {/each}
 
     {#each labels as l (`l${l.point.x},${l.point.y}`)}
       {#if !stones[l.point.y]?.[l.point.x]}
@@ -405,6 +457,52 @@
       />
     {/if}
 
+    {#if markup}
+      <g pointer-events="none" class="markup">
+        {#each [{ ps: markup.blackTerritory, f: "#16120d" }, { ps: markup.whiteTerritory, f: "#fbf8f1" }] as t (t.f)}
+          {#each t.ps as p (`${p.x},${p.y}`)}
+            <rect
+              x={p.x - 0.18}
+              y={p.y - 0.18}
+              width="0.36"
+              height="0.36"
+              fill={t.f}
+            />
+          {/each}
+        {/each}
+        {#each markup.links as l, i (i)}
+          <path
+            class="link"
+            d={`M${l.from.x},${l.from.y}L${l.to.x},${l.to.y}${l.arrow ? head(l.from, l.to) : ""}`}
+          />
+        {/each}
+        {#each markup.labels as l (`${l.point.x},${l.point.y}`)}
+          {#if !stones[l.point.y]?.[l.point.x]}
+            <circle cx={l.point.x} cy={l.point.y} r="0.38" fill={url("wood")} />
+          {/if}
+          {@const s = l.text.length > 2 ? 0.34 : 0.52}
+          <text
+            x={l.point.x}
+            y={l.point.y + s * 0.36}
+            font-size={s}
+            class="text"
+            fill={ink(l.point)}>{l.text}</text
+          >
+        {/each}
+        {#each markup.marks as m (`${m.point.x},${m.point.y}${m.mark}`)}
+          <path
+            class="sign"
+            transform={`translate(${m.point.x} ${m.point.y})`}
+            d={SIGNS[m.mark]}
+            stroke={ink(m.point)}
+          />
+        {/each}
+      </g>
+    {/if}
+    {#if from}
+      <circle cx={from.x} cy={from.y} r="0.3" class="link" />
+    {/if}
+
     {#each ko as p (`k${p.x},${p.y}`)}
       <rect
         x={p.x - 0.17}
@@ -447,6 +545,10 @@
   /* Before a game: the empty board, slightly faded, not a grey slab. */
   .wrap.dim {
     opacity: 0.55;
+  }
+  .wrap.alone {
+    outline: 2px dashed var(--accent);
+    outline-offset: 6px;
   }
   svg {
     width: 100%;
@@ -495,14 +597,35 @@
       transform: scale(1.12);
     }
   }
-  .hint circle {
-    fill: color-mix(in srgb, var(--grade-brilliant, #7cc0e8) 22%, transparent);
-    stroke: var(--grade-brilliant, #7cc0e8);
-    stroke-width: 0.045;
+  .candidate {
+    font-family: var(--font);
+    font-size: 0.33px;
+    font-weight: 650;
+    fill: #14100a;
+    text-anchor: middle;
+    pointer-events: none;
   }
-  .hint .core {
-    fill: var(--grade-brilliant, #7cc0e8);
-    stroke: none;
+  .best {
+    fill: none;
+    stroke: #14100a;
+    stroke-width: 0.05;
+  }
+  .markup .text {
+    font-family: var(--font);
+    font-weight: 650;
+    text-anchor: middle;
+  }
+  .sign {
+    fill: none;
+    stroke-width: 0.075;
+    stroke-linejoin: round;
+  }
+  .link {
+    fill: none;
+    stroke: #1c5e74;
+    stroke-width: 0.1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .label-bg {
     pointer-events: none;

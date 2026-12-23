@@ -107,6 +107,25 @@ impl SgfTree {
         node < self.nodes.len() && self.path_to(node)[0] == 0
     }
 
+    /// Whether the links between the nodes fit together, for a tree from
+    /// elsewhere.
+    pub fn is_consistent(&self) -> bool {
+        let n = self.nodes.len();
+        n > 0
+            && self.nodes[0].parent.is_none()
+            && self.nodes.iter().enumerate().all(|(id, node)| {
+                let children = &node.children;
+                children.iter().enumerate().all(|(i, &c)| {
+                    c > id
+                        && c < n
+                        && self.nodes[c].parent == Some(id)
+                        && !children[..i].contains(&c)
+                }) && node
+                    .parent
+                    .is_none_or(|p| p < id && self.nodes[p].children.contains(&id))
+            })
+    }
+
     /// The node and everything after it, parents first.
     pub fn subtree(&self, node: usize) -> Vec<usize> {
         let mut out = vec![node];
@@ -223,7 +242,8 @@ impl SgfTree {
                 index,
             } => {
                 self.attached(*parent)?;
-                let detached = *node > 0
+                // Parents come before their children, always.
+                let detached = *node > *parent
                     && self
                         .nodes
                         .get(*node)
@@ -555,6 +575,20 @@ mod tests {
             Err(EditError::NoNode),
             "a loop"
         );
+    }
+
+    #[test]
+    fn broken_trees_are_noticed() {
+        let mut t = tree(T);
+        assert!(t.is_consistent());
+        t.apply(&Edit::Remove { node: 2 }).unwrap();
+        assert!(t.is_consistent());
+        let mut bad = t.clone();
+        bad.nodes[4].parent = Some(3);
+        assert!(!bad.is_consistent());
+        t.nodes[1].children.push(99);
+        assert!(!t.is_consistent());
+        assert!(!SgfTree { nodes: vec![] }.is_consistent());
     }
 
     #[test]

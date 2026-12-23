@@ -1,7 +1,7 @@
 <script lang="ts">
   // Black's score lead along the current line. Click to jump to a move.
   import type { NodeView } from "../types";
-  import { gradeColor } from "../theme/prefs.svelte";
+  import { gradeColor, prefs } from "../theme/prefs.svelte";
   import { gradeIndex, graphPoints, nodeAtX } from "./nav";
 
   type Props = {
@@ -17,7 +17,7 @@
   /** Moves rated this grade or worse get a dot on the graph. */
   const DOT_FROM = gradeIndex("inaccuracy");
 
-  let graph = $derived(graphPoints(nodes, line, W, H));
+  let graph = $derived(graphPoints(nodes, line, W, H, 10, prefs.unit));
   let path = $derived(
     graph.points.map((p, i) => `${i ? "L" : "M"}${p.x},${p.y}`).join(" "),
   );
@@ -72,7 +72,8 @@
 </svg>
 <p class="scale">
   <span>Black ahead ↑</span><span class="num"
-    >±{Math.round(graph.scale)} points</span
+    >±{Math.round(graph.scale)}
+    {prefs.unit === "points" ? "points" : "%"}</span
   ><span>↓ White ahead</span>
 </p>
 

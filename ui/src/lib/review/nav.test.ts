@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { Grade, NodeView } from "../types";
 import {
+  atMove,
+  branch,
   findMistake,
+  findStop,
   formatLead,
   graphPoints,
+  lossInWords,
   nodeAtX,
+  shortLoss,
   step,
   variationLabels,
 } from "./nav";
@@ -41,6 +46,10 @@ function node(
     scoreLead: lead,
     winrate: 0.5,
     comment: null,
+    name: null,
+    moveNote: null,
+    positionNote: null,
+    hotspot: false,
   };
 }
 
@@ -92,8 +101,47 @@ describe("review navigation", () => {
     expect(nodeAtX(line, 999, 100)).toBe(4);
   });
 
-  it("formats leads", () => {
-    expect(formatLead(3.46)).toBe("B+3.5");
-    expect(formatLead(-0.5)).toBe("W+0.5");
+  it("shows leads and losses in points or percent", () => {
+    const n = { ...nodes[1], scoreLead: -3.46, winrate: 0.39 };
+    expect(formatLead(n, "points")).toBe("White +3.5");
+    expect(formatLead(n, "percent")).toBe("White 61%");
+    expect(formatLead(nodes[4], "points")).toBeNull();
+    expect(shortLoss(1.44, 0.08, "points")).toBe("−1.4");
+    expect(shortLoss(1.44, 0.08, "percent")).toBe("−8%");
+    expect(shortLoss(0.01, 0.004, "points")).toBe("0");
+    expect(shortLoss(0.01, 0.004, "percent")).toBe("0");
+    const rating = { ...nodes[2].rating!, winrateDelta: -0.12 };
+    expect(lossInWords(rating, "points")).toBe("1.0 points lost");
+    expect(lossInWords(rating, "percent")).toBe("12% win chance lost");
+    expect(lossInWords({ ...rating, pointLoss: 0 }, "percent")).toContain("No");
+    const { points, scale } = graphPoints(
+      [{ ...n, id: 0 }],
+      [0],
+      100,
+      50,
+      10,
+      "percent",
+    );
+    expect(scale).toBe(50);
+    expect(points[0].y).toBeCloseTo(30.5);
+  });
+
+  it("jumps to comments, variations and move numbers", () => {
+    const list = nodes.map((n) =>
+      n.id === 3 ? { ...n, comment: "Look", children: [4, 5] } : n,
+    );
+    expect(findStop(list, line, 0, 1, "comment", null)).toBe(3);
+    expect(findStop(list, line, 4, -1, "variation", null)).toBe(3);
+    expect(findStop(list, line, 0, 1, "mistake", "black")).toBe(3);
+    expect(findStop(list, line, 3, 1, "comment", null)).toBeNull();
+    expect(atMove(list, line, 2)).toBe(2);
+    expect(atMove(list, line, 9)).toBeNull();
+  });
+
+  it("knows which variation a move belongs to", () => {
+    expect(branch(nodes, 0)).toBeNull();
+    expect(branch(nodes, 3)).toEqual({ node: 1, index: 0 });
+    const five = nodes.map((n) => (n.id === 5 ? { ...n, parent: 0 } : n));
+    expect(branch(five, 5)).toEqual({ node: 5, index: 1 });
   });
 });

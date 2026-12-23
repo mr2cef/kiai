@@ -1,6 +1,7 @@
 <script lang="ts">
   // Kiai's two places, Play and Review, with the same bar on top. What goes
   // where: docs/UI_STRUCTURE.md.
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount } from "svelte";
   import {
     api,
@@ -10,7 +11,12 @@
     pickSgfToSave,
     pickSoundFile,
   } from "$lib/api";
+  import InfoDialog from "$lib/review/InfoDialog.svelte";
+  import NumberDialog from "$lib/review/NumberDialog.svelte";
+  import OpenDialog from "$lib/review/OpenDialog.svelte";
   import Review from "$lib/review/Review.svelte";
+  import TogetherDialog from "$lib/review/TogetherDialog.svelte";
+  import { atMove } from "$lib/review/nav";
   import Settings, { type Tab } from "$lib/settings/Settings.svelte";
   import Setup from "$lib/setup/Setup.svelte";
   import Board from "$lib/board/Board.svelte";
@@ -40,6 +46,7 @@
     NewGame,
     Point,
     RatedMove,
+    ReviewSource,
     ReviewState,
     SetupInfo,
   } from "$lib/types";
@@ -80,11 +87,22 @@
   let opponent = $derived(picked ?? defaultOpponent(!!humanNet?.installed));
   let newGameOpen = $state(false);
   let confirmResign = $state(false);
-  /** Opening another file would lose the variations in this one. */
-  let confirmOpen = $state(false);
+  /** What to open once the user gives up the changes to this record. */
+  let confirmOpen = $state<(() => void) | null>(null);
+  /** The window is being closed with unsaved changes. */
+  let confirmClose = $state(false);
+  const appWindow = getCurrentWindow();
+  let reviewDialog = $state<"open" | "together" | "info" | "number" | null>(
+    null,
+  );
   /** A dialog has the keyboard: screen shortcuts stay quiet. */
   let dialogOpen = $derived(
-    settingsOpen || newGameOpen || confirmOpen || setupRequired,
+    settingsOpen ||
+      newGameOpen ||
+      !!confirmOpen ||
+      confirmClose ||
+      !!reviewDialog ||
+      setupRequired,
   );
 
   let ready = $derived(engine?.status === "ready");
@@ -190,7 +208,15 @@
 
   onMount(() => {
     onAudioError(showError);
-    const unlisten = [onGameEvent(handle), onEngineInfo(engineChanged)];
+    const unlisten = [
+      onGameEvent(handle),
+      onEngineInfo(engineChanged),
+      appWindow.onCloseRequested((e) => {
+        if (!review || !Object.values(review.unsaved).some(Boolean)) return;
+        e.preventDefault();
+        confirmClose = true;
+      }),
+    ];
     api.appInfo().then((i) => (info = i), showError);
     api.engineInfo().then((i) => i && (engine = i), showError);
     api.setupInfo().then((s) => (setup = s), showError);
@@ -274,11 +300,14 @@
   }
   const reviewGame = () =>
     showReview(() => api.reviewCurrentGame(prefs.visits));
-  const reviewFile = () => showReview(api.reviewShowFile);
+  function showSource(s: ReviewSource) {
+    if (s === "game") return reviewGame();
+    return showReview(s === "file" ? api.reviewShowFile : api.reviewShowShared);
+  }
 
   /** The Review tab: what was shown last, or that there is nothing yet. */
   function toReview() {
-    if (review?.source === "file") return reviewFile();
+    if (review && review.source !== "game") return showSource(review.source);
     if (game) return reviewGame();
     mode = "review";
     setHeartbeat(null);
@@ -291,23 +320,34 @@
     if (started && mode === "review" && review) toReview();
   }
 
-  function openSgf() {
-    if (review?.unsaved.file) confirmOpen = true;
-    else chooseSgf();
+  /** Opens a record, unless the user wants to keep changes to this one. */
+  function replaceFile(open: () => void) {
+    reviewDialog = null;
+    if (review?.unsaved.file) confirmOpen = open;
+    else open();
   }
-
-  async function chooseSgf() {
-    confirmOpen = false;
-    const path = await pickSgfToOpen();
-    if (!path) return;
-    await showReview(async () => {
-      const { review: r, games } = await api.reviewOpen(path, prefs.visits);
-      if (games > 1)
-        showError(
-          `The file holds ${games} games; showing the first. Saving keeps all of them.`,
-        );
-      return r;
+  const openSgf = () =>
+    replaceFile(async () => {
+      const path = await pickSgfToOpen();
+      if (path) await openRecord(() => api.reviewOpen(path, prefs.visits));
     });
+  const openText = (text: string) =>
+    replaceFile(() => openRecord(() => api.reviewOpenText(text, prefs.visits)));
+  const openEmpty = (size: number) =>
+    replaceFile(() =>
+      showReview(() => api.reviewNew(size, EVEN_KOMI, prefs.visits)),
+    );
+
+  const openRecord = (
+    open: () => Promise<{ review: ReviewState; games: number }>,
+  ) => showReview(async () => (await open()).review);
+
+  async function goToMove(n: number) {
+    reviewDialog = null;
+    if (!review) return;
+    const id = atMove(review.nodes, review.line, n);
+    if (id === null) return showError(`This line has no move ${n}.`);
+    await showReview(() => api.reviewGoto(id));
   }
 
   /** Saves what is on the board: the review shown, or the game so far. */
@@ -399,13 +439,12 @@
       onerror={showError}
       paused={dialogOpen}
       {bar}
-      onopen={openSgf}
       onsave={saveSgf}
+      ondialog={(d) => (reviewDialog = d)}
       file={baseName}
       hasGame={!!game}
       {running}
-      ongame={reviewGame}
-      onfile={reviewFile}
+      onsource={showSource}
     />
   {:else}
     <section class="stage">
@@ -452,9 +491,12 @@
           <h2>Nothing to review yet</h2>
           <p class="muted">
             Your game appears here as soon as you start one. You can also open a
-            game record.
+            game record, or join a friend's review.
           </p>
-          <button class="primary" onclick={openSgf}>Open SGF…</button>
+          <button class="primary" onclick={() => (reviewDialog = "open")}
+            >Open…</button
+          >
+          <button onclick={() => (reviewDialog = "together")}>Together…</button>
         </div>
       {:else if game}
         <GamePanel
@@ -508,19 +550,78 @@
       onclose={() => (newGameOpen = false)}
     />
   {/if}
+  {#if reviewDialog === "open"}
+    <OpenDialog
+      sizes={info?.boardSizes ?? [9, 13, 19]}
+      onfile={openSgf}
+      ontext={openText}
+      onempty={openEmpty}
+      onclose={() => (reviewDialog = null)}
+    />
+  {:else if reviewDialog === "together"}
+    <TogetherDialog
+      {review}
+      onupdate={(r) => (review = r)}
+      onjoined={(r) => {
+        review = r;
+        mode = "review";
+        setHeartbeat(null);
+        reviewDialog = null;
+      }}
+      onerror={showError}
+      onclose={() => (reviewDialog = null)}
+    />
+  {:else if reviewDialog === "info" && review}
+    <InfoDialog
+      {review}
+      onsave={(values) =>
+        showReview(() => api.reviewChange({ type: "info", values }))}
+      onclose={() => (reviewDialog = null)}
+    />
+  {:else if reviewDialog === "number" && review}
+    <NumberDialog
+      last={review.nodes[review.line[review.line.length - 1]].moveNumber}
+      ongo={goToMove}
+      onclose={() => (reviewDialog = null)}
+    />
+  {/if}
   {#if confirmOpen}
     <Dialog
       title="Open another file?"
       width={400}
-      onclose={() => (confirmOpen = false)}
+      onclose={() => (confirmOpen = null)}
     >
       <p>
         Your changes to {baseName ?? "this game record"} are not saved and will be
         lost.
       </p>
       <div class="confirm">
-        <button class="danger" onclick={chooseSgf}>Open without saving</button>
-        <button class="quiet" onclick={() => (confirmOpen = false)}
+        <button
+          class="danger"
+          onclick={() => {
+            const open = confirmOpen;
+            confirmOpen = null;
+            open?.();
+          }}>Open without saving</button
+        >
+        <button class="quiet" onclick={() => (confirmOpen = null)}
+          >Cancel</button
+        >
+      </div>
+    </Dialog>
+  {/if}
+  {#if confirmClose}
+    <Dialog
+      title="Close Kiai?"
+      width={400}
+      onclose={() => (confirmClose = false)}
+    >
+      <p>Your changes in Review are not saved and will be lost.</p>
+      <div class="confirm">
+        <button class="danger" onclick={() => appWindow.destroy()}
+          >Close without saving</button
+        >
+        <button class="quiet" onclick={() => (confirmClose = false)}
           >Cancel</button
         >
       </div>
@@ -548,7 +649,7 @@
   main {
     height: 100vh;
     display: grid;
-    grid-template-columns: 1fr 340px;
+    grid-template-columns: 1fr 360px;
     background: var(--bg);
   }
   .stage {

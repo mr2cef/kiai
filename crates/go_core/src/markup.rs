@@ -73,10 +73,12 @@ pub struct Markup {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MoveNote {
+    VeryGood,
     Good,
     Interesting,
     Doubtful,
     Bad,
+    VeryBad,
 }
 
 /// Who the position is good for.
@@ -89,17 +91,20 @@ pub enum PositionNote {
     Unclear,
 }
 
-const MOVE_NOTES: [(MoveNote, &str); 4] = [
-    (MoveNote::Good, "TE"),
-    (MoveNote::Interesting, "IT"),
-    (MoveNote::Doubtful, "DO"),
-    (MoveNote::Bad, "BM"),
+/// Property and value: `2` means "very"; DO and IT take none.
+const MOVE_NOTES: [(MoveNote, &str, &str); 6] = [
+    (MoveNote::VeryGood, "TE", "2"),
+    (MoveNote::Good, "TE", "1"),
+    (MoveNote::Interesting, "IT", ""),
+    (MoveNote::Doubtful, "DO", ""),
+    (MoveNote::VeryBad, "BM", "2"),
+    (MoveNote::Bad, "BM", "1"),
 ];
-const POSITION_NOTES: [(PositionNote, &str); 4] = [
-    (PositionNote::Black, "GB"),
-    (PositionNote::White, "GW"),
-    (PositionNote::Even, "DM"),
-    (PositionNote::Unclear, "UC"),
+const POSITION_NOTES: [(PositionNote, &str, &str); 4] = [
+    (PositionNote::Black, "GB", "1"),
+    (PositionNote::White, "GW", "1"),
+    (PositionNote::Even, "DM", "1"),
+    (PositionNote::Unclear, "UC", "1"),
 ];
 
 /// Everything `clear` removes.
@@ -168,8 +173,10 @@ fn has(node: &SgfNode, id: &str) -> bool {
     !node.values(id).is_empty()
 }
 
-fn note<T: Copy>(node: &SgfNode, all: &[(T, &str)]) -> Option<T> {
-    all.iter().find(|(_, id)| has(node, id)).map(|(n, _)| *n)
+fn note<T: Copy>(node: &SgfNode, all: &[(T, &str, &str)]) -> Option<T> {
+    all.iter()
+        .find(|(_, id, value)| has(node, id) && (*value != "2" || node.get(id) == Some("2")))
+        .map(|(n, ..)| *n)
 }
 
 /// Collects the properties of an edit, leaving out what stays the same.
@@ -330,20 +337,22 @@ pub fn set_position_note(tree: &SgfTree, node: usize, note: Option<PositionNote>
 fn set_note<T: Copy + PartialEq>(
     tree: &SgfTree,
     node: usize,
-    note: Option<T>,
-    all: &[(T, &str)],
+    to: Option<T>,
+    all: &[(T, &str, &str)],
 ) -> Edit {
     let mut c = Change::new(tree, node);
-    for (n, id) in all {
-        if note == Some(*n) {
-            // Keeps `TE[2]` ("very good") of other programs.
-            if !has(c.node, id) {
-                // DO and IT take no value, the others "1" for "normal".
-                let v = if matches!(*id, "DO" | "IT") { "" } else { "1" };
-                c.set(id, vec![v.into()]);
+    if note(c.node, all) == to {
+        return c.done();
+    }
+    let new = all.iter().find(|(n, ..)| Some(*n) == to);
+    for (_, id, _) in all {
+        match new {
+            Some((_, new_id, value)) if new_id == id => {
+                if c.props.iter().all(|p| p.id != *id) {
+                    c.set(id, vec![value.to_string()]);
+                }
             }
-        } else {
-            c.set(id, vec![]);
+            _ => c.set(id, vec![]),
         }
     }
     c.done()
@@ -525,7 +534,7 @@ mod tests {
     #[test]
     fn notes_replace_each_other() {
         let mut t = tree("(;SZ[9]TE[2])");
-        let same = set_move_note(&t, 0, Some(MoveNote::Good));
+        let same = set_move_note(&t, 0, Some(MoveNote::VeryGood));
         assert_eq!(
             same,
             Edit::Set {
@@ -533,6 +542,17 @@ mod tests {
                 props: vec![]
             }
         );
+        for (note, id, value) in [
+            (MoveNote::Good, "TE", "1"),
+            (MoveNote::VeryGood, "TE", "2"),
+            (MoveNote::VeryBad, "BM", "2"),
+            (MoveNote::Bad, "BM", "1"),
+        ] {
+            t.apply(&set_move_note(&t, 0, Some(note))).unwrap();
+            assert_eq!(move_note(t.root()), Some(note));
+            assert_eq!(t.root().values(id), [value]);
+        }
+        assert!(t.root().values("TE").is_empty());
         t.apply(&set_move_note(&t, 0, Some(MoveNote::Interesting)))
             .unwrap();
         assert_eq!(move_note(t.root()), Some(MoveNote::Interesting));

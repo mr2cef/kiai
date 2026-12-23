@@ -311,7 +311,7 @@ pub(super) fn to_text(tree: &SgfTree, node: usize) -> String {
 /// holds a position.
 fn paste(parent: usize, text: &str, size: u8) -> Result<Edit, ReviewError> {
     let mut tree = sgf::parse(text.as_bytes())
-        .map_err(|_| ReviewError::Other("the clipboard holds no SGF".into()))?
+        .map_err(|_| ReviewError::Other("this text is not SGF".into()))?
         .swap_remove(0);
     if tree.root().get("SZ").is_some() && sgf::board_size(tree.root())? != size {
         return Err(ReviewError::Other(
