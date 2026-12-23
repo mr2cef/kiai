@@ -1,0 +1,25 @@
+name: Retry
+
+# GitHub often has no free macOS machine and fails the job after 15 minutes.
+# This starts such jobs again. It never repeats a real failure.
+on:
+  workflow_run:
+    workflows: [macOS, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      # Always the default branch, never the code of the failed run.
+      - uses: actions/checkout@v7
+      - run: scripts/retry-lost-runners.sh "$GITHUB_REPOSITORY" "$RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
