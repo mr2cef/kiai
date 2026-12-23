@@ -19,6 +19,8 @@ use go_core::sgf::{self, GameInfo, SgfTree};
 use go_core::{Color, Game, Move, Point, Setup, from_gtp, to_gtp};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::io::Write;
+use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -161,6 +163,9 @@ struct NodeData {
 
 struct Review {
     tree: SgfTree,
+    /// The other games of the file, before and after this one. They are not
+    /// shown, but saving writes them back.
+    others: [Vec<SgfTree>; 2],
     data: Vec<NodeData>,
     info: GameInfo,
     setup: Setup,
@@ -232,6 +237,7 @@ impl Review {
         let data = vec![NodeData::default(); tree.nodes.len()];
         Ok(Review {
             tree,
+            others: Default::default(),
             data,
             info,
             setup,
@@ -497,44 +503,62 @@ impl Review {
     }
 
     /// Writes ratings into the tree (`C`, `V`, private `KG`/`KL`) and
-    /// returns the SGF text.
+    /// returns the text of the whole file. What KataGo has not analysed keeps
+    /// what the file says, e.g. the values of another program.
     fn write_sgf(&mut self, cfg: &FeedbackConfig) -> String {
         for id in 0..self.tree.nodes.len() {
+            let Some(analysis) = &self.data[id].analysis else {
+                continue;
+            };
+            let lead = analysis.root_info.score_lead;
             let rating = self.rating(cfg, id);
-            let lead = self.data[id]
-                .analysis
-                .as_ref()
-                .map(|a| a.root_info.score_lead);
             let user = self.user_comment(id);
             let node = &mut self.tree.nodes[id];
-            let generated = rating.as_ref().map(|r| generated_comment(r, lead));
-            let comment = match (user, generated) {
-                (Some(u), Some(g)) => vec![format!("{u}\n\n{g}")],
-                (Some(u), None) => vec![u],
-                (None, Some(g)) => vec![g],
-                (None, None) => vec![],
-            };
-            node.set("C", comment);
-            node.set("V", lead.map(|l| format!("{l:.1}")).into_iter().collect());
-            node.set(
-                "KG",
-                rating
-                    .as_ref()
-                    .map(|r| r.grade.name().to_string())
-                    .into_iter()
-                    .collect(),
-            );
-            node.set(
-                "KL",
-                rating
-                    .as_ref()
-                    .map(|r| format!("{:.2}", r.point_loss))
-                    .into_iter()
-                    .collect(),
-            );
+            node.set("V", vec![format!("{lead:.1}")]);
+            if let Some(r) = rating {
+                let generated = generated_comment(&r, Some(lead));
+                let comment = match user {
+                    Some(u) => format!("{u}\n\n{generated}"),
+                    None => generated,
+                };
+                node.set("C", vec![comment]);
+                node.set("KG", vec![r.grade.name().to_string()]);
+                node.set("KL", vec![format!("{:.2}", r.point_loss)]);
+            }
         }
-        sgf::write(std::slice::from_ref(&self.tree))
+        let [before, after] = &self.others;
+        let mut text = sgf::write(before);
+        text.push_str(&sgf::write(std::slice::from_ref(&self.tree)));
+        text.push_str(&sgf::write(after));
+        text
     }
+}
+
+/// Replaces `path` in one step, so a crash or a full disk while writing
+/// leaves the old file as it was.
+fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
+    // A link stays a link: its target is replaced.
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.part", std::process::id()));
+    let part = path.with_file_name(name);
+    let written = (|| {
+        let mut f = std::fs::File::create(&part)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        if let Ok(old) = std::fs::metadata(&path) {
+            if old.permissions().readonly() {
+                return Err(std::io::ErrorKind::PermissionDenied.into());
+            }
+            f.set_permissions(old.permissions())?;
+        }
+        drop(f);
+        std::fs::rename(&part, &path)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    written
 }
 
 /// The file's own comment without Kiai's generated block.
@@ -668,7 +692,8 @@ impl Reviewer {
 
     /// Starts reviewing `tree` as a file (replacing the last one) and
     /// analyses its main line.
-    pub async fn open(
+    #[cfg(test)]
+    async fn open(
         &self,
         tree: SgfTree,
         human: Option<Color>,
@@ -776,12 +801,11 @@ impl Reviewer {
         let bytes = std::fs::read(path).map_err(|e| ReviewError::Other(format!("{path}: {e}")))?;
         let mut games = sgf::parse(&bytes)?;
         let count = games.len();
-        let tree = games.swap_remove(0);
-        Ok((
-            self.open(tree, None, Some(path.to_string()), visits)
-                .await?,
-            count,
-        ))
+        let after = games.split_off(1);
+        let tree = games.remove(0);
+        let mut review = Review::new(tree, None, Some(path.to_string()), visits)?;
+        review.others = [games, after];
+        Ok((self.put(review, Source::File).await?, count))
     }
 
     pub async fn save(&self, path: &str) -> Result<ReviewState, ReviewError> {
@@ -790,7 +814,8 @@ impl Reviewer {
             let mut inner = self.inner.lock().await;
             let r = inner.active_mut().ok_or(ReviewError::NoReview)?;
             let text = r.write_sgf(&cfg);
-            std::fs::write(path, text).map_err(|e| ReviewError::Other(format!("{path}: {e}")))?;
+            write_file(Path::new(path), &text)
+                .map_err(|e| ReviewError::Other(format!("{path}: {e}")))?;
             r.file = Some(path.to_string());
             r.unsaved = false;
         }
@@ -1191,6 +1216,82 @@ mod tests {
         assert_eq!(n, 1);
         assert_eq!(s.nodes[s.main_line[2]].comment.as_deref(), Some("Ouch"));
         assert_eq!(s.nodes[s.main_line[1]].comment, None);
+    }
+
+    /// A new empty directory for a test.
+    fn test_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("kiai-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[tokio::test]
+    async fn saving_keeps_the_other_games_of_the_file() {
+        let (r, _) = reviewer(fake()).await;
+        let path = test_dir("games").join("g.sgf");
+        std::fs::write(
+            &path,
+            "(;SZ[9]PB[One];B[ee])(;SZ[13]PB[Two];B[aa](;W[bb])(;W[cc]))(;SZ[8:5]PB[Three])",
+        )
+        .unwrap();
+        let (_, n) = r.open_file(path.to_str().unwrap(), 50).await.unwrap();
+        assert_eq!(n, 3);
+        done(&r).await;
+        r.save(path.to_str().unwrap()).await.unwrap();
+        let games = sgf::parse(&std::fs::read(&path).unwrap()).unwrap();
+        let names: Vec<_> = games.iter().map(|g| g.root().get("PB").unwrap()).collect();
+        assert_eq!(names, ["One", "Two", "Three"]);
+        assert_eq!(games[1].nodes.len(), 4, "variations kept");
+        assert_eq!(games[2].root().get("SZ"), Some("8:5"));
+    }
+
+    #[tokio::test]
+    async fn saving_without_an_analysis_changes_no_values() {
+        let (r, _) = reviewer(fake()).await;
+        // An illegal move: KataGo never sees the nodes from there on.
+        let text = b"(;SZ[9];B[ee];W[ee]V[3.2]KG[good]KL[1.00]C[Hm\n\n[Kiai\\] W E5: Good])";
+        r.open(sgf::parse(text).unwrap().remove(0), None, None, 50)
+            .await
+            .unwrap();
+        done(&r).await;
+        let path = test_dir("values").join("g.sgf");
+        r.save(path.to_str().unwrap()).await.unwrap();
+        let t = sgf::parse(&std::fs::read(&path).unwrap())
+            .unwrap()
+            .remove(0);
+        assert!(t.nodes[1].get("V").is_some(), "analysed");
+        assert_eq!(t.nodes[2].get("V"), Some("3.2"));
+        assert_eq!(t.nodes[2].get("KG"), Some("good"));
+        assert_eq!(t.nodes[2].get("KL"), Some("1.00"));
+        assert_eq!(t.nodes[2].get("C"), Some("Hm\n\n[Kiai] W E5: Good"));
+    }
+
+    #[test]
+    fn a_failed_save_leaves_the_old_file() {
+        let dir = test_dir("atomic");
+        let path = dir.join("g.sgf");
+        write_file(&path, "one").unwrap();
+        write_file(&path, "two").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"two");
+        let mut ro = std::fs::metadata(&path).unwrap().permissions();
+        ro.set_readonly(true);
+        std::fs::set_permissions(&path, ro).unwrap();
+        assert!(write_file(&path, "three").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"two");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no leftovers");
+        assert!(write_file(&dir.join("no/such.sgf"), "x").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_follows_a_link() {
+        let dir = test_dir("link");
+        std::fs::write(dir.join("real.sgf"), "old").unwrap();
+        std::os::unix::fs::symlink(dir.join("real.sgf"), dir.join("g.sgf")).unwrap();
+        write_file(&dir.join("g.sgf"), "new").unwrap();
+        assert_eq!(std::fs::read(dir.join("real.sgf")).unwrap(), b"new");
+        assert!(dir.join("g.sgf").is_symlink());
     }
 
     #[tokio::test]

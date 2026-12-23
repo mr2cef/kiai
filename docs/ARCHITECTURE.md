@@ -97,6 +97,7 @@ KataGo spends the same effort on every position, so Kiai adds the wait itself (`
 
 - `go_core::sgf` reads and writes SGF. It is pure, like the rest of `go_core`. A file becomes an `SgfTree` (an arena of nodes with properties); the first child is the main line.
 - `src-tauri/src/review.rs` uses that tree as the review tree, so comments, unknown properties and variations survive a save. Next to each node it stores KataGo's analysis of the position after it, with ownership.
+- Saving never loses data: all games of the file are written back (only the first one is shown), properties change only where KataGo has an analysis, and the new text replaces the old file in one step. Files are read in the encoding their `CA` names (ADR 0010) and written as UTF-8.
 - Analysis runs per line in one query (`analyzeTurns`), and only for positions without an analysis. Opening a game analyses the main line with progress events. A new variation is usually one position.
 - Ratings, the summary and the graph are derived from the analyses when the state is built. The UI renders `ReviewState` (sent as a `review` event) and calls `review_*` commands.
 - The `Reviewer` keeps two reviews, the game on the play screen and one SGF file, and shows one of them (`ReviewState.source`). Opening the review of a running game again appends its new moves, drops moves that were taken back, and keeps the user's variations.

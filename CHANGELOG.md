@@ -3,6 +3,11 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- Saving an SGF file with several games keeps all of them. Before, only the first one was written, and the others were lost when the file was replaced.
+- Saving keeps the evaluations of other programs (`V`) at positions KataGo has not analysed.
+- Umlauts and other special characters survive saving: the file now says that its text is UTF-8. Files that name another encoding (e.g. GB2312, Shift_JIS, Big5) are read in it.
+- A crash or a full disk while saving no longer destroys the old file.
 
 ## [0.7.0] - 2026-12-23
 ### Added

@@ -303,7 +303,9 @@
     await showReview(async () => {
       const { review: r, games } = await api.reviewOpen(path, prefs.visits);
       if (games > 1)
-        showError(`The file holds ${games} games; showing the first.`);
+        showError(
+          `The file holds ${games} games; showing the first. Saving keeps all of them.`,
+        );
       return r;
     });
   }
