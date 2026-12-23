@@ -3,6 +3,8 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.7.1] - 2026-12-23
 ### Fixed
 - Saving an SGF file with several games keeps all of them. Before, only the first one was written, and the others were lost when the file was replaced.
 - Saving keeps the evaluations of other programs (`V`) at positions KataGo has not analysed.
@@ -118,7 +120,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Sounds: 58 CC0 recordings replace the synthesized cues; every cue, the heartbeat and the new stone-placement sound can use any of them (settings list with ▶ preview).
 - Fix: the feedback settings dialog crashed on open. Audio device errors are shown; Linux packages depend on the GStreamer good plugins.
 
-[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/mr2cef/kiai/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/mr2cef/kiai/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mr2cef/kiai/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/mr2cef/kiai/compare/v0.4.0...v0.5.0
