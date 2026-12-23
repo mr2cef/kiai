@@ -308,6 +308,23 @@ async fn review_open(
     Ok(OpenedFile { review, games })
 }
 
+/// Opens SGF text, e.g. pasted from another program.
+#[tauri::command]
+async fn review_open_text(
+    reviewer: State<'_, Reviewer>,
+    text: String,
+    visits: u32,
+) -> CmdResult<OpenedFile> {
+    let (review, games) = reviewer.open_text(&text, visits).await.map_err(err)?;
+    Ok(OpenedFile { review, games })
+}
+
+/// Shows the friends' review again.
+#[tauri::command]
+async fn review_show_shared(reviewer: State<'_, Reviewer>) -> CmdResult<ReviewState> {
+    reviewer.show_shared().await.map_err(err)
+}
+
 #[tauri::command]
 async fn review_state(reviewer: State<'_, Reviewer>) -> CmdResult<Option<ReviewState>> {
     Ok(reviewer.state().await.ok())
@@ -751,6 +768,8 @@ pub fn run() {
             apply_engine_settings,
             review_current_game,
             review_open,
+            review_open_text,
+            review_show_shared,
             review_state,
             review_goto,
             review_play,

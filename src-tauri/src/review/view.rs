@@ -4,7 +4,8 @@ use super::record::Review;
 use super::shared::SharedView;
 use super::{ME, Source, Unsaved};
 use coach::summary::{PlayerSummary, summarize};
-use coach::{FeedbackConfig, MoveRating};
+use coach::{FeedbackConfig, Grade, MoveRating, rater};
+use engine::Response;
 use go_core::markup::{self, Markup, MoveNote, PositionNote};
 use go_core::sgf::SgfTree;
 use go_core::{Color, Game, Move, Point, from_gtp, to_gtp};
@@ -49,6 +50,49 @@ pub struct Suggestion {
     pub score_lead: f64,
 }
 
+/// A move KataGo looked at in the position at the cursor.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Candidate {
+    pub point: Point,
+    pub visits: u32,
+    /// What it costs the player to move, compared with KataGo's best move.
+    pub point_loss: f64,
+    pub winrate_loss: f64,
+    pub grade: Grade,
+    pub best: bool,
+    /// Searched too little for its numbers to mean much.
+    pub uncertain: bool,
+}
+
+/// From this many visits on a move's numbers are shown, as in KaTrain.
+pub(super) const CERTAIN_VISITS: u32 = 25;
+
+/// All moves KataGo looked at, the best one first.
+fn candidates(cfg: &FeedbackConfig, size: u8, to_move: Color, a: &Response) -> Vec<Candidate> {
+    let Some(top) = a.best() else {
+        return Vec::new();
+    };
+    let sign = if to_move == Color::Black { 1.0 } else { -1.0 };
+    let mut moves: Vec<_> = a.move_infos.iter().collect();
+    moves.sort_by_key(|m| m.order);
+    moves
+        .into_iter()
+        .filter_map(|m| {
+            let point_loss = (sign * (top.score_lead - m.score_lead)).max(0.0);
+            Some(Candidate {
+                point: from_gtp(&m.mv, size).ok().flatten()?,
+                visits: m.visits,
+                point_loss,
+                winrate_loss: (sign * (top.winrate - m.winrate)).max(0.0),
+                grade: rater::grade_for_loss(cfg, size, point_loss),
+                best: m.order == top.order,
+                uncertain: m.order != top.order && m.visits < CERTAIN_VISITS,
+            })
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
@@ -81,6 +125,9 @@ pub struct ReviewState {
     pub source: Source,
     /// The open SGF file, also while the game is shown.
     pub open_file: Option<String>,
+    /// Which other reviews can be shown.
+    pub has_file: bool,
+    pub has_shared: bool,
     pub unsaved: Unsaved,
     pub info: ReviewInfo,
     /// The file the game came from or was saved to.
@@ -100,6 +147,8 @@ pub struct ReviewState {
     /// Ownership at the cursor, row-major, +1 = Black, −1 = White.
     pub ownership: Option<Vec<f64>>,
     pub suggestion: Option<Suggestion>,
+    /// Every move KataGo looked at here, the best one first.
+    pub candidates: Vec<Candidate>,
     /// Summary of the main line: [Black, White].
     pub summary: [PlayerSummary; 2],
     pub progress: Progress,
@@ -110,6 +159,8 @@ pub struct ReviewState {
     /// Titles of all games in the file, and which one this is.
     pub games: Vec<String>,
     pub game_index: usize,
+    /// Which review is shared with friends, also while another is shown.
+    pub sharing: Option<Source>,
     /// Set while this review is shared with friends.
     pub shared: Option<SharedView>,
 }
@@ -124,6 +175,7 @@ impl ReviewState {
         }
         self.ownership = None;
         self.suggestion = None;
+        self.candidates = Vec::new();
         for s in &mut self.summary {
             *s = summarize(&FeedbackConfig::default(), self.info.size, &[])
                 .into_iter()
@@ -214,6 +266,8 @@ impl Review {
             // The reviewer fills in what lies outside this review.
             source: Source::File,
             open_file: None,
+            has_file: false,
+            has_shared: false,
             unsaved: Unsaved::default(),
             info: ReviewInfo {
                 size,
@@ -245,6 +299,10 @@ impl Review {
             },
             ownership: analysis.and_then(|a| a.ownership.clone()),
             suggestion,
+            candidates: analysis
+                .zip(game.as_ref())
+                .map(|(a, g)| candidates(cfg, size, g.to_move(), a))
+                .unwrap_or_default(),
             summary,
             nodes,
             progress: Progress {
@@ -262,6 +320,7 @@ impl Review {
                 .map(title)
                 .collect(),
             game_index: self.others[0].len(),
+            sharing: None,
             shared: None,
         }
     }

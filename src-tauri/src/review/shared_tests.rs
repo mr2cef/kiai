@@ -1,5 +1,6 @@
 //! Friends in one review, over real connections on this computer.
 
+use super::shared::What;
 use super::tests::{done, fake, opened, reviewer};
 use super::*;
 use go_core::{Color, Point};
@@ -92,6 +93,8 @@ async fn everybody_sees_and_controls_the_same() {
     })
     .await;
     assert_eq!(s.cursor, 4);
+    let did = s.shared.unwrap().did.unwrap();
+    assert_eq!((did.name.as_str(), did.what), ("Bob", What::Played));
     same(&h, &a).await;
     same(&h, &b).await;
 

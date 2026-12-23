@@ -73,6 +73,9 @@ pub(super) enum Update {
     ShowAnalysis {
         on: bool,
     },
+    Did {
+        did: Did,
+    },
     /// An action of this guest did not work.
     Refused {
         message: String,
@@ -126,6 +129,65 @@ impl Grading {
     }
 }
 
+/// Who did what last, for the line under the names.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Did {
+    pub id: Author,
+    /// They may have left since.
+    pub name: String,
+    pub what: What,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum What {
+    Joined,
+    Left,
+    Moved,
+    Played,
+    Stone,
+    Drew,
+    Wrote,
+    Judged,
+    Added,
+    Deleted,
+    Changed,
+    Undid,
+    Redid,
+}
+
+impl Action {
+    /// `None` for what the names show already.
+    fn what(&self) -> Option<What> {
+        Some(match self {
+            Action::Goto { .. } => What::Moved,
+            Action::Play { .. } => What::Played,
+            Action::Undo => What::Undid,
+            Action::Redo => What::Redid,
+            Action::Writing { .. } | Action::Away { .. } => return None,
+            Action::Change { change } => match change {
+                Change::Mark { .. }
+                | Change::Sequence { .. }
+                | Change::Label { .. }
+                | Change::Link { .. }
+                | Change::ClearMarkup { .. } => What::Drew,
+                Change::Comment { .. } | Change::Name { .. } => What::Wrote,
+                Change::MoveNote { .. } | Change::PositionNote { .. } | Change::Hotspot { .. } => {
+                    What::Judged
+                }
+                Change::Stone { .. } => What::Stone,
+                Change::Paste { .. } => What::Added,
+                Change::Delete { .. } | Change::DeleteOthers { .. } => What::Deleted,
+                Change::ToMove { .. }
+                | Change::Info { .. }
+                | Change::MakeMain { .. }
+                | Change::Reorder { .. } => What::Changed,
+            },
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Person {
@@ -157,8 +219,7 @@ impl Person {
     }
 }
 
-/// Moves of an analysis that are sent on, and the length of their lines.
-const MOVES: usize = 5;
+/// How much of a move's line is sent on.
 const LINE: usize = 10;
 
 /// An analysis without what a review does not show, for sending.
@@ -176,9 +237,9 @@ impl Compact {
         let round = |v: f64, by: f64| (v * by).round() / by;
         let mut moves = r.move_infos.clone();
         moves.sort_by_key(|m| m.order);
-        moves.truncate(MOVES);
         for m in &mut moves {
-            m.pv.truncate(LINE);
+            // Only the best line is shown.
+            m.pv.truncate(if m.order == 0 { LINE } else { 0 });
             m.winrate = round(m.winrate, 1e4);
             m.score_lead = round(m.score_lead, 1e3);
             m.prior = round(m.prior, 1e4);
@@ -230,6 +291,7 @@ pub(super) struct Shared {
     people: Vec<Person>,
     pub(super) connected: bool,
     show_analysis: bool,
+    did: Option<Did>,
     /// The host's grading, at a guest.
     config: Option<FeedbackConfig>,
     pub(super) alone: Option<Alone>,
@@ -255,6 +317,7 @@ pub struct SharedView {
     /// Trying something alone right now.
     pub alone: bool,
     pub show_analysis: bool,
+    pub did: Option<Did>,
     /// The invitation code, at the host.
     pub code: Option<String>,
 }
@@ -268,6 +331,7 @@ impl Shared {
             connected: self.connected,
             alone: self.alone.is_some(),
             show_analysis: self.show_analysis,
+            did: self.did.clone(),
             code: match &self.role {
                 Role::Host { code, .. } => Some(code.clone()),
                 Role::Guest { .. } => None,
@@ -288,6 +352,16 @@ impl Shared {
         if let Role::Host { guests, .. } = &self.role {
             guests.send_all(update);
         }
+    }
+
+    /// Remembers what somebody did, and tells the guests.
+    fn note(&mut self, id: Author, what: What) {
+        let Some(name) = self.person(id).map(|p| p.name.clone()) else {
+            return;
+        };
+        let did = Did { id, name, what };
+        self.did = Some(did.clone());
+        self.tell(Update::Did { did });
     }
 
     fn person(&mut self, id: Author) -> Option<&mut Person> {
@@ -441,6 +515,7 @@ impl Reviewer {
                 people: vec![Person::new(ME, name)],
                 connected: true,
                 show_analysis: true,
+                did: None,
                 config: None,
                 alone: None,
                 _stop: stop,
@@ -488,8 +563,12 @@ impl Reviewer {
                         s.tell(Update::People { people });
                     }
                     *inner.slot(source) = review;
+                    if let Some(s) = inner.shared.as_mut() {
+                        s.note(guest, What::Joined);
+                    }
                 }
                 RoomEvent::Left { guest } => {
+                    s.note(guest, What::Left);
                     s.people.retain(|p| p.id != guest);
                     s.tell(Update::People {
                         people: s.people.clone(),
@@ -551,6 +630,7 @@ impl Reviewer {
                 people: Vec::new(),
                 connected: true,
                 show_analysis: true,
+                did: None,
                 config: None,
                 alone: None,
                 _stop: stop,
@@ -772,6 +852,7 @@ impl Reviews {
             }
             _ => {}
         }
+        let what = action.what();
         let review = if shared {
             self.slot(source).as_mut()
         } else {
@@ -782,7 +863,7 @@ impl Reviews {
         let cursor = r.cursor;
         let work = (r.generation, cursor, r.tree.main_line().contains(&cursor));
         if shared {
-            if let Some(s) = &self.shared {
+            if let Some(s) = self.shared.as_mut() {
                 s.tell(match edit {
                     Some(edit) => Update::Edit {
                         edit,
@@ -790,6 +871,9 @@ impl Reviews {
                     },
                     None => Update::Cursor { node: cursor },
                 });
+                if let Some(what) = what {
+                    s.note(author, what);
+                }
             }
             self.update_people();
         }
@@ -838,6 +922,7 @@ impl Reviews {
             }
             Update::People { people } => s.people = people,
             Update::ShowAnalysis { on } => s.show_analysis = on,
+            Update::Did { did } => s.did = Some(did),
             Update::Welcome(_) | Update::Refused { .. } => {}
         }
         Ok(())

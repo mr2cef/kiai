@@ -759,3 +759,62 @@ async fn all_games_of_a_file_can_be_edited() {
     assert_eq!((s.info.size, s.info.komi, s.file), (13, 6.5, None));
     assert_eq!(s.games.len(), 1);
 }
+
+#[tokio::test]
+async fn all_moves_katago_looked_at_are_shown() {
+    let engine = FakeEngine::new(|q: &Query| {
+        let mi = |mv: &str, order, visits, lead: f64| MoveInfo {
+            mv: mv.into(),
+            visits,
+            winrate: 0.5 + lead / 100.0,
+            score_lead: lead,
+            prior: 0.1,
+            order,
+            pv: vec![mv.into()],
+        };
+        Ok(q.analyze_turns
+            .clone()
+            .unwrap()
+            .iter()
+            .map(|&turn_number| Response {
+                id: String::new(),
+                turn_number,
+                is_during_search: false,
+                // White to move: a lower lead is better.
+                move_infos: vec![
+                    mi("C3", 1, 30, 4.0),
+                    mi("E5", 0, 20, 1.0),
+                    mi("G7", 2, 3, 9.0),
+                    mi("pass", 3, 1, 30.0),
+                ],
+                root_info: RootInfo {
+                    winrate: 0.5,
+                    score_lead: 1.0,
+                    visits: 54,
+                    current_player: "W".into(),
+                },
+                policy: None,
+                human_policy: None,
+                ownership: None,
+            })
+            .collect())
+    });
+    let (r, _) = reviewer(engine).await;
+    opened(&r, "(;SZ[9];B[aa])").await;
+    let c = r.goto(1).await.unwrap().candidates;
+    assert_eq!(c.len(), 3, "a pass has no place on the board");
+    assert!(c[0].best && !c[0].uncertain && c[0].point_loss == 0.0);
+    assert_eq!(c[1].point_loss, 3.0);
+    assert!((c[1].winrate_loss - 0.03).abs() < 1e-9);
+    assert!(!c[1].uncertain && c[2].uncertain);
+    assert!(c[0].grade < c[1].grade);
+}
+
+#[tokio::test]
+async fn text_opens_like_a_file_but_is_not_saved_yet() {
+    let (r, _) = reviewer(fake()).await;
+    let (s, n) = r.open_text("(;SZ[9];B[aa])(;SZ[9])", 50).await.unwrap();
+    assert_eq!((n, s.games.len(), s.file), (2, 2, None));
+    assert!(s.unsaved.file && s.has_file && !s.has_shared);
+    assert!(r.open_text("hello", 50).await.is_err());
+}

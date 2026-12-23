@@ -132,6 +132,13 @@ impl Reviewer {
             s.shared = Some(view);
         }
         s.source = inner.active;
+        s.sharing = inner
+            .shared
+            .as_ref()
+            .filter(|s| s.connected)
+            .map(|s| s.source);
+        s.has_file = inner.file.is_some();
+        s.has_shared = inner.joined.is_some();
         s.open_file = inner.file.as_ref().and_then(|r| r.file.clone());
         s.unsaved = Unsaved {
             // Variations of an earlier game are not asked about again.
@@ -260,6 +267,31 @@ impl Reviewer {
         self.state().await
     }
 
+    /// Shows the friends' review again.
+    pub async fn show_shared(&self) -> Result<ReviewState, ReviewError> {
+        {
+            let mut inner = self.inner.lock().await;
+            if inner.joined.is_none() {
+                return Err(ReviewError::NoReview);
+            }
+            inner.active = Source::Shared;
+        }
+        self.emit().await;
+        self.state().await
+    }
+
+    /// Opens a record from text, e.g. a pasted one. Returns the state and
+    /// how many games it holds.
+    pub async fn open_text(
+        &self,
+        text: &str,
+        visits: u32,
+    ) -> Result<(ReviewState, usize), ReviewError> {
+        let games = sgf::parse(text.as_bytes())
+            .map_err(|_| ReviewError::Other("this text is not SGF".into()))?;
+        self.open_games(games, None, visits).await
+    }
+
     /// Opens the first game of an SGF file. Returns the state and how many
     /// games the file holds.
     pub async fn open_file(
@@ -268,11 +300,21 @@ impl Reviewer {
         visits: u32,
     ) -> Result<(ReviewState, usize), ReviewError> {
         let bytes = std::fs::read(path).map_err(|e| ReviewError::Other(format!("{path}: {e}")))?;
-        let mut games = sgf::parse(&bytes)?;
+        self.open_games(sgf::parse(&bytes)?, Some(path.to_string()), visits)
+            .await
+    }
+
+    async fn open_games(
+        &self,
+        mut games: Vec<SgfTree>,
+        path: Option<String>,
+        visits: u32,
+    ) -> Result<(ReviewState, usize), ReviewError> {
         let count = games.len();
         let after = games.split_off(1);
         let tree = games.remove(0);
-        let mut review = Review::new(tree, None, Some(path.to_string()), visits)?;
+        let mut review = Review::new(tree, None, path, visits)?;
+        review.unsaved = review.file.is_none();
         review.others = [games, after];
         Ok((self.put(review, Source::File).await?, count))
     }
