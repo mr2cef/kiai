@@ -16,10 +16,10 @@ describe("sounds", () => {
     expect(semitoneRatio(7)).toBeCloseTo(1.4983, 3);
   });
   it("tells library sounds from user files", () => {
-    expect(isBuiltin("impact_wood_light_002")).toBe(true);
+    expect(isBuiltin("goban_stone_2")).toBe(true);
     expect(isBuiltin("sounds/x.ogg")).toBe(false);
     expect(isBuiltin("C:\\x\\y.wav")).toBe(false);
-    expect(builtinUrl("tick_001")).toBe("/sounds/tick_001.ogg");
+    expect(builtinUrl("goban_stone")).toBe("/sounds/goban_stone.ogg");
   });
   it("clamps custom sound spacing", () => {
     expect(fileSpacing(0.05)).toBe(0.15);

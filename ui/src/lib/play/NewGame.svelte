@@ -3,6 +3,7 @@
   // dialog around it scrolls and holds the start button.
   import type { AiStrength, HumanNet, ModelsInfo, NewGame } from "../types";
   import HumanNetBox from "../setup/HumanNet.svelte";
+  import BoardChoice from "./BoardChoice.svelte";
   import { prefs } from "../theme/prefs.svelte";
   import {
     KINDS,
@@ -132,32 +133,7 @@
 
 <section>
   <h3>Board</h3>
-  <div class="field">
-    <span class="label">Size</span>
-    <div class="segmented" role="group" aria-label="Board size">
-      {#each sizes as s (s)}
-        <button aria-pressed={opts.size === s} onclick={() => (opts.size = s)}
-          >{s}×{s}</button
-        >
-      {/each}
-    </div>
-  </div>
-
-  <div class="field">
-    <span class="label">You play</span>
-    <div class="segmented" role="group" aria-label="Your colour">
-      <button
-        aria-pressed={opts.human === "black"}
-        onclick={() => (opts.human = "black")}
-        ><span class="stone black"></span>Black</button
-      >
-      <button
-        aria-pressed={opts.human === "white"}
-        onclick={() => (opts.human = "white")}
-        ><span class="stone white"></span>White</button
-      >
-    </div>
-  </div>
+  <BoardChoice {sizes} bind:size={opts.size} bind:color={opts.human} />
   <label class="setting">
     <span>Handicap <small>Stones for Black at the start</small></span>
     <select bind:value={opts.handicap}>
@@ -239,18 +215,5 @@
   .scale {
     display: flex;
     justify-content: space-between;
-  }
-  .stone {
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-  }
-  .stone.black {
-    background: #111;
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.25);
-  }
-  .stone.white {
-    background: #f2f0ea;
-    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25);
   }
 </style>

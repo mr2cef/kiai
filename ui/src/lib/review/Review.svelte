@@ -5,7 +5,14 @@
   import { api } from "../api";
   import Board from "../board/Board.svelte";
   import { gradeColor, prefs } from "../theme/prefs.svelte";
-  import type { Change, Point, ReviewSource, ReviewState } from "../types";
+  import type {
+    Action,
+    Change,
+    Move,
+    Point,
+    ReviewSource,
+    ReviewState,
+  } from "../types";
   import { isTyping } from "../ui/shortcuts";
   import BoardTools from "./BoardTools.svelte";
   import Friends from "./Friends.svelte";
@@ -18,7 +25,6 @@
 
   type Props = {
     review: ReviewState;
-    onupdate: (r: ReviewState) => void;
     onerror: (e: unknown) => void;
     /** A dialog is open over the review: its keys stay quiet. */
     paused?: boolean;
@@ -36,7 +42,6 @@
   };
   let {
     review,
-    onupdate,
     onerror,
     paused = false,
     bar,
@@ -106,27 +111,29 @@
     (
       [
         { id: "game", label: "This game", there: hasGame },
-        { id: "file", label: file ?? "Game record", there: review.hasFile },
-        { id: "shared", label: "Friends", there: review.hasShared },
+        {
+          id: "file",
+          label:
+            file ??
+            (review.sharing === "file" ? "With friends" : "Game record"),
+          there: review.hasFile,
+        },
       ] as { id: ReviewSource; label: string; there: boolean }[]
     ).filter((s) => s.there || s.id === review.source),
   );
 
-  async function run(p: Promise<ReviewState>) {
-    try {
-      onupdate(await p);
-    } catch (e) {
-      onerror(e);
-    }
-  }
+  /** The new state comes as an event. */
+  const run = (p: Promise<void>) => p.catch(onerror);
+  const act = (a: Action) => run(api.reviewAct(a));
 
-  const goto = (id: number) => run(api.reviewGoto(id));
-  const change = (c: Change) => run(api.reviewChange(c));
-  const undo = () => review.canUndo && run(api.reviewUndo());
-  const redo = () => review.canRedo && run(api.reviewRedo());
+  const goto = (node: number) => act({ type: "goto", node });
+  const change = (c: Change) => act({ type: "change", change: c });
+  const play = (move: Move) => act({ type: "play", node: review.cursor, move });
+  const undo = () => review.canUndo && act({ type: "undo" });
+  const redo = () => review.canRedo && act({ type: "redo" });
 
   function click(point: Point) {
-    if (playing) return run(api.reviewPlay(point));
+    if (playing) return play({ type: "play", point });
     const c = clicked(tool, review, point, text, from);
     start = isLine(tool) && !from ? { node: review.cursor, point } : null;
     if (c) change(c);
@@ -190,7 +197,7 @@
         PageDown: () => move(10),
         ArrowUp: () => jump(-1),
         ArrowDown: () => jump(1),
-        p: () => run(api.reviewPass()),
+        p: () => play({ type: "pass" }),
       };
       if (k[e.key]) {
         e.preventDefault();
@@ -336,7 +343,7 @@
     {node}
     writer={writer(review.shared, node.id)}
     onchange={change}
-    onwriting={(n) => review.shared && api.reviewWriting(n).catch(onerror)}
+    onwriting={(n) => review.shared && act({ type: "writing", node: n })}
   />
   {#if hidden}
     <p class="faint small hidden">

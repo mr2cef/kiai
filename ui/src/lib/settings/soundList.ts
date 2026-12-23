@@ -53,19 +53,6 @@ const ROLE_LABELS: Record<string, string> = {
   heartbeat: "Heartbeat",
 };
 
-/** "impact_wood_light_002" → "impact_wood_light"; aliases stay as they are. */
-export function soundFamily(name: string): string {
-  return name.replace(/_\d+$/, "");
-}
-
-/** Readable group label: "impact_wood_light" → "Impact wood light". */
-export function familyLabel(family: string): string {
-  const s = family.replace(/_/g, " ");
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-const SET_IDS: string[] = SOUND_SETS.map((s) => s.id);
-
 /** "temple_mistake" → "Temple · Mistake"; `null` for other names. */
 function setFileLabel(name: string): string | null {
   const i = name.indexOf("_");
@@ -75,25 +62,16 @@ function setFileLabel(name: string): string | null {
 }
 
 /** Label for a sound in a picker. */
-export function soundLabel(
-  name: string,
-  aliases: Record<string, string>,
-): string {
+export function soundLabel(name: string): string {
   if (name in ROLE_LABELS) return `${ROLE_LABELS[name]} (from the set)`;
-  if (name in aliases)
-    return `${name} (${ROLE_LABELS[aliases[name]] ?? aliases[name]})`;
   const hb = HEARTBEATS.find((h) => h.id === name);
   if (hb) return `Heartbeat · ${hb.label}`;
   return setFileLabel(name) ?? name;
 }
 
-/**
- * Picker groups: the set roles first, then the heartbeats, each set's own
- * sounds, the short names, then the other library sounds by family.
- */
+/** Picker groups: the set roles first, then the heartbeats and each set. */
 export function soundGroups(
   sounds: string[],
-  aliases: Record<string, string>,
   roles: string[] = [],
 ): { label: string; names: string[] }[] {
   const groups: { label: string; names: string[] }[] = [];
@@ -105,27 +83,23 @@ export function soundGroups(
   for (const s of sounds) {
     if (roles.includes(s)) add("Sound set", s);
     else if (HEARTBEATS.some((h) => h.id === s)) add("Heartbeats", s);
-    else if (SET_IDS.includes(s.slice(0, s.indexOf("_"))) && setFileLabel(s))
-      add(`Set · ${setFileLabel(s)!.split(" · ")[0]}`, s);
-    else if (s in aliases) add("Short names", s);
-    else add(familyLabel(soundFamily(s)), s);
+    else {
+      const set = setFileLabel(s)?.split(" · ")[0];
+      add(set ? `Set · ${set}` : "Other", s);
+    }
   }
   return groups;
 }
 
 /**
- * Library file a built-in name plays (aliases resolved, roles taken from
- * `set`), or `null` where the set is silent. The same mapping Rust uses
+ * Library file a built-in name plays (roles taken from `set`), or `null` where the set is silent. The same mapping Rust uses
  * for cues (`coach::sound_in_set`).
  */
 export function resolveSound(
   name: string,
-  aliases: Record<string, string>,
   set: SetSounds | null = null,
 ): string | null {
-  const n = aliases[name] ?? name;
-  if (set && n in set) return set[n];
-  return n;
+  return set && name in set ? set[name] : name;
 }
 
 /** True for a user file path (not "none" and not a built-in name). */

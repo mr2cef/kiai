@@ -42,6 +42,7 @@
     EngineInfo,
     FeedbackConfig,
     GameEvent,
+    GameRecord,
     GameState,
     NewGame,
     Point,
@@ -69,7 +70,6 @@
     size: prefs.size,
     komi: 7.5,
     human: prefs.color,
-    visits: 200,
     strength: { type: "full" },
     handicap: prefs.handicap,
     thinkingSecs: 0,
@@ -108,8 +108,10 @@
   let ready = $derived(engine?.status === "ready");
   /** Against a friend over the internet. */
   let online = $derived(game?.online ?? null);
-  /** KataGo is needed to play (online without feedback it is not). */
-  let canPlay = $derived(ready || (!!online && !online.feedback));
+  /** Against a friend, only the host's KataGo works, and only for feedback. */
+  let canPlay = $derived(
+    ready || (!!online && !(online.host && online.feedback)),
+  );
   let ghost = $derived<Color | null>(
     game &&
       canPlay &&
@@ -121,6 +123,11 @@
       : null,
   );
   let muted = $derived(!!feedback?.mute);
+  /** The last rating, as KataGo's final word has it. */
+  let rated = $derived(
+    game?.ratings.find((r) => r.moveNumber === lastRated?.moveNumber) ??
+      lastRated,
+  );
 
   let running = $derived(!!game && !game.result && game.moveNumber > 0);
   /** What a new game would end or lose. */
@@ -167,12 +174,11 @@
         lastRated = null;
         mode = "play";
       }
-      const changed =
-        state.moveNumber !== before || !!state.result !== !!game?.result;
       game = state;
       if (!state.result) confirmResign = false;
       if (mode === "play") setHeartbeat(state.heartbeat);
-      else if (changed && review?.source === "game") reviewGame();
+      // The review takes over the moves and what KataGo found out.
+      else if (review?.source === "game") reviewGame();
       if (state.stoneSound?.sound) preload(state.stoneSound.sound);
       if (
         state.stoneSound &&
@@ -185,13 +191,13 @@
         if (capture) setTimeout(() => playCue(capture, 1), CAPTURE_DELAY_MS);
       }
     } else if (e.type === "moveRated") {
-      const { type: _, ...rated } = e;
-      lastRated = rated;
-      if (rated.cue) {
-        playCue(rated.cue);
-        if (rated.cue.visual === "flash") {
+      const { type: _, ...r } = e;
+      lastRated = r;
+      if (r.cue) {
+        playCue(r.cue);
+        if (r.cue.visual === "flash") {
           flash = {
-            color: gradeColor(rated.rating.grade, rated.cue.color),
+            color: gradeColor(r.rating.grade, r.cue.color),
             key: (flash?.key ?? 0) + 1,
           };
         }
@@ -205,6 +211,10 @@
       showError(e.message);
     }
   }
+
+  $effect(() => {
+    api.setVisits(prefs.visits).catch(showError);
+  });
 
   onMount(() => {
     onAudioError(showError);
@@ -267,11 +277,10 @@
     try {
       opts.strength = $state.snapshot(opponent);
       opts.komi = opts.handicap >= 2 ? HANDICAP_KOMI : EVEN_KOMI;
-      opts.visits = prefs.visits;
       opts.thinkingSecs = needsHumanNet(opponent)
         ? prefs.thinkingSecsHuman
         : prefs.thinkingSecs;
-      game = await api.newGame($state.snapshot(opts));
+      await api.newGame($state.snapshot(opts));
       prefs.opponent = opts.strength;
       prefs.size = opts.size;
       prefs.color = opts.human;
@@ -288,22 +297,19 @@
     if (game) setHeartbeat(game.heartbeat);
   }
 
-  /** Shows a review. The game and a file each keep their own. */
-  async function showReview(get: () => Promise<ReviewState>) {
+  /** Goes to the review once `ready`; what it shows comes as an event. */
+  async function showReview(ready: Promise<void>) {
     try {
-      review = await get();
+      await ready;
       mode = "review";
       setHeartbeat(null);
     } catch (e) {
       showError(e);
     }
   }
-  const reviewGame = () =>
-    showReview(() => api.reviewCurrentGame(prefs.visits));
-  function showSource(s: ReviewSource) {
-    if (s === "game") return reviewGame();
-    return showReview(s === "file" ? api.reviewShowFile : api.reviewShowShared);
-  }
+  const showSource = (s: ReviewSource) => showReview(api.reviewShow(s));
+  const reviewGame = () => showSource("game");
+  const openRecord = (r: GameRecord) => showReview(api.reviewOpen(r));
 
   /** The Review tab: what was shown last, or that there is nothing yet. */
   function toReview() {
@@ -329,40 +335,34 @@
   const openSgf = () =>
     replaceFile(async () => {
       const path = await pickSgfToOpen();
-      if (path) await openRecord(() => api.reviewOpen(path, prefs.visits));
+      if (path) await openRecord({ type: "file", path });
     });
   const openText = (text: string) =>
-    replaceFile(() => openRecord(() => api.reviewOpenText(text, prefs.visits)));
+    replaceFile(() => openRecord({ type: "text", text }));
   const openEmpty = (size: number) =>
-    replaceFile(() =>
-      showReview(() => api.reviewNew(size, EVEN_KOMI, prefs.visits)),
-    );
-
-  const openRecord = (
-    open: () => Promise<{ review: ReviewState; games: number }>,
-  ) => showReview(async () => (await open()).review);
+    replaceFile(() => openRecord({ type: "new", size, komi: EVEN_KOMI }));
 
   async function goToMove(n: number) {
     reviewDialog = null;
     if (!review) return;
     const id = atMove(review.nodes, review.line, n);
     if (id === null) return showError(`This line has no move ${n}.`);
-    await showReview(() => api.reviewGoto(id));
+    await showReview(api.reviewAct({ type: "goto", node: id }));
   }
 
   /** Saves what is on the board: the review shown, or the game so far. */
   async function saveSgf() {
     try {
-      let r = review;
-      if (mode === "play") {
-        if (!game) return showError("Nothing to save yet.");
-        r = await api.reviewCurrentGame(prefs.visits);
-      }
-      if (!r) return showError("Nothing to save yet.");
+      if (mode === "play" ? !game : !review)
+        return showError("Nothing to save yet.");
+      if (mode === "play") await api.reviewShow("game");
+      const today = new Date().toLocaleDateString("sv"); // 2026-12-23
+      const shown = mode === "review" || review?.source === "game";
       const path = await pickSgfToSave(
-        r.file ?? `kiai-${r.info.date ?? "game"}.sgf`,
+        (shown && review?.file) ||
+          `kiai-${(shown && review?.info.date) || today}.sgf`,
       );
-      review = path ? await api.reviewSave(path) : r;
+      if (path) await api.reviewSave(path);
     } catch (e) {
       showError(e);
     }
@@ -435,7 +435,6 @@
   {#if mode === "review" && review}
     <Review
       {review}
-      onupdate={(r) => (review = r)}
       onerror={showError}
       paused={dialogOpen}
       {bar}
@@ -501,7 +500,7 @@
       {:else if game}
         <GamePanel
           {game}
-          rated={lastRated}
+          {rated}
           canPass={!!ghost}
           bind:confirmResign
           onpass={pass}
@@ -541,7 +540,6 @@
       responseSteps={feedback?.thinking.steps ?? []}
       sizes={info?.boardSizes ?? [9, 13, 19]}
       {ready}
-      visits={prefs.visits}
       evenKomi={EVEN_KOMI}
       handicapKomi={HANDICAP_KOMI}
       warning={newGameWarning}
@@ -561,9 +559,7 @@
   {:else if reviewDialog === "together"}
     <TogetherDialog
       {review}
-      onupdate={(r) => (review = r)}
-      onjoined={(r) => {
-        review = r;
+      onjoined={() => {
         mode = "review";
         setHeartbeat(null);
         reviewDialog = null;
@@ -575,7 +571,12 @@
     <InfoDialog
       {review}
       onsave={(values) =>
-        showReview(() => api.reviewChange({ type: "info", values }))}
+        showReview(
+          api.reviewAct({
+            type: "change",
+            change: { type: "info", values },
+          }),
+        )}
       onclose={() => (reviewDialog = null)}
     />
   {:else if reviewDialog === "number" && review}
@@ -594,6 +595,9 @@
       <p>
         Your changes to {baseName ?? "this game record"} are not saved and will be
         lost.
+        {#if review?.shared?.connected && !review.shared.host}
+          You also leave your friends' review.
+        {/if}
       </p>
       <div class="confirm">
         <button

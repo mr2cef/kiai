@@ -2,97 +2,73 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
+  Action,
   AppInfo,
-  Change,
   Cue,
   DownloadProgress,
   EngineSettings,
   ModelsInfo,
   SetupInfo,
-  ReviewState,
   Grade,
   EngineInfo,
   FeedbackConfig,
   GameEvent,
   GameState,
-  InviteOptions,
   NewGame,
-  OfferInfo,
   Point,
   Preset,
+  GameRecord,
+  GameSetup,
+  ReviewSource,
 } from "./types";
 
+// A game or a review that changes arrives as an event, never as an answer.
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   engineInfo: () => invoke<EngineInfo | null>("engine_info"),
-  newGame: (options: NewGame) => invoke<GameState>("new_game", { options }),
+  newGame: (options: NewGame) => invoke<void>("new_game", { options }),
   gameState: () => invoke<GameState | null>("game_state"),
   play: (p: Point) => invoke<void>("play", { x: p.x, y: p.y }),
   pass: () => invoke<void>("pass"),
+  /** How closely KataGo looks at every position. */
+  setVisits: (visits: number) => invoke<void>("set_visits", { visits }),
   /** "Play now": ends the wait before the AI's reply. */
   hurry: () => invoke<void>("hurry"),
-  undo: () => invoke<GameState>("undo"),
-  resign: () => invoke<GameState>("resign"),
+  undo: () => invoke<void>("undo"),
+  resign: () => invoke<void>("resign"),
   feedbackConfig: () => invoke<FeedbackConfig>("feedback_config"),
   setFeedbackPreset: (preset: Preset) =>
     invoke<FeedbackConfig>("set_feedback_preset", { preset }),
-  feedbackPreset: (preset: Preset) =>
-    invoke<FeedbackConfig>("feedback_preset", { preset }),
   saveFeedbackConfig: (config: FeedbackConfig) =>
     invoke<FeedbackConfig>("save_feedback_config", { config }),
   readSound: (path: string) => invoke<ArrayBuffer>("read_sound", { path }),
   previewCue: (config: FeedbackConfig, grade: Grade) =>
     invoke<Cue>("preview_cue", { config, grade }),
   setupInfo: () => invoke<SetupInfo>("setup_info"),
-  reviewCurrentGame: (visits: number) =>
-    invoke<ReviewState>("review_current_game", { visits }),
-  reviewOpen: (path: string, visits: number) =>
-    invoke<{ review: ReviewState; games: number }>("review_open", {
-      path,
-      visits,
-    }),
-  /** SGF text, e.g. pasted from another program. */
-  reviewOpenText: (text: string, visits: number) =>
-    invoke<{ review: ReviewState; games: number }>("review_open_text", {
-      text,
-      visits,
-    }),
-  reviewNew: (size: number, komi: number, visits: number) =>
-    invoke<ReviewState>("review_new", { size, komi, visits }),
+  reviewOpen: (record: GameRecord) => invoke<void>("review_open", { record }),
+  /** The game on the play screen, or the opened record. */
+  reviewShow: (source: ReviewSource) => invoke<void>("review_show", { source }),
+  /** Another game of the opened file. */
   reviewShowGame: (index: number) =>
-    invoke<ReviewState>("review_show_game", { index }),
-  reviewChange: (change: Change) =>
-    invoke<ReviewState>("review_change", { change }),
-  reviewUndo: () => invoke<ReviewState>("review_undo"),
-  reviewRedo: () => invoke<ReviewState>("review_redo"),
+    invoke<void>("review_show_game", { index }),
+  reviewAct: (action: Action) => invoke<void>("review_act", { action }),
   /** SGF text of a variation. */
   reviewCopy: (node: number) => invoke<string>("review_copy", { node }),
+  reviewSave: (path: string) => invoke<void>("review_save", { path }),
+  /** Returns the code for the friends. */
   reviewShare: (name: string) => invoke<string>("review_share", { name }),
   reviewJoin: (code: string, name: string) =>
-    invoke<ReviewState>("review_join", { code, name }),
-  reviewLeave: () => invoke<ReviewState>("review_leave"),
+    invoke<void>("review_join", { code, name }),
+  reviewLeave: () => invoke<void>("review_leave"),
   reviewAlone: (on: boolean, shareLine: boolean) =>
-    invoke<ReviewState>("review_alone", { on, shareLine }),
+    invoke<void>("review_alone", { on, shareLine }),
   reviewShowAnalysis: (on: boolean) =>
-    invoke<ReviewState>("review_show_analysis", { on }),
-  reviewWriting: (node: number | null) =>
-    invoke<void>("review_writing", { node }),
-  /** Back to the friends' review, after a look at another one. */
-  reviewShowShared: () => invoke<ReviewState>("review_show_shared"),
-  reviewState: () => invoke<ReviewState | null>("review_state"),
-  reviewGoto: (node: number) => invoke<ReviewState>("review_goto", { node }),
-  reviewPlay: (p: Point) =>
-    invoke<ReviewState>("review_play", { x: p.x, y: p.y }),
-  reviewPass: () => invoke<ReviewState>("review_pass"),
-  reviewSave: (path: string) => invoke<ReviewState>("review_save", { path }),
-  /** Shows the opened SGF file again, after a look at the game. */
-  reviewShowFile: () => invoke<ReviewState>("review_show_file"),
-  onlineInvite: (options: InviteOptions) =>
-    invoke<string>("online_invite", { options }),
+    invoke<void>("review_show_analysis", { on }),
+  onlineInvite: (setup: GameSetup) =>
+    invoke<string>("online_invite", { setup }),
   onlineCancel: () => invoke<void>("online_cancel"),
-  onlineJoin: (code: string) => invoke<OfferInfo>("online_join", { code }),
-  onlineAccept: (visits: number) =>
-    invoke<GameState>("online_accept", { visits }),
+  onlineJoin: (code: string) => invoke<GameSetup>("online_join", { code }),
+  onlineAccept: () => invoke<void>("online_accept"),
   downloadModel: (id: string) => invoke<ModelsInfo>("download_model", { id }),
   cancelDownload: () => invoke<void>("cancel_download"),
   addModel: (path: string) => invoke<ModelsInfo>("add_model", { path }),
@@ -134,7 +110,6 @@ export async function pickSgfToSave(suggested: string): Promise<string | null> {
   return r.toLowerCase().endsWith(".sgf") ? r : `${r}.sgf`;
 }
 
-/** Opens a file picker for a custom cue sound. */
 /** Asks for a KataGo net file (`.bin.gz` / `.txt.gz`). */
 export async function pickNetFile(): Promise<string | null> {
   const r = await open({
@@ -145,6 +120,7 @@ export async function pickNetFile(): Promise<string | null> {
   return typeof r === "string" ? r : null;
 }
 
+/** Opens a file picker for a custom cue sound. */
 export async function pickSoundFile(): Promise<string | null> {
   const r = await open({
     multiple: false,

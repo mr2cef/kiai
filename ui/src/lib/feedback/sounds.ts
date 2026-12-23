@@ -1,6 +1,6 @@
-// Cue playback (Web Audio). Built-in sounds are CC0 recordings shipped in
-// `static/sounds/<name>.ogg`; Rust resolves aliases like "chime" to those
-// names. Anything with a path separator or extension is a user file.
+// Cue playback (Web Audio). Built-in sounds are recordings shipped in
+// `static/sounds/<name>.ogg`; Rust resolves the roles of a sound set to
+// those names. Anything with a path separator or extension is a user file.
 // The pure helpers are unit-tested; playback needs a real AudioContext.
 
 import type { Cue, HeartbeatCue } from "../types";

@@ -1,11 +1,11 @@
 <script lang="ts">
   // Download of KataGo's human net, the extra for human-like opponents
   // (ADR 0009). Shown in the new-game form and under Settings → Engine.
-  import { onMount } from "svelte";
-  import { api, onDownloadProgress } from "../api";
+  import { api } from "../api";
   import type { HumanNet, ModelsInfo } from "../types";
   import Icon from "../ui/Icon.svelte";
-  import { percent } from "./progress";
+  import { download } from "./download.svelte";
+  import DownloadProgress from "./DownloadProgress.svelte";
 
   type Props = {
     net: HumanNet;
@@ -14,31 +14,16 @@
   };
   let { net, onchange }: Props = $props();
 
-  let downloading = $state(false);
-  let received = $state(0);
-  let total = $state<number | null>(null);
   let error = $state<string | null>(null);
   let confirmRemove = $state(false);
 
-  onMount(() => {
-    const un = onDownloadProgress((p) => {
-      received = p.received;
-      total = p.total;
-    });
-    return () => void un.then((f) => f());
-  });
-
-  async function download() {
-    downloading = true;
+  async function get() {
     error = null;
-    received = 0;
-    total = null;
     try {
-      onchange(await api.downloadModel(net.id));
+      const m = await download.run(net.id);
+      if (m) onchange(m);
     } catch (e) {
-      if (!String(e).includes("cancelled")) error = String(e);
-    } finally {
-      downloading = false;
+      error = String(e);
     }
   }
 
@@ -63,12 +48,13 @@
     >
     {#if error}<small class="error">{error}</small>{/if}
   </span>
-  {#if downloading}
-    <progress value={received} max={total ?? undefined}></progress>
-    <small class="num">{total ? `${percent(received, total)} %` : "…"}</small>
-    <button class="quiet" onclick={() => api.cancelDownload()}>Cancel</button>
+  {#if download.id === net.id}
+    <DownloadProgress />
   {:else if !net.installed}
-    <button onclick={download} aria-label={`Download, ${net.sizeMb} MB`}
+    <button
+      onclick={get}
+      disabled={!!download.id}
+      aria-label={`Download, ${net.sizeMb} MB`}
       ><Icon name="download" size={14} />
       <span class="num">{net.sizeMb} MB</span></button
     >
@@ -106,9 +92,5 @@
   }
   .error {
     color: var(--danger);
-  }
-  progress {
-    flex: 1 1 80px;
-    width: auto;
   }
 </style>

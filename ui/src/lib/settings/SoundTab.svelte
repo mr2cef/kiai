@@ -266,7 +266,6 @@
           sounds={info.sounds}
           roles={info.setRoles}
           setSounds={active}
-          aliases={info.soundAliases}
           volume={config.stone.volume}
           {onpickfile}
           onchange={(v) => save((c) => (c.stone.sound = v))}
@@ -303,7 +302,6 @@
             sounds={info.sounds}
             roles={info.setRoles}
             setSounds={active}
-            aliases={info.soundAliases}
             volume={c.volume}
             {onpickfile}
             listen={false}
@@ -414,7 +412,6 @@
         sounds={info.sounds}
         roles={info.setRoles}
         setSounds={active}
-        aliases={info.soundAliases}
         volume={config.urgent_cue.volume}
         {onpickfile}
         onchange={(v) => save((c) => (c.urgent_cue.sound = v))}
