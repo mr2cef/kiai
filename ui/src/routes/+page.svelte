@@ -667,7 +667,7 @@
     padding: 12px 20px 20px;
     background: var(--surface);
     border-left: 1px solid var(--line);
-    overflow-y: auto;
+    overflow: hidden auto;
   }
   .notice {
     font-size: var(--fs-sm);

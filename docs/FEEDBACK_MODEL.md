@@ -39,7 +39,7 @@ Optional adjustment: when the game is decided (|winrate − 0.5| > `decided_marg
 | `volume` | 0.0 – 1.0 |
 | `pitch` | semitone offset, so one sample can sound "brighter" or "darker" per grade |
 | `repeat` | number of beats (e.g. 2: the sound plays twice) |
-| `visual` | `none`, `dot` (small colored marker on the stone), `ring`, `flash` (short board-edge glow) |
+| `visual` | `none`, `dot` (small colored marker on the stone), `ring`, `flash` (short board-edge glow). Only the last three rated moves are marked |
 | `color` | `auto` (the theme's color for the grade, ADR 0006) or a hex color |
 | `badge` | show a text badge in the side panel (`true/false`) |
 

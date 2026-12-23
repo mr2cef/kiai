@@ -195,6 +195,59 @@ async fn good_move_is_rated_and_ai_replies() {
     assert!(rec.errors().is_empty());
 }
 
+#[tokio::test]
+async fn a_rating_belongs_to_the_stone_not_to_the_point() {
+    let (s, _) = session(fake(0.0), Mode::Instant).await;
+    s.new_game(NewGame::default()).await.unwrap();
+    s.play(p(4, 4)).await.unwrap();
+    settle(&s).await;
+    let mut inner = s.inner.lock().await;
+    let rated = inner.ratings[0].clone();
+    // A ko: Black takes at C8, White takes back at B8, and after a threat
+    // Black takes at C8 again.
+    let mut game = Game::new(9, 7.0).unwrap();
+    for (x, y) in [
+        (1, 0),
+        (2, 0),
+        (0, 1),
+        (3, 1),
+        (1, 2),
+        (2, 2),
+        (8, 8),
+        (1, 1),
+        (2, 1),
+        (8, 0),
+        (8, 7),
+        (1, 1),
+        (7, 7),
+        (7, 0),
+    ] {
+        game.play(p(x, y)).unwrap();
+    }
+    let rating = |move_number, x, y| RatedMove {
+        move_number,
+        point: Some(p(x, y)),
+        ..rated.clone()
+    };
+    inner.ratings = vec![rating(1, 1, 0), rating(9, 2, 1)];
+    inner.game = Some(game.clone());
+    let shown = |inner: &Inner| -> Vec<usize> {
+        let ratings = snapshot(inner).unwrap().ratings;
+        ratings.iter().map(|r| r.move_number).collect()
+    };
+    assert_eq!(shown(&inner), [1], "the stone at C8 was captured");
+    game.play(p(2, 1)).unwrap();
+    inner.game = Some(game);
+    assert_eq!(shown(&inner), [1], "the new stone is not rated yet");
+    inner.ratings.push(rating(15, 2, 1));
+    assert_eq!(shown(&inner), [1, 15]);
+    // Only the last three rated moves are shown.
+    inner.ratings.insert(1, rating(3, 0, 1));
+    inner.ratings.insert(2, rating(5, 1, 2));
+    inner.ratings.remove(3);
+    assert_eq!(shown(&inner), [3, 5, 15]);
+}
+
 /// Fake KataGo with a human net that always plays A9 (or A8), and that
 /// would rather pass. `kata_passes`: KataGo's own best move is a pass.
 fn human_fake(kata_passes: bool, loaded: bool) -> (FakeEngine, Arc<StdMutex<Vec<Query>>>) {

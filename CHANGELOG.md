@@ -4,6 +4,14 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-23
+### Changed
+- While you play, only your last three moves keep their rating on the board. The review shows all of them.
+
+### Fixed
+- Ko: after taking back, the stone showed the rating of the captured stone that had been there before.
+- The panel on the right could be scrolled sideways by a few pixels.
+
 ## [0.8.0] - 2026-12-23
 ### Added
 - An SGF editor in Review (#26): place and remove stones, draw signs, letters, numbers, text, arrows and lines, write comments, judge moves and positions, name them, and edit the game info. Everything can be undone and redone.
@@ -134,7 +142,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Sounds: 58 CC0 recordings replace the synthesized cues; every cue, the heartbeat and the new stone-placement sound can use any of them (settings list with ▶ preview).
 - Fix: the feedback settings dialog crashed on open. Audio device errors are shown; Linux packages depend on the GStreamer good plugins.
 
-[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/mr2cef/kiai/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/mr2cef/kiai/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/mr2cef/kiai/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/mr2cef/kiai/compare/v0.6.0...v0.7.0

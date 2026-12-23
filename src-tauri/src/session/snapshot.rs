@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// Ratings shown on the board: more of them make it hard to read. The review
+/// has them all.
+const SHOWN_RATINGS: usize = 3;
+
 pub(super) fn snapshot(inner: &Inner) -> Option<GameState> {
     let game = inner.game.as_ref()?;
     let (last_move, last_was_pass) = match game.last_move() {
@@ -40,7 +44,18 @@ pub(super) fn snapshot(inner: &Inner) -> Option<GameState> {
         result: game.result(),
         thinking: inner.thinking,
         can_hurry: inner.thinking && inner.hurry.is_some(),
-        ratings: inner.ratings.clone(),
+        // A point can be played again after a capture (ko): a rating belongs
+        // to the stone, not to the point.
+        ratings: inner
+            .ratings
+            .iter()
+            .skip(inner.ratings.len().saturating_sub(SHOWN_RATINGS))
+            .filter(|r| {
+                r.point
+                    .is_none_or(|p| game.placed_by(p) == Some(r.move_number))
+            })
+            .cloned()
+            .collect(),
         winrate,
         score_lead: last_rating.map(|r| r.score_lead_after),
         urgent,
