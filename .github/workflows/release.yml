@@ -29,8 +29,8 @@ jobs:
       - name: Install Linux system deps
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev patchelf \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good
       - uses: dtolnay/rust-toolchain@stable
@@ -68,5 +68,5 @@ jobs:
         # The OpenCL build links libOpenCL.so.1 (the ICD loader, no GPU
         # needed for `katago version`); user systems with a GPU driver have it.
         run: |
-          sudo apt-get install -y ocl-icd-libopencl1
+          sudo apt-get -o Acquire::Retries=5 install -y ocl-icd-libopencl1
           scripts/check-bundle.sh target/release/bundle/appimage/*.AppImage target/release/bundle/deb/*.deb

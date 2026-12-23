@@ -1,0 +1,34 @@
+name: macOS
+
+# Not part of CI: macOS machines are scarce, and a job that finds none counts
+# as failed. So it runs before a release (branch release/*) and on demand:
+# gh workflow run macOS --ref BRANCH
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Rust (macOS)
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release/')
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      # tauri::generate_context! needs the built frontend to exist
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir ui build
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
