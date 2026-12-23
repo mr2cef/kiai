@@ -12,6 +12,7 @@ pub mod config;
 pub mod cue;
 pub mod pacing;
 pub mod rater;
+mod resign;
 pub mod summary;
 
 pub use ai_styles::{AiStrength, Rank};
@@ -24,6 +25,7 @@ pub use cue::{
 };
 pub use pacing::{Thinking, obviousness, think_time};
 pub use rater::{Confidence, MoveRating, is_urgent, rate};
+pub use resign::{RESIGN_TURNS, Standing, resign_margin, resigns};
 
 use serde::{Deserialize, Serialize};
 

@@ -2,18 +2,6 @@
 
 use super::*;
 
-/// The AI resigns below this winrate, when the player's shows as 100 %, ...
-const RESIGN_WINRATE: f64 = 0.005;
-/// ... but only in the endgame: from this move on 19×19, and in proportion
-/// to the number of points on smaller boards.
-const ENDGAME_MOVE: usize = 200;
-
-/// Whether the AI gives up after `moves` moves.
-pub(super) fn gives_up(moves: usize, size: u8, winrate: f64) -> bool {
-    let points = usize::from(size) * usize::from(size);
-    moves >= ENDGAME_MOVE * points / (19 * 19) && winrate < RESIGN_WINRATE
-}
-
 /// The AI's reply still to come.
 struct Reply {
     /// The longest it may take.
@@ -116,7 +104,7 @@ impl Session {
                 _ = reply.hurried => {}
             }
         }
-        self.play_reply(generation, &position, mv).await
+        self.play_reply(generation, mv).await
     }
 
     /// Waits for the rating of move `n` and announces it. In instant mode a
@@ -251,24 +239,30 @@ impl Session {
     }
 
     /// Puts the reply on the board, or resigns.
-    async fn play_reply(
-        &self,
-        generation: u64,
-        position: &Response,
-        mv: Move,
-    ) -> Result<(), SessionError> {
+    async fn play_reply(&self, generation: u64, mv: Move) -> Result<(), SessionError> {
         let mut inner = self.inner.lock().await;
         if inner.generation != generation {
             return Ok(());
         }
         let ai = inner.opts.human.opponent();
-        let size = inner.opts.size;
-        let winrate = match ai {
-            Color::Black => position.root_info.winrate,
-            Color::White => 1.0 - position.root_info.winrate,
-        };
+        let n = inner.move_count();
+        // The positions in which the AI had to move, the present one first.
+        let standings = (0..coach::RESIGN_TURNS).map(|turn| {
+            let root = &inner.done(n.checked_sub(2 * turn)?)?.root_info;
+            Some(match ai {
+                Color::Black => coach::Standing {
+                    winrate: root.winrate,
+                    behind: -root.score_lead,
+                },
+                Color::White => coach::Standing {
+                    winrate: 1.0 - root.winrate,
+                    behind: root.score_lead,
+                },
+            })
+        });
+        let resigns = coach::resigns(inner.opts.strength, inner.opts.size, n, standings);
         let game = inner.game.as_mut().ok_or(SessionError::NoGame)?;
-        if gives_up(game.move_count(), size, winrate) {
+        if resigns {
             game.resign(ai)?;
         } else if game.apply(ai, mv).is_err() {
             // Should not happen (same rules as KataGo); pass instead of

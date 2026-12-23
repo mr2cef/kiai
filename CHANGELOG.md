@@ -3,6 +3,8 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- When KataGo or a human-like opponent resigns depends on its strength: on 19×19 it must be more than 20 points (9 dan, professionals, full strength) to 60 points (20 kyu) behind, less on smaller boards. Your win chance must show 100 %, both for ten of its turns in a row. It resigns from move 144 on 19×19 (67 on 13×13, 32 on 9×9). A closer game is played to the end and counted.
 
 ## [0.9.1] - 2026-12-23
 ### Changed

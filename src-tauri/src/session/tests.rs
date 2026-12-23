@@ -1186,42 +1186,49 @@ async fn human_games(size: u8) {
     }
 }
 
-#[test]
-fn the_ai_gives_up_only_in_a_decided_endgame() {
-    use super::turn::gives_up;
-    for (size, endgame) in [(19, 200), (13, 93), (9, 44)] {
-        assert!(!gives_up(endgame - 1, size, 0.0), "{size}: too early");
-        assert!(gives_up(endgame, size, 0.001), "{size}");
-        assert!(!gives_up(endgame, size, 0.01), "{size}: not decided");
-    }
-}
-
-#[tokio::test]
-async fn a_hopeless_ai_plays_on_until_the_endgame() {
-    let engine = FakeEngine::new(|q: &Query| {
+/// A 9×9 game the AI is losing by `lead(turn)` points. The human fills three
+/// rows; the fake AI plays E5 and D4, then passes. Returns the number of
+/// moves after which it resigned.
+async fn resigned_after(lead: impl Fn(usize) -> f64 + Send + Sync + 'static) -> Option<usize> {
+    let engine = FakeEngine::new(move |q: &Query| {
         let mut out = answers(q, 0.0, false);
         for r in &mut out {
             r.root_info.winrate = 0.999; // Black's, the human's
+            r.root_info.score_lead = lead(r.turn_number);
         }
         Ok(out)
     });
     let (s, _) = session(engine, Mode::Off).await;
     s.new_game(NewGame::default()).await.unwrap();
-    // The fake AI plays E5 and D4, then passes.
-    let mut points = (0..3).flat_map(|y| (0..9).map(move |x| p(x, y)));
-    for _ in 0..22 {
-        s.play(points.next().unwrap()).await.unwrap();
+    for i in 0..26u8 {
+        s.play(p(i % 9, i / 9)).await.unwrap();
         settle(&s).await;
-        assert_eq!(s.state().await.unwrap().result, None);
+        let st = s.state().await.unwrap();
+        if let Some(result) = st.result {
+            let winner = Color::Black;
+            assert_eq!(result, GameResult::Resign { winner });
+            return Some(st.move_number);
+        }
     }
-    s.play(points.next().unwrap()).await.unwrap();
-    settle(&s).await;
-    assert_eq!(
-        s.state().await.unwrap().result,
-        Some(GameResult::Resign {
-            winner: Color::Black
-        })
-    );
+    None
+}
+
+#[tokio::test]
+async fn a_hopeless_ai_resigns_but_not_early() {
+    // Full strength on 9×9: more than 10 points, from move 32.
+    assert_eq!(resigned_after(|_| 30.0).await, Some(33));
+}
+
+#[tokio::test]
+async fn the_ai_plays_a_close_game_to_the_end() {
+    assert_eq!(resigned_after(|_| 9.0).await, None);
+}
+
+#[tokio::test]
+async fn the_ai_resigns_only_after_ten_lost_turns_in_a_row() {
+    // Its turns are the odd ones: lost at 31, 33 … 49.
+    let lead = |turn| if turn < 30 { 5.0 } else { 30.0 };
+    assert_eq!(resigned_after(lead).await, Some(49));
 }
 
 #[tokio::test]

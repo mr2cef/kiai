@@ -88,7 +88,14 @@ Self-play measurement (`strength_levels_differ_in_self_play`, 9×9, 4 games × 4
 
 ### Resigning
 
-The AI resigns only when its win chance is below 0.5 % (the player's shows as 100 %) and the game is in the endgame, taken as move 200 on 19×19 and in proportion to the number of points on smaller boards (93 on 13×13, 44 on 9×9).
+`coach::resigns`. All of this must hold:
+
+- The AI is further behind than its strength allows. On 19×19: 60 points at 20k, 50 at 10k, 40 at 5k, 32 at 1d, 20 at 9d, for professionals and at full strength, with straight lines in between. Half of it on 9×9, three quarters on 13×13.
+- Its win chance is below 0.5 % (the player's shows as 100 %).
+- Both were so on its last ten turns.
+- At least 0.4 moves per point of the board are played: move 144 on 19×19, 67 on 13×13, 32 on 9×9.
+
+The values for 5k and 9d and the first move come from the settings KataGo ships for human-like opponents (`gtp_human5k_example.cfg`, `gtp_human9d_search_example.cfg`); the other ranks are derived from them.
 
 ### Response time
 
