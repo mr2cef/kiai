@@ -38,7 +38,7 @@ ui/               # SvelteKit (static adapter) + TS
   src/lib/board/     # SVG board (kaya, stones)
   src/lib/feedback/  # grade labels, cue playback
   src/lib/play/      # side panel of a game, new-game dialog (computer or friend online)
-  src/lib/review/    # review screen, score graph
+  src/lib/review/    # review screen: tools, tree, notes, friends, KataGo
   src/lib/settings/  # the settings dialog (Feedback, Sound, Appearance, Engine, Help)
   src/lib/setup/     # KataGo setup (first-start wizard, engine section, net list)
   src/lib/ui/        # dialog, top bar, icons (UI_STRUCTURE.md)

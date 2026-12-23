@@ -6,7 +6,7 @@ Where every control belongs (issue #22, variant A of the prototype). Check it be
 
 | Question | Place |
 |---|---|
-| Do I need it for the current move or position? | **On the screen**, at most 5 controls |
+| Do I need it for the current move or position? | **On the screen**: at most 5 controls in Play, all tools in Review (see below) |
 | Is it about the game being played? | **Play** |
 | Is it about analysing or about files? | **Review** |
 | Does it apply to one game? | **New game dialog**, which remembers the last choice |
@@ -19,7 +19,19 @@ Everything has exactly one home. The only exception is mute, which is also in th
 `TopBar.svelte` is the same in both places: `[ Play | Review ]`, mute, settings. There is no ☰ menu.
 
 - **Play:** the game, Pass / Undo / Resign, "New game…".
-- **Review:** "Open SGF…", "Save SGF…", the analysis. The game and one SGF file are reviewed side by side ("This game | file.sgf"). Switching places or reviews loses nothing. The review of a running game follows it.
+- **Review:** the tools for a game record. The game, one SGF file and a friends' review are kept side by side ("This game | file.sgf | Friends"; shown only if there is more than one). Switching places or reviews loses nothing. The review of a running game follows it.
+
+## Review panel
+
+Play stays calm because you are playing. In Review the tools are the point, so all of them are visible at once, without an edit mode. From top to bottom, most needed first:
+
+1. **The record:** title, "Game info…", `Open… | Save… | Together…`; with friends, who is here and what happened last.
+2. **Board:** 12 tools that say what a click does, one line of help, undo and redo.
+3. **Moves and variations:** steps, jumps to the next mistake, comment or variation, the tree, and its order.
+4. **This move:** judgement, comment, name.
+5. **KataGo:** one collapsed line, as it is the least important here. KataGo's moves are on the board, only while the Play tool is active: every move it searched, coloured by grade; those with 25 visits or more show their loss, the others are small dots.
+
+A new tool goes into one of these parts; there is no sixth.
 
 ## New game dialog
 
@@ -40,7 +52,7 @@ Everything has exactly one home. The only exception is mute, which is also in th
 1. "…" means: this opens a dialog or a file picker.
 2. The same thing has the same name everywhere.
 3. Settings apply at once. If a restart is needed, a bar appears only after a change ("Restart KataGo to use this.").
-4. A disabled control says why.
+4. A disabled control says why (as a tooltip in the Review panel).
 5. Common choices on top, one collapsed "Advanced" at the bottom.
 6. Every dialog uses `Dialog.svelte`: it closes with ✕, `Esc` and a click outside, keeps the focus inside and returns it, and scrolls when it is too tall. Only the first-start wizard cannot be dismissed.
 7. Leaving something that would be lost (running game, unsaved variations) asks first; nothing else does. Not done yet: closing the window does not ask.

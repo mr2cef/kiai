@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   AppInfo,
+  Change,
   Cue,
   DownloadProgress,
   EngineSettings,
@@ -50,15 +51,39 @@ export const api = {
       path,
       visits,
     }),
+  /** SGF text, e.g. pasted from another program. */
+  reviewOpenText: (text: string, visits: number) =>
+    invoke<{ review: ReviewState; games: number }>("review_open_text", {
+      text,
+      visits,
+    }),
+  reviewNew: (size: number, komi: number, visits: number) =>
+    invoke<ReviewState>("review_new", { size, komi, visits }),
+  reviewShowGame: (index: number) =>
+    invoke<ReviewState>("review_show_game", { index }),
+  reviewChange: (change: Change) =>
+    invoke<ReviewState>("review_change", { change }),
+  reviewUndo: () => invoke<ReviewState>("review_undo"),
+  reviewRedo: () => invoke<ReviewState>("review_redo"),
+  /** SGF text of a variation. */
+  reviewCopy: (node: number) => invoke<string>("review_copy", { node }),
+  reviewShare: (name: string) => invoke<string>("review_share", { name }),
+  reviewJoin: (code: string, name: string) =>
+    invoke<ReviewState>("review_join", { code, name }),
+  reviewLeave: () => invoke<ReviewState>("review_leave"),
+  reviewAlone: (on: boolean, shareLine: boolean) =>
+    invoke<ReviewState>("review_alone", { on, shareLine }),
+  reviewShowAnalysis: (on: boolean) =>
+    invoke<ReviewState>("review_show_analysis", { on }),
+  reviewWriting: (node: number | null) =>
+    invoke<void>("review_writing", { node }),
+  /** Back to the friends' review, after a look at another one. */
+  reviewShowShared: () => invoke<ReviewState>("review_show_shared"),
   reviewState: () => invoke<ReviewState | null>("review_state"),
   reviewGoto: (node: number) => invoke<ReviewState>("review_goto", { node }),
   reviewPlay: (p: Point) =>
     invoke<ReviewState>("review_play", { x: p.x, y: p.y }),
   reviewPass: () => invoke<ReviewState>("review_pass"),
-  reviewDelete: (node: number) =>
-    invoke<ReviewState>("review_delete", { node }),
-  reviewPromote: (node: number) =>
-    invoke<ReviewState>("review_promote", { node }),
   reviewSave: (path: string) => invoke<ReviewState>("review_save", { path }),
   /** Shows the opened SGF file again, after a look at the game. */
   reviewShowFile: () => invoke<ReviewState>("review_show_file"),

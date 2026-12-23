@@ -5,6 +5,7 @@
 import type { AiStrength, Color, Grade } from "../types";
 import { DEFAULT_SEED, palette, type Mode } from "./palette";
 
+export type Unit = "points" | "percent";
 export type Scheme = "system" | "light" | "dark";
 
 type Stored = {
@@ -23,6 +24,15 @@ type Stored = {
   size: number;
   color: Color;
   handicap: number;
+  /** Leads and losses in points or as win chance. */
+  unit: Unit;
+  /** Review: what KataGo shows on the board. */
+  showTerritory: boolean;
+  showCandidates: boolean;
+  /** The KataGo part of the review panel is open. */
+  kataOpen: boolean;
+  /** Shown to friends in a shared review. */
+  name: string;
 };
 
 const KEY = "kiai.prefs";
@@ -37,6 +47,11 @@ const DEFAULTS: Stored = {
   size: 9,
   color: "black",
   handicap: 0,
+  unit: "points",
+  showTerritory: false,
+  showCandidates: true,
+  kataOpen: false,
+  name: "",
 };
 
 function load(): Stored {
@@ -61,6 +76,11 @@ class Prefs {
   size = $state(9);
   color = $state<Color>("black");
   handicap = $state(0);
+  unit = $state<Unit>("points");
+  showTerritory = $state(false);
+  showCandidates = $state(true);
+  kataOpen = $state(false);
+  name = $state("");
   systemDark = $state(darkQuery()?.matches ?? true);
 
   mode: Mode = $derived(
@@ -84,6 +104,11 @@ class Prefs {
     this.size = s.size;
     this.color = s.color;
     this.handicap = s.handicap;
+    this.unit = s.unit;
+    this.showTerritory = s.showTerritory;
+    this.showCandidates = s.showCandidates;
+    this.kataOpen = s.kataOpen;
+    this.name = s.name;
   }
 
   save() {
@@ -98,6 +123,11 @@ class Prefs {
       size: this.size,
       color: this.color,
       handicap: this.handicap,
+      unit: this.unit,
+      showTerritory: this.showTerritory,
+      showCandidates: this.showCandidates,
+      kataOpen: this.kataOpen,
+      name: this.name,
     };
     try {
       globalThis.localStorage?.setItem(KEY, JSON.stringify(s));

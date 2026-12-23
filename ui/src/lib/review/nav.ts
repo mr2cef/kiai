@@ -1,7 +1,8 @@
 // Pure helpers for the review screen: navigation, graph geometry, labels.
 // Kept free of Svelte so they are unit-tested.
 
-import type { Color, Grade, NodeView, Point } from "../types";
+import type { Color, Grade, MoveRating, NodeView, Point } from "../types";
+import type { Unit } from "../theme/prefs.svelte";
 import { GRADES } from "../types";
 
 /** Index of `grade` from best (0) to worst. */
@@ -40,6 +41,53 @@ export function step(line: number[], cursor: number, dir: number): number {
   return line[i];
 }
 
+/** What the ↑ ↓ keys jump to. */
+export type Stop = "mistake" | "comment" | "variation";
+
+/** The next position on `line` with a mistake, a comment or variations. */
+export function findStop(
+  nodes: NodeView[],
+  line: number[],
+  cursor: number,
+  dir: 1 | -1,
+  stop: Stop,
+  player: Color | null,
+): number | null {
+  if (stop === "mistake")
+    return findMistake(nodes, line, cursor, dir, "mistake", player);
+  for (
+    let i = line.indexOf(cursor) + dir;
+    i >= 0 && i < line.length;
+    i += dir
+  ) {
+    const n = nodes[line[i]];
+    if (stop === "comment" ? n.comment : n.children.length > 1) return n.id;
+  }
+  return null;
+}
+
+/** The node on `line` after move `number`. */
+export function atMove(
+  nodes: NodeView[],
+  line: number[],
+  number: number,
+): number | null {
+  return line.find((id) => nodes[id].moveNumber === number) ?? null;
+}
+
+/** The variation `id` belongs to: its first node and place among others. */
+export function branch(
+  nodes: NodeView[],
+  id: number,
+): { node: number; index: number } | null {
+  for (let n = nodes[id]; n.parent !== null; n = nodes[n.parent]) {
+    const siblings = nodes[n.parent].children;
+    if (siblings.length > 1)
+      return { node: n.id, index: siblings.indexOf(n.id) };
+  }
+  return null;
+}
+
 /** Letters A, B, C … for the variations (children) of a node. */
 export function variationLabels(
   nodes: NodeView[],
@@ -55,6 +103,12 @@ export function variationLabels(
 
 export type GraphPoint = { id: number; x: number; y: number; lead: number };
 
+/** A lead in the chosen unit, 0 = even: points, or percent beyond 50. */
+export function leadIn(n: NodeView, unit: Unit): number | null {
+  if (unit === "points") return n.scoreLead;
+  return n.winrate === null ? null : (n.winrate - 0.5) * 100;
+}
+
 /**
  * Score-lead line for the graph. x spans 0..width over the line, y maps
  * ±`scale` points to 0..height (Black up). Nodes without analysis are
@@ -66,15 +120,19 @@ export function graphPoints(
   width: number,
   height: number,
   minScale = 10,
+  unit: Unit = "points",
 ): { points: GraphPoint[]; scale: number } {
   const leads = line
-    .map((id) => nodes[id].scoreLead)
+    .map((id) => leadIn(nodes[id], unit))
     .filter((l): l is number => l !== null);
-  const scale = Math.max(minScale, ...leads.map((l) => Math.abs(l)));
+  const scale =
+    unit === "percent"
+      ? 50
+      : Math.max(minScale, ...leads.map((l) => Math.abs(l)));
   const n = Math.max(1, line.length - 1);
   const points: GraphPoint[] = [];
   line.forEach((id, i) => {
-    const lead = nodes[id].scoreLead;
+    const lead = leadIn(nodes[id], unit);
     if (lead === null) return;
     points.push({
       id,
@@ -93,7 +151,31 @@ export function nodeAtX(line: number[], x: number, width: number): number {
   return line[Math.min(i, line.length - 1)];
 }
 
-/** "B+3.5" / "W+0.5" for Black's score lead. */
-export function formatLead(lead: number): string {
-  return lead >= 0 ? `B+${lead.toFixed(1)}` : `W+${(-lead).toFixed(1)}`;
+/** Who is ahead: "Black +2.1" or "Black 61%". */
+export function formatLead(n: NodeView, unit: Unit): string | null {
+  const lead = leadIn(n, unit);
+  if (lead === null) return null;
+  const who = lead >= 0 ? "Black" : "White";
+  return unit === "points"
+    ? `${who} +${Math.abs(lead).toFixed(1)}`
+    : `${who} ${Math.round(50 + Math.abs(lead))}%`;
+}
+
+/** What a move cost, short enough for the board: "0", "−1.4", "−8%". */
+export function shortLoss(points: number, winrate: number, unit: Unit): string {
+  const loss =
+    unit === "points" ? points.toFixed(1) : String(Math.round(winrate * 100));
+  if (Number(loss) <= 0) return "0";
+  return unit === "points" ? `−${loss}` : `−${loss}%`;
+}
+
+/** The same in words. */
+export function lossInWords(r: MoveRating, unit: Unit): string {
+  if (unit === "points")
+    return r.pointLoss < 0.05
+      ? "No points lost"
+      : `${r.pointLoss.toFixed(1)} points lost`;
+  // The best move costs nothing; the rest is noise of the search.
+  const lost = r.pointLoss > 0 ? Math.round(-r.winrateDelta * 100) : 0;
+  return lost < 1 ? "No win chance lost" : `${lost}% win chance lost`;
 }

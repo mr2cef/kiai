@@ -138,6 +138,100 @@ export type NodeView = {
   scoreLead: number | null;
   winrate: number | null;
   comment: string | null;
+  name: string | null;
+  moveNote: MoveNote | null;
+  positionNote: PositionNote | null;
+  hotspot: boolean;
+};
+
+export type MoveNote =
+  "veryGood" | "good" | "interesting" | "doubtful" | "bad" | "veryBad";
+export type PositionNote = "black" | "white" | "even" | "unclear";
+export type Mark = "triangle" | "square" | "circle" | "cross" | "selected";
+
+/** What is drawn on the board of a position. */
+export type Markup = {
+  marks: { point: Point; mark: Mark }[];
+  labels: { point: Point; text: string }[];
+  links: { from: Point; to: Point; arrow: boolean }[];
+  blackTerritory: Point[];
+  whiteTerritory: Point[];
+};
+
+/** A move KataGo looked at. */
+export type Candidate = {
+  point: Point;
+  visits: number;
+  /** Compared with KataGo's best move, for the player to move. */
+  pointLoss: number;
+  winrateLoss: number;
+  grade: Grade;
+  best: boolean;
+  /** Searched too little: shown small, without numbers. */
+  uncertain: boolean;
+};
+
+/** A change to the record; the logic is in Rust (`review/change.rs`). */
+export type Change =
+  | { type: "mark"; node: number; point: Point; mark: Mark }
+  | {
+      type: "sequence";
+      node: number;
+      point: Point;
+      kind: "letters" | "numbers";
+    }
+  | { type: "label"; node: number; point: Point; text: string }
+  | { type: "link"; node: number; from: Point; to: Point; arrow: boolean }
+  | { type: "clearMarkup"; node: number }
+  | { type: "comment"; node: number; text: string }
+  | { type: "name"; node: number; text: string }
+  | { type: "moveNote"; node: number; note: MoveNote | null }
+  | { type: "positionNote"; node: number; note: PositionNote | null }
+  | { type: "hotspot"; node: number; on: boolean }
+  | { type: "stone"; node: number; point: Point; color: Color | null }
+  | { type: "info"; values: Record<string, string> }
+  | { type: "paste"; node: number; text: string }
+  | { type: "delete"; node: number }
+  | { type: "makeMain"; node: number }
+  | { type: "reorder"; node: number; index: number };
+
+export type ReviewSource = "game" | "file" | "shared";
+
+export type Person = {
+  /** 0 is the host. */
+  id: number;
+  name: string;
+  /** Trying something alone. */
+  away: boolean;
+  /** The comment they are writing. */
+  writing: number | null;
+};
+
+export type What =
+  | "joined"
+  | "left"
+  | "moved"
+  | "played"
+  | "stone"
+  | "drew"
+  | "wrote"
+  | "judged"
+  | "added"
+  | "deleted"
+  | "changed"
+  | "undid"
+  | "redid";
+
+/** A review shared with friends. */
+export type SharedView = {
+  host: boolean;
+  me: number;
+  people: Person[];
+  connected: boolean;
+  alone: boolean;
+  showAnalysis: boolean;
+  did: { id: number; name: string; what: What } | null;
+  code: string | null;
 };
 
 export type Mistake = {
@@ -159,11 +253,13 @@ export type PlayerSummary = {
 
 export type ReviewState = {
   /** The game on the play screen, or an SGF file. Both are kept. */
-  source: "game" | "file";
+  source: ReviewSource;
   /** The open SGF file, also while the game is shown. */
   openFile: string | null;
   /** Variations that are not in a file yet. */
-  unsaved: { game: boolean; file: boolean };
+  unsaved: { game: boolean; file: boolean; shared: boolean };
+  hasFile: boolean;
+  hasShared: boolean;
   info: {
     size: number;
     komi: number;
@@ -173,6 +269,8 @@ export type ReviewState = {
     whiteRank: string | null;
     result: string | null;
     date: string | null;
+    /** Game info properties by SGF name. */
+    details: Record<string, string>;
   };
   file: string | null;
   human: Color | null;
@@ -192,9 +290,19 @@ export type ReviewState = {
     pv: string[];
     scoreLead: number;
   } | null;
+  candidates: Candidate[];
   /** [Black, White] over the main line. */
   summary: [PlayerSummary, PlayerSummary];
   progress: { done: number; total: number; running: boolean };
+  markup: Markup;
+  canUndo: boolean;
+  canRedo: boolean;
+  /** Titles of all games in the file, and which one this is. */
+  games: string[];
+  gameIndex: number;
+  /** Which review friends see, also while another one is shown. */
+  sharing: ReviewSource | null;
+  shared: SharedView | null;
 };
 
 export type Backend = "gpu" | "cpu";

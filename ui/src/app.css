@@ -184,9 +184,20 @@ input[type="number"] {
   width: 5.5rem;
   font-variant-numeric: tabular-nums;
 }
+/* The system draws its own grey box otherwise. */
 select {
-  padding-right: 6px;
+  appearance: none;
+  padding-right: 26px;
   cursor: pointer;
+  text-overflow: ellipsis;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--text-3) 50%),
+    linear-gradient(-45deg, transparent 50%, var(--text-3) 50%);
+  background-position:
+    right 15px center,
+    right 10px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
 }
 optgroup {
   color: var(--text-3);

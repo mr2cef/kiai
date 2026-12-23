@@ -1,6 +1,6 @@
 <script lang="ts">
   // Thin line icons (24×24, 1.5 stroke), drawn for Kiai.
-  type Name =
+  export type Name =
     | "plus"
     | "review"
     | "folder"
@@ -20,7 +20,14 @@
     | "mute"
     | "gear"
     | "download"
-    | "trash";
+    | "trash"
+    | "redo"
+    | "triangle"
+    | "square"
+    | "circle"
+    | "cross"
+    | "arrow"
+    | "line";
   let { name, size = 16 }: { name: Name; size?: number } = $props();
 
   const PATHS: Record<Name, string> = {
@@ -45,6 +52,13 @@
     mute: "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5M21 9.5l-5 5",
     gear: "M10.5 5.5L10.6 2.9L13.4 2.9L13.5 5.5L15.6 6.3L17.5 4.6L19.4 6.5L17.7 8.4L18.5 10.5L21.1 10.6L21.1 13.4L18.5 13.5L17.7 15.6L19.4 17.5L17.5 19.4L15.6 17.7L13.5 18.5L13.4 21.1L10.6 21.1L10.5 18.5L8.4 17.7L6.5 19.4L4.6 17.5L6.3 15.6L5.5 13.5L2.9 13.4L2.9 10.6L5.5 10.5L6.3 8.4L4.6 6.5L6.5 4.6L8.4 6.3zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6",
     download: "M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14",
+    redo: "M15 7l4 4-4 4M19 11h-9a5 5 0 0 0 0 10h2",
+    triangle: "M12 5l8 14H4z",
+    square: "M6 6h12v12H6z",
+    circle: "M5 12a7 7 0 1 0 14 0a7 7 0 1 0-14 0",
+    cross: "M6 6l12 12M18 6 6 18",
+    arrow: "M5 19 19 5M10 5h9v9",
+    line: "M5 19 19 5",
     trash: "M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.5 10.5v5M13.5 10.5v5",
   };
 </script>
