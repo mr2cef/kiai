@@ -2,9 +2,17 @@
 
 use super::*;
 
-/// AI resigns when its winrate drops below this after `RESIGN_MIN_MOVES`.
-const RESIGN_WINRATE: f64 = 0.02;
-const RESIGN_MIN_MOVES: usize = 30;
+/// The AI resigns below this winrate, when the player's shows as 100 %, ...
+const RESIGN_WINRATE: f64 = 0.005;
+/// ... but only in the endgame: from this move on 19×19, and in proportion
+/// to the number of points on smaller boards.
+const ENDGAME_MOVE: usize = 200;
+
+/// Whether the AI gives up after `moves` moves.
+pub(super) fn gives_up(moves: usize, size: u8, winrate: f64) -> bool {
+    let points = usize::from(size) * usize::from(size);
+    moves >= ENDGAME_MOVE * points / (19 * 19) && winrate < RESIGN_WINRATE
+}
 
 /// The AI's reply still to come.
 struct Reply {
@@ -254,12 +262,13 @@ impl Session {
             return Ok(());
         }
         let ai = inner.opts.human.opponent();
+        let size = inner.opts.size;
         let winrate = match ai {
             Color::Black => position.root_info.winrate,
             Color::White => 1.0 - position.root_info.winrate,
         };
         let game = inner.game.as_mut().ok_or(SessionError::NoGame)?;
-        if game.move_count() >= RESIGN_MIN_MOVES && winrate < RESIGN_WINRATE {
+        if gives_up(game.move_count(), size, winrate) {
             game.resign(ai)?;
         } else if game.apply(ai, mv).is_err() {
             // Should not happen (same rules as KataGo); pass instead of
