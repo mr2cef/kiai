@@ -5,10 +5,12 @@
 //! - [`KataGo`]: the real engine (child process)
 //! - [`FakeEngine`]: scripted engine for tests
 
+mod compact;
 mod fake;
 mod katago;
 pub mod types;
 
+pub use compact::Compact;
 pub use fake::FakeEngine;
 pub use katago::{EngineStatus, KataGo, KataGoConfig};
 pub use types::{EngineMessage, MoveInfo, Query, Response, RootInfo, RulesSpec};

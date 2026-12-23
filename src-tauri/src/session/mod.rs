@@ -1,23 +1,23 @@
-//! A game against KataGo with live per-move feedback.
+//! A game with live per-move feedback, against KataGo or a friend.
 //!
 //! Framework-independent: events go to an [`EventSink`] (Tauri in the app,
-//! a Vec in tests). Locks are never held across engine awaits; every engine
-//! result is checked against a generation counter so results that arrive
-//! after an undo or a new game are dropped.
-//!
-//! In an online game (ADR 0007) a friend plays the other color over a
-//! [`net::Link`]; KataGo then only rates the human's moves and counts.
+//! a Vec in tests). Every change of the position ends in [`Session::go_on`],
+//! and every position is analysed once (`analysis.rs`). Locks are never held
+//! across engine awaits; results are checked against a generation counter,
+//! so those that arrive after an undo or a new game are dropped.
 
 use coach::ai_styles::{self, AiStrength};
-use coach::{Cue, FeedbackConfig, FireOn, HeartbeatCue, Mode, MoveRating};
+use coach::{Cue, FeedbackConfig, HeartbeatCue, Mode, MoveRating};
 use engine::{Engine, Query, Response};
-use go_core::{Board, Color, Game, GameResult, IllegalMove, Move, Point, from_gtp, to_gtp};
+use go_core::{Board, Color, Game, GameResult, IllegalMove, Move, Point, from_gtp};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{Mutex, oneshot};
+use tokio::sync::{Mutex, Notify, oneshot};
+use tokio::time::Instant;
 
-mod background;
+mod analysis;
 mod online;
 mod snapshot;
 #[cfg(test)]
@@ -25,6 +25,7 @@ mod tests;
 mod turn;
 
 use online::Online;
+pub use online::{GameSetup, Invite, Msg, Offer};
 use snapshot::snapshot;
 
 /// Options for a new game.
@@ -35,9 +36,6 @@ pub struct NewGame {
     pub komi: f32,
     /// Color the human plays.
     pub human: Color,
-    /// KataGo visits per analysis = analysis quality (and the strength of
-    /// the full-strength AI).
-    pub visits: u32,
     /// How the AI chooses its moves.
     pub strength: AiStrength,
     /// Fixed handicap stones for Black (0 or 2–9); White then moves first.
@@ -53,7 +51,6 @@ impl Default for NewGame {
             size: 9,
             komi: 7.0,
             human: Color::Black,
-            visits: 200,
             strength: AiStrength::Full,
             handicap: 0,
             thinking_secs: 0,
@@ -186,34 +183,51 @@ pub(crate) struct CurrentGame {
     pub game: Game,
     pub human: Color,
     pub opponent: String,
+    /// Finished analyses by number of moves.
+    pub analyses: BTreeMap<usize, Analysis>,
+    /// Positions whose analysis is under way.
+    pub pending: BTreeSet<usize>,
+}
+
+/// KataGo's opinion of a position, and how closely it was asked to look.
+#[derive(Debug, Clone)]
+pub(crate) struct Analysis {
+    pub result: Response,
+    pub visits: u32,
 }
 
 struct Inner {
     game: Option<Game>,
-    /// Counts the games played, so a review knows whether it is still about
-    /// this one.
+    /// Counts the games played, so that a review or a friend's message
+    /// still about an earlier one can be told apart.
     game_id: u64,
     opts: NewGame,
+    /// KataGo visits per position = analysis quality (and the strength of
+    /// the full-strength AI).
+    visits: u32,
     feedback: FeedbackConfig,
-    /// Bumped by every action that invalidates running analyses.
+    /// Bumped when the game does not simply go on (undo, resignation, new
+    /// game): whatever is still running is about something else then.
     generation: u64,
+    /// The AI is about to reply.
     thinking: bool,
     query_seq: u64,
-    running_query: Option<String>,
+    /// Running queries, with the position each is about.
+    running: BTreeMap<String, Option<usize>>,
+    /// By number of moves. May be partial results.
+    analyses: BTreeMap<usize, Analysis>,
+    /// Why the last analysis did not work.
+    failed: Option<SessionError>,
     /// Ends the wait before the AI's reply. Sending = play now; dropping it
     /// (undo, resign, new game) wakes the turn, which then sees that it is
     /// superseded.
     hurry: Option<oneshot::Sender<()>>,
-    ratings: Vec<RatedMove>,
-    /// Background analysis of the position the human has to move in.
-    ponder: Option<Ponder>,
     /// Seeds the weakened AI's move sampling.
     rng: ai_styles::Rng,
     /// Final count of a game that ended by two passes.
     count: Option<Count>,
     /// The game is against a friend over the internet.
     online: Option<Online>,
-    online_seq: u64,
 }
 
 /// KataGo's count of a finished game.
@@ -225,25 +239,21 @@ enum Count {
     },
 }
 
-/// Background analysis of the human's position. Its result drives the
-/// urgent cue and is reused as the "before" analysis of the next rating.
-struct Ponder {
-    query_id: String,
-    /// Final result, once KataGo is done.
-    result: Option<Response>,
-}
-
 /// Timing knobs (shortened in tests).
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
     /// Minimum pause before the AI's stone appears, so the move feels deliberate.
     pub ai_delay: Duration,
+    /// How long the feedback waits for KataGo's final word before it goes
+    /// with a first guess.
+    pub first_guess: Duration,
 }
 
 impl Default for Timing {
     fn default() -> Self {
         Timing {
             ai_delay: Duration::from_millis(350),
+            first_guess: Duration::from_millis(1500),
         }
     }
 }
@@ -252,6 +262,8 @@ impl Default for Timing {
 pub struct Session {
     inner: Arc<Mutex<Inner>>,
     engine: Arc<Mutex<Option<Arc<dyn Engine>>>>,
+    /// Rings when an analysis has made progress.
+    news: Arc<Notify>,
     sink: Arc<dyn EventSink>,
     timing: Timing,
 }
@@ -263,17 +275,17 @@ impl Session {
                 game: None,
                 game_id: 0,
                 opts: NewGame::default(),
+                visits: 200,
                 feedback,
                 generation: 0,
                 thinking: false,
                 query_seq: 0,
-                running_query: None,
+                running: BTreeMap::new(),
+                analyses: BTreeMap::new(),
+                failed: None,
                 hurry: None,
-                ratings: Vec::new(),
-                ponder: None,
                 count: None,
                 online: None,
-                online_seq: 0,
                 rng: ai_styles::Rng::new(
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
@@ -281,6 +293,7 @@ impl Session {
                 ),
             })),
             engine: Arc::new(Mutex::new(None)),
+            news: Arc::default(),
             sink,
             timing,
         }
@@ -296,13 +309,25 @@ impl Session {
     }
 
     /// Replaces the feedback config and re-emits the state, so the
-    /// heartbeat and urgency follow the new settings at once.
+    /// ratings, the heartbeat and urgency follow the new settings at once.
     pub async fn set_feedback(&self, cfg: FeedbackConfig) {
         let mut inner = self.inner.lock().await;
         inner.feedback = cfg;
-        let state = snapshot(&inner);
-        drop(inner);
-        if let Some(s) = state {
+        self.show(&inner);
+    }
+
+    /// How closely KataGo looks at a position, in games and reviews.
+    pub async fn set_visits(&self, visits: u32) {
+        self.inner.lock().await.visits = visits.max(1);
+    }
+
+    pub(crate) async fn visits(&self) -> u32 {
+        self.inner.lock().await.visits
+    }
+
+    /// Tells the UI about the game as it is now.
+    fn show(&self, inner: &Inner) {
+        if let Some(s) = snapshot(inner) {
             self.sink.emit(Event::State(Box::new(s)));
         }
     }
@@ -318,10 +343,14 @@ impl Session {
             id: inner.game_id,
             game: inner.game.clone()?,
             human: inner.opts.human,
-            opponent: match inner.online {
-                Some(_) => "Friend".into(),
-                None => inner.opts.strength.to_string(),
-            },
+            opponent: inner.opponent(),
+            analyses: inner
+                .analyses
+                .iter()
+                .filter(|(_, a)| !a.result.is_during_search)
+                .map(|(turn, a)| (*turn, a.clone()))
+                .collect(),
+            pending: inner.pending(),
         })
     }
 
@@ -344,31 +373,26 @@ impl Session {
     }
 
     pub async fn new_game(&self, opts: NewGame) -> Result<GameState, SessionError> {
+        self.start(opts, None).await.map(|(state, _)| state)
+    }
+
+    /// Starts a game against KataGo, or a friend. Returns its id, too.
+    async fn start(
+        &self,
+        opts: NewGame,
+        online: Option<Online>,
+    ) -> Result<(GameState, u64), SessionError> {
         let game = Game::with_handicap(opts.size, opts.komi, usize::from(opts.handicap))?;
-        let ai_first;
-        let generation;
-        let state = {
-            let mut inner = self.inner.lock().await;
-            self.cancel_running(&mut inner).await;
-            inner.generation += 1;
-            generation = inner.generation;
-            inner.game = Some(game);
-            inner.game_id += 1;
-            inner.opts = opts.clone();
-            inner.ratings.clear();
-            inner.count = None;
-            inner.online = None;
-            ai_first = game_to_move(&inner) != opts.human;
-            inner.thinking = ai_first;
-            snapshot(&inner).expect("game set")
-        };
-        self.sink.emit(Event::State(Box::new(state.clone())));
-        if ai_first {
-            self.spawn_ai_turn(generation, None);
-        } else {
-            self.spawn_ponder(generation);
-        }
-        Ok(state)
+        let mut inner = self.inner.lock().await;
+        self.supersede(&mut inner).await;
+        inner.game = Some(game);
+        inner.game_id += 1;
+        inner.opts = opts;
+        inner.analyses.clear();
+        inner.online = online;
+        self.go_on(&mut inner, false);
+        let state = snapshot(&inner).ok_or(SessionError::NoGame)?;
+        Ok((state, inner.game_id))
     }
 
     /// The human plays a stone.
@@ -382,74 +406,29 @@ impl Session {
     }
 
     async fn human_move(&self, mv: Move) -> Result<(), SessionError> {
-        let generation;
-        let before;
-        {
-            let mut inner = self.inner.lock().await;
-            let human = inner.opts.human;
-            let thinking = inner.thinking;
-            let game = inner.game.as_ref().ok_or(SessionError::NoGame)?;
-            if game.is_over() {
-                return Err(go_core::GameError::GameOver.into());
-            }
-            if game.to_move() != human {
-                return Err(SessionError::NotYourTurn);
-            }
-            if thinking {
-                return Err(SessionError::Busy);
-            }
-            if inner.online.as_ref().is_some_and(|o| !o.connected) {
-                return Err(SessionError::Disconnected);
-            }
-            let game = inner.game.as_mut().ok_or(SessionError::NoGame)?;
-            match mv {
-                Move::Play { point } => {
-                    game.play(point)?;
-                }
-                Move::Pass => game.pass()?,
-            }
-            let over = game.is_over();
-            let n = game.move_count();
-            Self::send_online(&inner, net::Msg::Move { number: n, mv });
-            before = match inner.ponder.take() {
-                Some(Ponder {
-                    result: Some(r), ..
-                }) if r.turn_number + 1 == n => Some(r),
-                Some(p) => {
-                    self.terminate(&p.query_id).await;
-                    None
-                }
-                None => None,
-            };
-            inner.generation += 1;
-            let online = inner.online.as_ref().map(|o| (o.host, o.feedback));
-            inner.thinking = !over && online.is_none();
-            if over {
-                inner.count = Some(Count::Running);
-            }
-            let state = snapshot(&inner).expect("game");
-            self.sink.emit(Event::State(Box::new(state)));
-            generation = inner.generation;
-            match online {
-                // The friend replies; KataGo only rates (if agreed) and the
-                // host counts.
-                Some((host, feedback)) => {
-                    if over && host {
-                        self.spawn_count(generation);
-                    }
-                    if feedback {
-                        self.spawn_ai_turn(generation, Some((mv, before, n)));
-                    }
-                    return Ok(());
-                }
-                None if over => {
-                    self.spawn_count(generation);
-                    return Ok(());
-                }
-                None => {}
-            }
-            self.spawn_ai_turn(generation, Some((mv, before, n)));
+        let mut inner = self.inner.lock().await;
+        let human = inner.opts.human;
+        let (thinking, lost) = (
+            inner.thinking,
+            inner.online.as_ref().is_some_and(|o| !o.connected),
+        );
+        let game = inner.game.as_mut().ok_or(SessionError::NoGame)?;
+        if game.is_over() {
+            return Err(go_core::GameError::GameOver.into());
         }
+        if game.to_move() != human {
+            return Err(SessionError::NotYourTurn);
+        }
+        if thinking {
+            return Err(SessionError::Busy);
+        }
+        if lost {
+            return Err(SessionError::Disconnected);
+        }
+        game.apply(human, mv)?;
+        let number = game.move_count();
+        inner.tell(Msg::Move { number, mv });
+        self.go_on(&mut inner, true);
         Ok(())
     }
 
@@ -460,115 +439,101 @@ impl Session {
         if inner.online.is_some() {
             return Err(SessionError::Online);
         }
-        self.cancel_running(&mut inner).await;
-        inner.generation += 1;
-        let generation = inner.generation;
+        self.supersede(&mut inner).await;
         let human = inner.opts.human;
-        let game = inner.game.as_mut().ok_or(SessionError::NoGame)?;
-        if matches!(game.result(), Some(GameResult::Resign { .. })) {
-            game.undo();
-        } else {
-            while matches!(game.last_move(), Some((c, _)) if c != human) {
-                game.undo();
+        let game = inner.game.as_ref().ok_or(SessionError::NoGame)?;
+        if !matches!(game.result(), Some(GameResult::Resign { .. })) {
+            while matches!(inner.game.as_ref().and_then(Game::last_move), Some((c, _)) if c != human)
+            {
+                inner.take_back();
             }
-            game.undo();
         }
-        let n = game.move_count();
-        let ai_to_move = !game.is_over() && game.to_move() != human;
-        inner.thinking = ai_to_move;
-        inner.count = None;
-        inner.ratings.retain(|r| r.move_number <= n);
-        let state = snapshot(&inner).expect("game");
-        drop(inner);
-        self.sink.emit(Event::State(Box::new(state.clone())));
-        if ai_to_move {
-            self.spawn_ai_turn(generation, None);
-        } else if state.result.is_none() {
-            self.spawn_ponder(generation);
-        }
-        Ok(state)
+        inner.take_back();
+        self.go_on(&mut inner, false);
+        snapshot(&inner).ok_or(SessionError::NoGame)
     }
 
     pub async fn resign(&self) -> Result<GameState, SessionError> {
         let mut inner = self.inner.lock().await;
-        self.cancel_running(&mut inner).await;
-        inner.generation += 1;
-        inner.thinking = false;
         let human = inner.opts.human;
         inner
             .game
             .as_mut()
             .ok_or(SessionError::NoGame)?
             .resign(human)?;
-        Self::send_online(&inner, net::Msg::Resign { color: human });
-        let state = snapshot(&inner).expect("game");
-        drop(inner);
-        self.sink.emit(Event::State(Box::new(state.clone())));
-        Ok(state)
+        self.supersede(&mut inner).await;
+        inner.tell(Msg::Resign { color: human });
+        self.go_on(&mut inner, false);
+        snapshot(&inner).ok_or(SessionError::NoGame)
     }
 
     /// "Play now": the AI answers as soon as KataGo is done.
     pub async fn hurry(&self) {
         let mut inner = self.inner.lock().await;
-        let Some(tx) = inner.hurry.take() else {
-            return;
-        };
-        let _ = tx.send(());
-        let state = snapshot(&inner);
-        drop(inner);
-        if let Some(s) = state {
-            self.sink.emit(Event::State(Box::new(s)));
+        if let Some(tx) = inner.hurry.take() {
+            let _ = tx.send(());
+            self.show(&inner);
         }
     }
 
-    async fn cancel_running(&self, inner: &mut Inner) {
+    /// Stops whatever is still running for the position so far.
+    async fn supersede(&self, inner: &mut Inner) {
+        inner.generation += 1;
         inner.hurry = None;
-        if let Some(id) = inner.running_query.take() {
-            self.terminate(&id).await;
-        }
-        if let Some(p) = inner.ponder.take()
-            && p.result.is_none()
-        {
-            self.terminate(&p.query_id).await;
-        }
-    }
-
-    async fn terminate(&self, id: &str) {
-        if let Ok(e) = self.engine().await {
-            e.terminate(id);
-        }
-    }
-
-    /// Stores `r` (replacing an earlier rating of the same move) and emits
-    /// the new state, preceded by `MoveRated` when `announce` is set.
-    /// Returns `false` if the turn was superseded.
-    async fn publish_rating(&self, generation: u64, r: &RatedMove, announce: bool) -> bool {
-        let mut inner = self.inner.lock().await;
-        if inner.generation != generation {
-            return false;
-        }
-        match inner
-            .ratings
-            .iter_mut()
-            .find(|old| old.move_number == r.move_number)
-        {
-            Some(old) => {
-                let cue = old.cue.take();
-                *old = r.clone();
-                old.cue = cue; // keep the cue that was played
+        let engine = self.engine().await;
+        for id in std::mem::take(&mut inner.running).into_keys() {
+            if let Ok(e) = &engine {
+                e.terminate(&id);
             }
-            None => inner.ratings.push(r.clone()),
         }
-        let state = snapshot(&inner).expect("game");
-        drop(inner);
-        if announce {
-            self.sink.emit(Event::MoveRated(Box::new(r.clone())));
-        }
-        self.sink.emit(Event::State(Box::new(state)));
-        true
+        self.news.notify_waiters();
     }
 }
 
-fn game_to_move(inner: &Inner) -> Color {
-    inner.game.as_ref().map_or(Color::Black, Game::to_move)
+impl Inner {
+    fn move_count(&self) -> usize {
+        self.game.as_ref().map_or(0, Game::move_count)
+    }
+
+    fn human_to_move(&self) -> bool {
+        self.game
+            .as_ref()
+            .is_some_and(|g| !g.is_over() && g.to_move() == self.opts.human)
+    }
+
+    fn opponent(&self) -> String {
+        match self.online {
+            Some(_) => "Friend".into(),
+            None => self.opts.strength.to_string(),
+        }
+    }
+
+    /// Positions whose analysis is still to come.
+    fn pending(&self) -> BTreeSet<usize> {
+        let resigned = matches!(
+            self.game.as_ref().and_then(Game::result),
+            Some(GameResult::Resign { .. })
+        );
+        match &self.online {
+            // The host sends them, but stops when somebody resigns.
+            Some(o) if !o.host && o.feedback && o.connected && !resigned => (0..=self.move_count())
+                .filter(|turn| self.done(*turn).is_none())
+                .collect(),
+            _ => self.running.values().copied().flatten().collect(),
+        }
+    }
+
+    fn next_query(&mut self, kind: char) -> String {
+        self.query_seq += 1;
+        format!("{kind}{}", self.query_seq)
+    }
+
+    /// Undoes one move (or the resignation).
+    fn take_back(&mut self) {
+        if let Some(game) = &mut self.game {
+            game.undo();
+        }
+        let next = self.move_count() + 1;
+        self.analyses.split_off(&next);
+    }
 }

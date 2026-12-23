@@ -8,7 +8,7 @@ use coach::{FeedbackConfig, Grade, MoveRating, rater};
 use engine::Response;
 use go_core::markup::{self, Markup, MoveNote, PositionNote};
 use go_core::sgf::SgfTree;
-use go_core::{Color, Game, Move, Point, from_gtp, to_gtp};
+use go_core::{Color, Game, Move, Point, from_gtp};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -125,9 +125,8 @@ pub struct ReviewState {
     pub source: Source,
     /// The open SGF file, also while the game is shown.
     pub open_file: Option<String>,
-    /// Which other reviews can be shown.
+    /// There is a file, or a friend's review, to show.
     pub has_file: bool,
-    pub has_shared: bool,
     pub unsaved: Unsaved,
     pub info: ReviewInfo,
     /// The file the game came from or was saved to.
@@ -221,14 +220,8 @@ impl Review {
                     children: n.children.clone(),
                     move_number: move_numbers[id],
                     color: mv.map(|(c, _)| c),
-                    point: match mv {
-                        Some((_, Move::Play { point })) => Some(point),
-                        _ => None,
-                    },
-                    gtp: mv.map(|(_, m)| match m {
-                        Move::Play { point } => to_gtp(point, size),
-                        Move::Pass => "pass".into(),
-                    }),
+                    point: mv.and_then(|(_, m)| m.point()),
+                    gtp: mv.map(|(_, m)| m.to_gtp(size)),
                     rating: self.rating(cfg, id),
                     score_lead: analysis.map(|a| a.root_info.score_lead),
                     winrate: analysis.map(|a| a.root_info.winrate),
@@ -267,7 +260,6 @@ impl Review {
             source: Source::File,
             open_file: None,
             has_file: false,
-            has_shared: false,
             unsaved: Unsaved::default(),
             info: ReviewInfo {
                 size,
@@ -293,10 +285,7 @@ impl Review {
                 |g| g.board().rows(),
             ),
             to_move: game.as_ref().map_or(Color::Black, Game::to_move),
-            last_move: match self.last_move(self.cursor) {
-                Some(Move::Play { point }) => Some(point),
-                _ => None,
-            },
+            last_move: self.last_move(self.cursor).and_then(Move::point),
             ownership: analysis.and_then(|a| a.ownership.clone()),
             suggestion,
             candidates: analysis

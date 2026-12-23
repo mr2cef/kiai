@@ -14,15 +14,6 @@ normalised). All sets share `goban_stone` (WP 4.8). Rebuild them with the steps 
 | `goban_stone`, `goban_stone_2` … `_5` (the stone of every set, five takes), `goban_capture`                | KaTrain, `katrain/sounds/stone1.wav` … `stone5.wav` and `capturing.wav` (stone sounds by Jordan Seaward), github.com/sanderland/katrain; built by `sound-lab/stones.py` | MIT, notice below                                |
 | `heartbeat_natural`, `heartbeat_low`, `heartbeat_body`, `heartbeat_far`                                    | "Heartbeat sounds" by bart, opengameart.org/content/heartbeat-sounds (`heartbeat_slow_0.wav`)                                                                           | CC0 1.0                                          |
 
-## Other library sounds
-
-| Files                                                                                        | Source                                                                                                                  | License |
-| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------- |
-| `bong_*`, `click_*`, `confirmation_*`, `error_*`, `glass_*`, `pluck_*`, `select_*`, `tick_*` | Kenney, "Interface Sounds" (kenney.nl), via github.com/Calinou/kenney-interface-sounds                                  | CC0 1.0 |
-| `impact_*`                                                                                   | Kenney, "Impact Sounds" (kenney.nl), via github.com/Boyquotes/kenney-impact-sounds-for-godot                            | CC0 1.0 |
-| `heartbeat_deep`                                                                             | "Heartbeat (single sound)" by Independent.nu, opengameart.org/content/heartbeat-single-sound; trimmed to one beat, mono | CC0 1.0 |
-| `heartbeat_light`                                                                            | "Heartbeat sounds" by bart, opengameart.org/content/heartbeat-sounds (`heartbeat_fast`); trimmed to one beat, mono      | CC0 1.0 |
-
 All files are Ogg Vorbis.
 
 ## License notices

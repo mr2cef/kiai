@@ -11,7 +11,7 @@ use coach::{Cue, FeedbackConfig, Grade, Preset};
 use engine::{EngineStatus, KataGo};
 use go_core::Point;
 use models::ModelsInfo;
-use review::{Change, ReviewState, Reviewer};
+use review::{Action, Reviewer, Source};
 use serde::Serialize;
 use session::{Event, EventSink, GameState, NewGame, Session, Timing};
 use setup::{Backend, EngineSettings};
@@ -93,14 +93,12 @@ struct AppInfo {
     board_sizes: [u8; 3],
     /// Selectable AI ranks, weakest first ("20k" … "9d").
     ai_levels: Vec<String>,
-    /// Built-in sounds: set roles, short names, then every library file.
+    /// Built-in sounds: set roles, then every library file.
     sounds: Vec<&'static str>,
     /// Roles of a sound set ("stone", "excellent" …), shown first in pickers.
     set_roles: &'static [&'static str],
     /// Per sound set: role → library file (`None`: the set is silent there).
     sound_sets: Vec<SoundSetInfo>,
-    /// Short name → role, e.g. "chime" → "excellent".
-    sound_aliases: std::collections::BTreeMap<&'static str, &'static str>,
     /// Problems with the user's feedback.toml (it fell back to defaults).
     feedback_errors: Vec<String>,
     feedback_warnings: Vec<String>,
@@ -136,7 +134,6 @@ fn app_info(load: State<'_, FeedbackLoad>) -> AppInfo {
         sounds: coach::SET_ROLES
             .iter()
             .copied()
-            .chain(coach::SOUND_ALIASES.iter().map(|(a, _)| *a))
             .chain(coach::SOUND_LIBRARY.iter().copied())
             .collect(),
         set_roles: coach::SET_ROLES,
@@ -150,7 +147,6 @@ fn app_info(load: State<'_, FeedbackLoad>) -> AppInfo {
                     .collect(),
             })
             .collect(),
-        sound_aliases: coach::SOUND_ALIASES.iter().copied().collect(),
         feedback_errors: load.errors.clone(),
         feedback_warnings: load.warnings.clone(),
     }
@@ -162,11 +158,7 @@ fn engine_info(state: State<'_, EngineInfoState>) -> Option<EngineInfo> {
 }
 
 #[tauri::command]
-async fn new_game(
-    app: AppHandle,
-    session: State<'_, Session>,
-    options: NewGame,
-) -> CmdResult<GameState> {
+async fn new_game(app: AppHandle, session: State<'_, Session>, options: NewGame) -> CmdResult<()> {
     if options.strength.human_profile().is_some() {
         if models::human_net(&dirs(&app)).is_none() {
             return Err("Human-like opponents need the human net. Download it first.".into());
@@ -178,7 +170,7 @@ async fn new_game(
             let _ = start_engine(app.clone(), session.inner().clone()).await;
         }
     }
-    session.new_game(options).await.map_err(err)
+    session.new_game(options).await.map(drop).map_err(err)
 }
 
 #[tauri::command]
@@ -203,25 +195,26 @@ async fn hurry(session: State<'_, Session>) -> CmdResult<()> {
     Ok(())
 }
 
+/// How closely KataGo looks at every position (a preference of the UI).
 #[tauri::command]
-async fn undo(session: State<'_, Session>) -> CmdResult<GameState> {
-    session.undo().await.map_err(err)
+async fn set_visits(session: State<'_, Session>, visits: u32) -> CmdResult<()> {
+    session.set_visits(visits).await;
+    Ok(())
 }
 
 #[tauri::command]
-async fn resign(session: State<'_, Session>) -> CmdResult<GameState> {
-    session.resign().await.map_err(err)
+async fn undo(session: State<'_, Session>) -> CmdResult<()> {
+    session.undo().await.map(drop).map_err(err)
+}
+
+#[tauri::command]
+async fn resign(session: State<'_, Session>) -> CmdResult<()> {
+    session.resign().await.map(drop).map_err(err)
 }
 
 #[tauri::command]
 async fn feedback_config(session: State<'_, Session>) -> CmdResult<FeedbackConfig> {
     Ok(session.feedback().await)
-}
-
-/// A shipped preset (not applied; the settings screen loads it for editing).
-#[tauri::command]
-fn feedback_preset(preset: Preset) -> FeedbackConfig {
-    FeedbackConfig::preset(preset)
 }
 
 /// Validates, applies and saves the feedback config to `feedback.toml`.
@@ -285,95 +278,46 @@ fn preview_cue(config: FeedbackConfig, grade: Grade) -> Cue {
 
 // ------------------------------------------------------------- review
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct OpenedFile {
-    review: ReviewState,
-    /// Number of games in the file (Kiai opens the first).
-    games: usize,
+/// What to review.
+#[derive(Debug, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+enum Record {
+    /// The first game of an SGF file.
+    File { path: String },
+    /// SGF text, e.g. pasted from another program.
+    Text { text: String },
+    /// An empty board.
+    New { size: u8, komi: f32 },
 }
 
-#[tauri::command]
-async fn review_current_game(reviewer: State<'_, Reviewer>, visits: u32) -> CmdResult<ReviewState> {
-    reviewer.open_current_game(visits).await.map_err(err)
-}
+// The new state always arrives as a `review` event.
 
 #[tauri::command]
-async fn review_open(
-    reviewer: State<'_, Reviewer>,
-    path: String,
-    visits: u32,
-) -> CmdResult<OpenedFile> {
-    let (review, games) = reviewer.open_file(&path, visits).await.map_err(err)?;
-    Ok(OpenedFile { review, games })
+async fn review_open(reviewer: State<'_, Reviewer>, record: Record) -> CmdResult<()> {
+    match record {
+        Record::File { path } => reviewer.open_file(&path).await,
+        Record::Text { text } => reviewer.open_text(&text).await,
+        Record::New { size, komi } => reviewer.new_record(size, komi).await,
+    }
+    .map_err(err)
 }
 
-/// Opens SGF text, e.g. pasted from another program.
+/// Shows the review of the game on the play screen, or the opened record.
 #[tauri::command]
-async fn review_open_text(
-    reviewer: State<'_, Reviewer>,
-    text: String,
-    visits: u32,
-) -> CmdResult<OpenedFile> {
-    let (review, games) = reviewer.open_text(&text, visits).await.map_err(err)?;
-    Ok(OpenedFile { review, games })
+async fn review_show(reviewer: State<'_, Reviewer>, source: Source) -> CmdResult<()> {
+    reviewer.show(source).await.map_err(err)
 }
 
-/// Shows the friends' review again.
+/// Shows another game of the opened file.
 #[tauri::command]
-async fn review_show_shared(reviewer: State<'_, Reviewer>) -> CmdResult<ReviewState> {
-    reviewer.show_shared().await.map_err(err)
+async fn review_show_game(reviewer: State<'_, Reviewer>, index: usize) -> CmdResult<()> {
+    reviewer.show_game(index).await.map_err(err)
 }
 
+/// Everything the user does in a review: moving on, playing, editing, undo.
 #[tauri::command]
-async fn review_state(reviewer: State<'_, Reviewer>) -> CmdResult<Option<ReviewState>> {
-    Ok(reviewer.state().await.ok())
-}
-
-#[tauri::command]
-async fn review_goto(reviewer: State<'_, Reviewer>, node: usize) -> CmdResult<ReviewState> {
-    reviewer.goto(node).await.map_err(err)
-}
-
-#[tauri::command]
-async fn review_play(reviewer: State<'_, Reviewer>, x: u8, y: u8) -> CmdResult<ReviewState> {
-    reviewer
-        .play(go_core::Move::Play {
-            point: Point::new(x, y),
-        })
-        .await
-        .map_err(err)
-}
-
-#[tauri::command]
-async fn review_pass(reviewer: State<'_, Reviewer>) -> CmdResult<ReviewState> {
-    reviewer.play(go_core::Move::Pass).await.map_err(err)
-}
-
-#[tauri::command]
-async fn review_delete(reviewer: State<'_, Reviewer>, node: usize) -> CmdResult<ReviewState> {
-    reviewer.delete(node).await.map_err(err)
-}
-
-#[tauri::command]
-async fn review_promote(reviewer: State<'_, Reviewer>, node: usize) -> CmdResult<ReviewState> {
-    reviewer.promote(node).await.map_err(err)
-}
-
-/// Every change of the SGF editor.
-#[tauri::command]
-async fn review_change(reviewer: State<'_, Reviewer>, change: Change) -> CmdResult<ReviewState> {
-    reviewer.change(change).await.map_err(err)
-}
-
-#[tauri::command]
-async fn review_undo(reviewer: State<'_, Reviewer>) -> CmdResult<ReviewState> {
-    reviewer.undo().await.map_err(err)
-}
-
-#[tauri::command]
-async fn review_redo(reviewer: State<'_, Reviewer>) -> CmdResult<ReviewState> {
-    reviewer.redo().await.map_err(err)
+async fn review_act(reviewer: State<'_, Reviewer>, action: Action) -> CmdResult<()> {
+    reviewer.act(action).await.map_err(err)
 }
 
 /// The SGF text of a variation, for the clipboard.
@@ -382,21 +326,9 @@ async fn review_copy(reviewer: State<'_, Reviewer>, node: usize) -> CmdResult<St
     reviewer.copy(node).await.map_err(err)
 }
 
-/// Starts an empty record.
 #[tauri::command]
-async fn review_new(
-    reviewer: State<'_, Reviewer>,
-    size: u8,
-    komi: f32,
-    visits: u32,
-) -> CmdResult<ReviewState> {
-    reviewer.new_record(size, komi, visits).await.map_err(err)
-}
-
-/// Shows another game of the opened file.
-#[tauri::command]
-async fn review_show_game(reviewer: State<'_, Reviewer>, index: usize) -> CmdResult<ReviewState> {
-    reviewer.show_game(index).await.map_err(err)
+async fn review_save(reviewer: State<'_, Reviewer>, path: String) -> CmdResult<()> {
+    reviewer.save(&path).await.map_err(err)
 }
 
 /// Invites friends to the shown review and returns the code for them.
@@ -408,52 +340,27 @@ async fn review_share(reviewer: State<'_, Reviewer>, name: String) -> CmdResult<
 
 /// Joins a friend's review.
 #[tauri::command]
-async fn review_join(
-    reviewer: State<'_, Reviewer>,
-    code: String,
-    name: String,
-) -> CmdResult<ReviewState> {
+async fn review_join(reviewer: State<'_, Reviewer>, code: String, name: String) -> CmdResult<()> {
     let network = net::Network::Internet;
     reviewer.join(&code, &name, network).await.map_err(err)
 }
 
 /// Ends the shared review (host) or leaves it (guest).
 #[tauri::command]
-async fn review_leave(reviewer: State<'_, Reviewer>) -> CmdResult<ReviewState> {
+async fn review_leave(reviewer: State<'_, Reviewer>) -> CmdResult<()> {
     reviewer.leave().await.map_err(err)
 }
 
 /// Tries something alone, or comes back to the others.
 #[tauri::command]
-async fn review_alone(
-    reviewer: State<'_, Reviewer>,
-    on: bool,
-    share_line: bool,
-) -> CmdResult<ReviewState> {
+async fn review_alone(reviewer: State<'_, Reviewer>, on: bool, share_line: bool) -> CmdResult<()> {
     reviewer.alone(on, share_line).await.map_err(err)
 }
 
 /// The host shows or hides KataGo's opinion for everybody.
 #[tauri::command]
-async fn review_show_analysis(reviewer: State<'_, Reviewer>, on: bool) -> CmdResult<ReviewState> {
+async fn review_show_analysis(reviewer: State<'_, Reviewer>, on: bool) -> CmdResult<()> {
     reviewer.show_analysis(on).await.map_err(err)
-}
-
-/// The user starts (a node) or stops writing a comment.
-#[tauri::command]
-async fn review_writing(reviewer: State<'_, Reviewer>, node: Option<usize>) -> CmdResult<()> {
-    reviewer.writing(node).await.map_err(err)
-}
-
-#[tauri::command]
-async fn review_save(reviewer: State<'_, Reviewer>, path: String) -> CmdResult<ReviewState> {
-    reviewer.save(&path).await.map_err(err)
-}
-
-/// Shows the opened SGF file again, after a look at the game.
-#[tauri::command]
-async fn review_show_file(reviewer: State<'_, Reviewer>) -> CmdResult<ReviewState> {
-    reviewer.show_file().await.map_err(err)
 }
 
 fn dirs(app: &AppHandle) -> paths::Dirs {
@@ -752,11 +659,11 @@ pub fn run() {
             play,
             pass,
             hurry,
+            set_visits,
             undo,
             resign,
             feedback_config,
             set_feedback_preset,
-            feedback_preset,
             save_feedback_config,
             preview_cue,
             read_sound,
@@ -766,30 +673,17 @@ pub fn run() {
             add_model,
             remove_model,
             apply_engine_settings,
-            review_current_game,
             review_open,
-            review_open_text,
-            review_show_shared,
-            review_state,
-            review_goto,
-            review_play,
-            review_pass,
-            review_delete,
-            review_promote,
-            review_change,
-            review_undo,
-            review_redo,
-            review_copy,
-            review_new,
+            review_show,
             review_show_game,
+            review_act,
+            review_copy,
+            review_save,
             review_share,
             review_join,
             review_leave,
             review_alone,
             review_show_analysis,
-            review_writing,
-            review_save,
-            review_show_file,
             online::online_invite,
             online::online_cancel,
             online::online_join,

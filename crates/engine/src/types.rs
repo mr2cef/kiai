@@ -3,7 +3,7 @@
 //! Protocol reference: KataGo `docs/Analysis_Engine.md`. One JSON object per
 //! line on stdin (queries) and stdout (responses). Field names are camelCase.
 
-use go_core::{Color, Game, Move, to_gtp};
+use go_core::{Color, Game, to_gtp};
 use serde::{Deserialize, Serialize};
 
 /// Rules object sent to KataGo. Matches `go_core`: area scoring, positional
@@ -73,13 +73,7 @@ impl Query {
         let size = game.size();
         let moves = game
             .moves()
-            .map(|(c, m)| {
-                let v = match m {
-                    Move::Play { point } => to_gtp(point, size),
-                    Move::Pass => "pass".to_string(),
-                };
-                [c.letter().to_string(), v]
-            })
+            .map(|(c, m)| [c.letter().to_string(), m.to_gtp(size)])
             .collect();
         let setup = game.setup();
         let initial_stones = setup

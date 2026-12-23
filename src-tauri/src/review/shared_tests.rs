@@ -3,7 +3,7 @@
 use super::shared::What;
 use super::tests::{done, fake, opened, reviewer};
 use super::*;
-use go_core::{Color, Point};
+use go_core::{Color, Move, Point};
 use net::Network::Local;
 use std::time::Duration;
 
@@ -28,7 +28,6 @@ async fn same(a: &Reviewer, b: &Reviewer) {
             let review = match source {
                 Source::Game => &i.game,
                 Source::File => &i.file,
-                Source::Shared => &i.joined,
             };
             let review = review.as_ref().unwrap();
             (review.tree.clone(), review.cursor)
@@ -79,7 +78,7 @@ async fn everybody_sees_and_controls_the_same() {
         ("Ann", "Bob")
     );
     assert_eq!(names[2].name, format!("Friend {}", names[2].id));
-    assert!(!s.shared.as_ref().unwrap().host && s.source == Source::Shared);
+    assert!(!s.shared.as_ref().unwrap().host && s.source == Source::File);
     assert!(s.nodes.iter().all(|n| n.winrate.is_some()), "with analyses");
 
     // The guest leads, the others follow.
@@ -176,7 +175,8 @@ async fn one_can_try_something_alone() {
     a.goto(2).await.unwrap();
     until(&a, "goes on without the host", |s| s.cursor == 2).await;
     assert_eq!(h.state().await.unwrap().nodes.len(), 7);
-    let s = h.alone(false, false).await.unwrap();
+    h.alone(false, false).await.unwrap();
+    let s = h.state().await.unwrap();
     assert_eq!((s.nodes.len(), s.cursor), (6, 2));
 }
 
@@ -184,7 +184,7 @@ async fn one_can_try_something_alone() {
 async fn a_comment_belongs_to_whoever_is_writing_it() {
     let (h, code) = host(GAME).await;
     let a = guest(&code, "Bob").await;
-    a.writing(Some(1)).await.unwrap();
+    a.act(Action::Writing { node: Some(1) }).await.unwrap();
     until(&h, "Bob writes", |s| {
         s.shared.as_ref().unwrap().people[1].writing == Some(1)
     })
@@ -197,7 +197,7 @@ async fn a_comment_belongs_to_whoever_is_writing_it() {
     assert!(e.to_string().contains("Bob"), "{e}");
     h.change(comment(2)).await.unwrap();
     a.change(comment(1)).await.unwrap();
-    a.writing(None).await.unwrap();
+    a.act(Action::Writing { node: None }).await.unwrap();
     until(&h, "done", |s| {
         s.nodes[1].comment.is_some() && s.shared.as_ref().unwrap().people[1].writing.is_none()
     })
@@ -228,7 +228,8 @@ async fn the_host_can_hide_the_analysis() {
 async fn guests_come_back_and_keep_their_copy() {
     let (h, code) = host(GAME).await;
     let a = guest(&code, "Bob").await;
-    let s = a.leave().await.unwrap();
+    a.leave().await.unwrap();
+    let s = a.state().await.unwrap();
     assert!(s.shared.is_none());
     until(&h, "Bob left", |s| {
         s.shared.as_ref().unwrap().people.len() == 1
@@ -268,7 +269,7 @@ async fn a_running_game_can_be_shared() {
         .new_game(crate::session::NewGame::default())
         .await
         .unwrap();
-    h.open_current_game(50).await.unwrap();
+    h.open_game().await.unwrap();
     let code = h.share("", Local).await.unwrap();
     let a = guest(&code, "Bob").await;
     session.play(p(4, 4)).await.unwrap();
@@ -278,7 +279,7 @@ async fn a_running_game_can_be_shared() {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    h.open_current_game(50).await.unwrap();
+    h.open_game().await.unwrap();
     let s = until(&a, "both moves", |s| s.nodes.len() == 3 && s.cursor == 2).await;
     assert_eq!(s.stones[4][4], Some(Color::Black));
     same(&h, &a).await;
@@ -296,4 +297,32 @@ async fn a_refused_action_changes_nothing() {
     until(&a, "still connected", |s| s.cursor == 2).await;
     same(&h, &a).await;
     assert_eq!(h.state().await.unwrap().nodes.len(), 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_friends_review_takes_the_place_of_the_file() {
+    let (h, code) = host(GAME).await;
+    let engine = fake();
+    let (g, _) = reviewer(engine.clone()).await;
+    opened(&g, "(;SZ[13];B[aa])").await;
+    let asked = engine.queries().len();
+    g.join(&code, "Bob", Local).await.unwrap();
+    let s = g.state().await.unwrap();
+    assert_eq!((s.source, s.info.size, s.file), (Source::File, 9, None));
+    assert!(s.unsaved.file, "the copy is in no file");
+    g.play(at(0, 5)).await.unwrap();
+    until(&g, "the host's analysis", |s| {
+        s.nodes.len() == 5 && s.nodes[4].winrate.is_some()
+    })
+    .await;
+    g.show(Source::File).await.unwrap();
+    done(&g).await;
+    assert_eq!(engine.queries().len(), asked, "KataGo runs at the host");
+    // Opening something else leaves the friends.
+    opened(&g, "(;SZ[13];B[aa])").await;
+    assert!(g.state().await.unwrap().shared.is_none());
+    until(&h, "Bob left", |s| {
+        s.shared.as_ref().unwrap().people.len() == 1
+    })
+    .await;
 }

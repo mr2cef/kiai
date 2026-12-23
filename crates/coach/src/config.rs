@@ -49,18 +49,11 @@ impl Preset {
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     Off,
+    /// "delayed" was a mode of its own until 0.8.
+    #[serde(alias = "delayed")]
     Instant,
-    /// Signal only after the AI has answered.
-    Delayed,
     /// Instant, and moves at or worse than `teaching_undo_from` are taken back.
     Teaching,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum FireOn {
-    Final,
-    Provisional,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,14 +84,12 @@ pub const SET_ROLES: &[&str] = &[
 pub enum SoundSet {
     /// Close and dry: real stones, crotales, woodblock, tamtam.
     #[default]
-    #[serde(alias = "kaya")]
     Goban,
     /// Granite, bronze and tamtam in a long stone hall.
     Temple,
     /// Crotales tuned to chords; mistakes turn dissonant and deeper.
     Crystal,
     /// Bronze and gongs slowed and deepened, reversed swells, wide space.
-    #[serde(alias = "cosmos")]
     Mist,
     /// Only the stone, one bronze for brilliant, a low gong for blunders.
     Silence,
@@ -155,8 +146,7 @@ pub fn sound_in_set(name: &str, set: SoundSet) -> Option<&str> {
 }
 
 /// Sounds shipped with the app (`ui/static/sounds/<name>.ogg`): the sets'
-/// recordings, the heartbeats, then CC0 recordings from Kenney (see
-/// `ui/static/sounds/CREDITS.md`).
+/// recordings and the heartbeats (see `ui/static/sounds/CREDITS.md`).
 pub const SOUND_LIBRARY: &[&str] = &[
     "goban_stone",
     "goban_stone_2",
@@ -194,121 +184,23 @@ pub const SOUND_LIBRARY: &[&str] = &[
     "heartbeat_low",
     "heartbeat_body",
     "heartbeat_far",
-    "bong_001",
-    "click_001",
-    "click_002",
-    "click_003",
-    "click_004",
-    "click_005",
-    "confirmation_001",
-    "confirmation_002",
-    "confirmation_003",
-    "confirmation_004",
-    "error_001",
-    "error_002",
-    "error_003",
-    "error_004",
-    "error_005",
-    "error_006",
-    "error_007",
-    "error_008",
-    "glass_001",
-    "glass_002",
-    "glass_003",
-    "glass_004",
-    "glass_005",
-    "glass_006",
-    "heartbeat_deep",
-    "heartbeat_light",
-    "impact_bell_heavy_000",
-    "impact_generic_light_000",
-    "impact_generic_light_001",
-    "impact_generic_light_002",
-    "impact_plank_medium_000",
-    "impact_plank_medium_001",
-    "impact_plank_medium_002",
-    "impact_plate_light_000",
-    "impact_punch_medium_000",
-    "impact_soft_heavy_000",
-    "impact_soft_heavy_001",
-    "impact_soft_heavy_002",
-    "impact_wood_heavy_000",
-    "impact_wood_heavy_001",
-    "impact_wood_heavy_002",
-    "impact_wood_light_000",
-    "impact_wood_light_001",
-    "impact_wood_light_002",
-    "impact_wood_light_003",
-    "impact_wood_light_004",
-    "impact_wood_medium_000",
-    "impact_wood_medium_001",
-    "impact_wood_medium_002",
-    "pluck_001",
-    "pluck_002",
-    "select_001",
-    "select_002",
-    "select_003",
-    "select_004",
-    "tick_001",
-    "tick_002",
-    "tick_004",
 ];
 
-/// Short names for set roles. Older configs use these names.
-pub const SOUND_ALIASES: &[(&str, &str)] = &[
-    ("chime", "excellent"),
-    ("click", "inaccuracy"),
-    ("thud", "mistake"),
-    ("buzz", "blunder"),
-];
-
-/// Names of the retired synthesized sounds (ADR 0004): saved configs that
-/// name them play the matching role. Not offered in pickers.
-const RETIRED_SOUNDS: &[(&str, &str)] = &[
-    ("stone_kaya", "stone"),
-    ("kaya_tick", "stone"),
-    ("rin", "excellent"),
-    ("bowl_bright", "brilliant"),
-    ("koto", "excellent"),
-    ("mokugyo", "inaccuracy"),
-    ("taiko", "mistake"),
-    ("temple_bell", "blunder"),
-    ("bowl_low", "urgent"),
-    ("heartbeat_soft", "heartbeat"),
-    ("temple_stone", "stone"),
-    ("crystal_stone", "stone"),
-    ("mist_stone", "stone"),
-    ("silence_stone", "stone"),
-    ("cosmos_stone", "stone"),
-    ("cosmos_tick", "stone"),
-    ("cosmos_chime", "excellent"),
-    ("cosmos_bloom", "brilliant"),
-    ("cosmos_harp", "excellent"),
-    ("cosmos_drift", "inaccuracy"),
-    ("cosmos_pulse", "mistake"),
-    ("cosmos_void", "blunder"),
-    ("cosmos_swell", "urgent"),
-    ("cosmos_heartbeat", "heartbeat"),
-];
-
-/// The role or library sound a built-in name (role, alias, retired name
-/// or library name) stands for.
-pub fn library_sound(name: &str) -> Option<&'static str> {
-    SOUND_ALIASES
-        .iter()
-        .chain(RETIRED_SOUNDS)
-        .find(|(a, _)| *a == name)
-        .map(|(_, n)| *n)
-        .or_else(|| SET_ROLES.iter().find(|n| **n == name).copied())
-        .or_else(|| SOUND_LIBRARY.iter().find(|n| **n == name).copied())
+/// Whether `name` is a role or a library sound.
+fn is_builtin(name: &str) -> bool {
+    SET_ROLES.contains(&name) || SOUND_LIBRARY.contains(&name)
 }
 
-/// `"none"`, a built-in sound (library name or alias), or a path to an
+fn is_sound_file(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".ogg") || lower.ends_with(".wav")
+}
+
+/// `"none"`, a built-in sound (role or library name), or a path to an
 /// `.ogg`/`.wav` file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sound {
     None,
-    /// Kept as written (alias or library name), so a saved config reads the same.
     Builtin(String),
     File(String),
 }
@@ -323,9 +215,7 @@ impl Sound {
     pub fn resolved_in(&self, set: SoundSet) -> Option<String> {
         match self {
             Sound::None => None,
-            Sound::Builtin(b) => library_sound(b)
-                .and_then(|n| sound_in_set(n, set))
-                .map(str::to_string),
+            Sound::Builtin(b) => sound_in_set(b, set).map(str::to_string),
             Sound::File(p) => Some(p.clone()),
         }
     }
@@ -353,11 +243,10 @@ impl<'de> Deserialize<'de> for Sound {
         if s == "none" {
             return Ok(Sound::None);
         }
-        if library_sound(&s).is_some() {
+        if is_builtin(&s) {
             return Ok(Sound::Builtin(s));
         }
-        let lower = s.to_ascii_lowercase();
-        if lower.ends_with(".ogg") || lower.ends_with(".wav") {
+        if is_sound_file(&s) {
             return Ok(Sound::File(s));
         }
         Err(serde::de::Error::custom(format!(
@@ -458,13 +347,11 @@ pub struct Heartbeat {
 pub struct FeedbackConfig {
     #[serde(default)]
     pub preset: Preset,
-    /// Kiai's sound set: `kaya` (wood, bells) or `cosmos`.
+    /// Kiai's sound set.
     #[serde(default)]
     pub sound_set: SoundSet,
     pub mode: Mode,
     pub min_grade: Grade,
-    pub fire_on: FireOn,
-    pub max_wait_ms: u64,
     pub master_volume: f32,
     pub mute: bool,
     pub soften_when_decided: bool,
@@ -528,8 +415,10 @@ impl FeedbackConfig {
     }
 
     fn try_load(user_toml: &str) -> Result<(Self, Vec<String>), Vec<String>> {
-        let user: toml::Value =
+        let mut user: toml::Value =
             toml::from_str(user_toml).map_err(|e| vec![format!("invalid TOML: {e}")])?;
+        let mut warnings = Vec::new();
+        forget_removed(&mut user, &mut warnings);
         let preset = match user.get("preset") {
             None => Preset::Coach,
             Some(v) => v
@@ -540,29 +429,15 @@ impl FeedbackConfig {
         let mut merged = base_for(preset);
         merge(&mut merged, user);
 
-        let mut warnings = Vec::new();
         let cfg: FeedbackConfig = serde_ignored::deserialize(merged, |path| {
             warnings.push(format!("unknown key `{path}` ignored"));
         })
         .map_err(|e: toml::de::Error| vec![e.to_string()])?;
-        let mut cfg = cfg;
-        cfg.forget_old_default_colors();
         let errors = cfg.validate();
         if errors.is_empty() {
             Ok((cfg, warnings))
         } else {
             Err(errors)
-        }
-    }
-
-    /// Configs saved before 0.3 hold the old built-in grade colors. Those
-    /// were defaults, not choices, so they follow the theme now.
-    fn forget_old_default_colors(&mut self) {
-        for (g, old) in Grade::ALL.into_iter().zip(OLD_DEFAULT_COLORS) {
-            let c = self.cues.get_mut(g);
-            if c.color.eq_ignore_ascii_case(old) {
-                c.color = AUTO_COLOR.into();
-            }
         }
     }
 
@@ -644,6 +519,31 @@ impl FeedbackConfig {
     }
 }
 
+/// Drops what earlier versions saved and this one no longer has, so that the
+/// rest of the settings stays: the timing keys, and names of removed sounds
+/// (the preset's sound plays instead).
+fn forget_removed(v: &mut toml::Value, warnings: &mut Vec<String>) {
+    let Some(table) = v.as_table_mut() else {
+        return;
+    };
+    table.remove("fire_on");
+    table.remove("max_wait_ms");
+    let gone = table
+        .get("sound")
+        .and_then(toml::Value::as_str)
+        .filter(|s| *s != "none" && !is_builtin(s) && !is_sound_file(s))
+        .map(str::to_string);
+    if let Some(name) = gone {
+        warnings.push(format!(
+            "sound {name:?} does not exist, the preset's is used"
+        ));
+        table.remove("sound");
+    }
+    for (_, inner) in table.iter_mut() {
+        forget_removed(inner, warnings);
+    }
+}
+
 fn preset_name(p: Preset) -> String {
     toml::Value::try_from(p)
         .ok()
@@ -682,11 +582,6 @@ fn is_positive(x: f64) -> bool {
 /// A cue color that the UI takes from its theme.
 pub const AUTO_COLOR: &str = "auto";
 
-/// Grade colors of the presets up to 0.2, in `Grade::ALL` order.
-const OLD_DEFAULT_COLORS: [&str; 6] = [
-    "#7cc0e8", "#86c79a", "#bccb8f", "#e3b55a", "#de8a4f", "#d0503f",
-];
-
 fn is_hex_color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
@@ -694,17 +589,6 @@ fn is_hex_color(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn old_default_colors_follow_the_theme_but_chosen_ones_stay() {
-        let toml = "preset = \"custom\"\n[cues.mistake]\ncolor = \"#DE8A4F\"\n\
-                    [cues.blunder]\ncolor = \"#123456\"\n";
-        let c = FeedbackConfig::load(toml);
-        assert!(c.errors.is_empty(), "{:?}", c.errors);
-        assert_eq!(c.config.cues.mistake.color, AUTO_COLOR);
-        assert_eq!(c.config.cues.blunder.color, "#123456");
-        assert_eq!(c.config.cues.good.color, AUTO_COLOR);
-    }
 
     #[test]
     fn all_presets_are_valid() {
@@ -727,11 +611,7 @@ mod tests {
     }
 
     #[test]
-    fn every_alias_points_to_a_role_and_names_are_unique() {
-        for (alias, role) in SOUND_ALIASES.iter().chain(RETIRED_SOUNDS) {
-            assert!(SET_ROLES.contains(role), "{alias} -> {role}");
-            assert!(!SOUND_LIBRARY.contains(alias), "{alias} shadows a file");
-        }
+    fn sound_names_are_unique() {
         for role in SET_ROLES {
             assert!(!SOUND_LIBRARY.contains(role), "role {role} shadows a file");
         }
@@ -746,12 +626,6 @@ mod tests {
         for set in SoundSet::ALL {
             assert_eq!(set.sound("stone"), Some("goban_stone"), "{set:?}");
         }
-        // Configs saved before WP 4.8 name a set's own stone.
-        let old = Sound::Builtin("mist_stone".into());
-        assert_eq!(
-            old.resolved_in(SoundSet::Mist).as_deref(),
-            Some("goban_stone")
-        );
     }
 
     #[test]
@@ -777,7 +651,7 @@ mod tests {
 
     #[test]
     fn roles_play_as_the_active_set() {
-        let chime = Sound::Builtin("chime".into());
+        let chime = Sound::Builtin("excellent".into());
         assert_eq!(chime.resolved().as_deref(), Some("goban_excellent"));
         assert_eq!(
             chime.resolved_in(SoundSet::Temple).as_deref(),
@@ -806,36 +680,41 @@ mod tests {
     }
 
     #[test]
-    fn old_configs_keep_working() {
-        // Retired set names and synthesized sounds map onto the new sets.
-        let c = FeedbackConfig::load("sound_set = \"cosmos\"\n[cues.mistake]\nsound = \"taiko\"\n");
-        assert!(c.errors.is_empty(), "{c:?}");
-        assert_eq!(c.config.sound_set, SoundSet::Mist);
-        assert_eq!(
-            c.config
-                .cues
-                .mistake
-                .sound
-                .resolved_in(SoundSet::Mist)
-                .as_deref(),
-            Some("mist_mistake")
+    fn removed_settings_do_not_reset_the_rest() {
+        let c = FeedbackConfig::load(
+            "mode = \"delayed\"
+fire_on = \"final\"
+max_wait_ms = 300
+master_volume = 0.3
+\
+             [cues.mistake]
+sound = \"glass_003\"
+volume = 0.5
+",
         );
-        let k = FeedbackConfig::load("sound_set = \"kaya\"\n");
-        assert_eq!(k.config.sound_set, SoundSet::Goban);
+        assert!(c.errors.is_empty(), "{c:?}");
+        assert_eq!(c.warnings.len(), 1, "{:?}", c.warnings);
+        assert_eq!(
+            (c.config.mode, c.config.master_volume),
+            (Mode::Instant, 0.3)
+        );
+        let mistake = &c.config.cues.mistake;
+        assert_eq!(mistake.sound, Sound::Builtin("mistake".into()));
+        assert_eq!(mistake.volume, 0.5);
     }
 
     #[test]
-    fn sounds_accept_aliases_library_names_and_files() {
+    fn sounds_are_roles_library_names_or_files() {
         let parse = |s: &str| toml::from_str::<CueSpecSound>(&format!("sound = {s:?}"));
         #[derive(Deserialize)]
         struct CueSpecSound {
             sound: Sound,
         }
-        let a = parse("chime").unwrap().sound;
+        let a = parse("excellent").unwrap().sound;
         assert_eq!(a.resolved().as_deref(), Some("goban_excellent"));
-        assert_eq!(a.to_string(), "chime"); // saved as written
-        let l = parse("glass_003").unwrap().sound;
-        assert_eq!(l.resolved().as_deref(), Some("glass_003"));
+        assert_eq!(a.to_string(), "excellent"); // saved as written
+        let l = parse("temple_mistake").unwrap().sound;
+        assert_eq!(l.resolved().as_deref(), Some("temple_mistake"));
         let f = parse("/x/beep.WAV").unwrap().sound;
         assert_eq!(f, Sound::File("/x/beep.WAV".into()));
         assert_eq!(parse("none").unwrap().sound.resolved(), None);
@@ -905,7 +784,6 @@ mod tests {
             ("master_volume = 2.0\n", "master_volume"),
             ("[cues.mistake]\ncolor = \"orange\"\n", "color"),
             ("[cues.mistake]\nrepeat = 9\n", "repeat"),
-            ("[cues.mistake]\nsound = \"trumpet\"\n", "unknown sound"),
             ("mode = \"loud\"\n", "mode"),
             ("preset = \"party\"\n", "preset"),
             ("[heartbeat]\nmin_bpm = 200\n", "heartbeat"),

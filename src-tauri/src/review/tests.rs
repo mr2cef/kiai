@@ -4,7 +4,7 @@ use crate::session::{EventSink, Timing};
 use coach::FeedbackConfig;
 use engine::{FakeEngine, MoveInfo, RootInfo};
 use engine::{Query, Response};
-use go_core::{Color, Game, Point, markup};
+use go_core::{Color, Game, Move, Point, markup};
 use std::sync::Mutex as StdMutex;
 use std::time::Duration;
 
@@ -64,6 +64,34 @@ pub(super) fn fake() -> FakeEngine {
     })
 }
 
+/// What the user does, and the screen after it.
+impl Reviewer {
+    async fn acted(&self, a: Action) -> Result<ReviewState, ReviewError> {
+        self.act(a).await?;
+        self.state().await
+    }
+    pub(super) async fn goto(&self, node: usize) -> Result<ReviewState, ReviewError> {
+        self.acted(Action::Goto { node }).await
+    }
+    pub(super) async fn play(&self, mv: Move) -> Result<ReviewState, ReviewError> {
+        let node = self.state().await?.cursor;
+        self.acted(Action::Play { node, mv }).await
+    }
+    pub(super) async fn change(&self, change: Change) -> Result<ReviewState, ReviewError> {
+        self.acted(Action::Change { change }).await
+    }
+    pub(super) async fn undo(&self) -> Result<ReviewState, ReviewError> {
+        self.acted(Action::Undo).await
+    }
+    pub(super) async fn redo(&self) -> Result<ReviewState, ReviewError> {
+        self.acted(Action::Redo).await
+    }
+    pub(super) async fn open_game(&self) -> Result<ReviewState, ReviewError> {
+        self.show(Source::Game).await?;
+        self.state().await
+    }
+}
+
 pub(super) async fn reviewer(engine: FakeEngine) -> (Reviewer, Arc<Recorder>) {
     let rec = Arc::new(Recorder::default());
     let s = Session::new(
@@ -71,6 +99,7 @@ pub(super) async fn reviewer(engine: FakeEngine) -> (Reviewer, Arc<Recorder>) {
         FeedbackConfig::default(),
         Timing {
             ai_delay: Duration::ZERO,
+            ..Timing::default()
         },
     );
     s.set_engine(Arc::new(engine)).await;
@@ -110,7 +139,7 @@ async fn analyses_main_line_and_rates_both_players() {
     let probe = engine.clone();
     let (r, rec) = reviewer(engine.clone()).await;
     let tree = sgf::parse(GAME).unwrap().remove(0);
-    r.open(tree, None, None, 50).await.unwrap();
+    r.open(tree, None, None).await.unwrap();
     let s = done(&r).await;
     assert_eq!(probe.queries().len(), 1, "one query for the main line");
     assert_eq!(
@@ -144,7 +173,7 @@ async fn variations_are_added_followed_and_analysed_alone() {
     let engine = fake();
     let probe = engine.clone();
     let (r, _) = reviewer(engine.clone()).await;
-    r.open(sgf::parse(GAME).unwrap().remove(0), None, None, 50)
+    r.open(sgf::parse(GAME).unwrap().remove(0), None, None)
         .await
         .unwrap();
     let s = done(&r).await;
@@ -187,10 +216,10 @@ async fn variations_are_added_followed_and_analysed_alone() {
         .is_err()
     );
     // Promote and delete.
-    let s = r.promote(new).await.unwrap();
+    let s = r.change(Change::MakeMain { node: new }).await.unwrap();
     assert_eq!(s.nodes[after_b3].children[0], new);
     assert_eq!(s.main_line.last(), Some(&new));
-    let s = r.delete(new).await.unwrap();
+    let s = r.change(Change::Delete { node: new }).await.unwrap();
     assert_eq!(s.cursor, after_b3, "cursor leaves the deleted branch");
     assert_eq!(s.nodes[after_b3].children.len(), 2);
 }
@@ -198,7 +227,7 @@ async fn variations_are_added_followed_and_analysed_alone() {
 #[tokio::test]
 async fn save_keeps_comments_and_adds_ratings_once() {
     let (r, _) = reviewer(fake()).await;
-    r.open(sgf::parse(GAME).unwrap().remove(0), None, None, 50)
+    r.open(sgf::parse(GAME).unwrap().remove(0), None, None)
         .await
         .unwrap();
     done(&r).await;
@@ -223,8 +252,9 @@ async fn save_keeps_comments_and_adds_ratings_once() {
         "variations kept"
     );
     // Reopened: the generated text is not shown as the user's comment.
-    let (s, n) = r.open_file(path, 50).await.unwrap();
-    assert_eq!(n, 1);
+    r.open_file(path).await.unwrap();
+    let s = r.state().await.unwrap();
+    assert_eq!(s.games.len(), 1);
     assert_eq!(s.nodes[s.main_line[2]].comment.as_deref(), Some("Ouch"));
     assert_eq!(s.nodes[s.main_line[1]].comment, None);
 }
@@ -246,8 +276,8 @@ async fn saving_keeps_the_other_games_of_the_file() {
         "(;SZ[9]PB[One];B[ee])(;SZ[13]PB[Two];B[aa](;W[bb])(;W[cc]))(;SZ[8:5]PB[Three])",
     )
     .unwrap();
-    let (_, n) = r.open_file(path.to_str().unwrap(), 50).await.unwrap();
-    assert_eq!(n, 3);
+    r.open_file(path.to_str().unwrap()).await.unwrap();
+    assert_eq!(r.state().await.unwrap().games.len(), 3);
     done(&r).await;
     r.save(path.to_str().unwrap()).await.unwrap();
     let games = sgf::parse(&std::fs::read(&path).unwrap()).unwrap();
@@ -262,7 +292,7 @@ async fn saving_without_an_analysis_changes_no_values() {
     let (r, _) = reviewer(fake()).await;
     // An illegal move: KataGo never sees the nodes from there on.
     let text = b"(;SZ[9];B[ee];W[ee]V[3.2]KG[good]KL[1.00]C[Hm\n\n[Kiai\\] W E5: Good])";
-    r.open(sgf::parse(text).unwrap().remove(0), None, None, 50)
+    r.open(sgf::parse(text).unwrap().remove(0), None, None)
         .await
         .unwrap();
     done(&r).await;
@@ -314,7 +344,7 @@ async fn reviews_the_session_game_with_handicap() {
     let tree = tree_from_game(&g, Color::Black, "KataGo (5k)");
     assert_eq!(tree.root().get("PW"), Some("KataGo (5k)"));
     assert_eq!(tree.root().get("HA"), Some("2"));
-    r.open(tree, Some(Color::Black), None, 50).await.unwrap();
+    r.open(tree, Some(Color::Black), None).await.unwrap();
     let s = done(&r).await;
     assert_eq!(s.human, Some(Color::Black));
     assert_eq!(s.nodes[s.main_line[1]].color, Some(Color::White));
@@ -335,12 +365,12 @@ async fn opening_a_new_review_drops_the_old_analysis() {
     let slow = fake().final_delay(Duration::from_millis(40));
     let probe = slow.clone();
     let (r, _) = reviewer(slow).await;
-    r.open(sgf::parse(GAME).unwrap().remove(0), None, None, 50)
+    r.open(sgf::parse(GAME).unwrap().remove(0), None, None)
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_millis(5)).await;
     let other = b"(;SZ[9];B[cc])";
-    r.open(sgf::parse(other).unwrap().remove(0), None, None, 50)
+    r.open(sgf::parse(other).unwrap().remove(0), None, None)
         .await
         .unwrap();
     let s = done(&r).await;
@@ -374,7 +404,7 @@ async fn the_game_review_follows_the_game_and_keeps_variations() {
     s.new_game(crate::session::NewGame::default())
         .await
         .unwrap();
-    r.open_current_game(50).await.unwrap();
+    r.open_game().await.unwrap();
     let st = done(&r).await;
     assert_eq!((st.source, st.main_line.len()), (Source::Game, 1));
     assert!(!st.unsaved.game);
@@ -385,7 +415,7 @@ async fn the_game_review_follows_the_game_and_keeps_variations() {
     r.goto(0).await.unwrap();
     s.play(Point::new(6, 6)).await.unwrap();
     wait_for_ai(&s, 2).await;
-    r.open_current_game(50).await.unwrap();
+    r.open_game().await.unwrap();
     let st = done(&r).await;
     assert_eq!(st.nodes[0].children.len(), 2, "variation kept");
     assert_eq!(st.main_line.len(), 3, "the game is the main line");
@@ -395,7 +425,7 @@ async fn the_game_review_follows_the_game_and_keeps_variations() {
 
     // Moves taken back leave the review.
     s.undo().await.unwrap();
-    let st = r.open_current_game(50).await.unwrap();
+    let st = r.open_game().await.unwrap();
     assert_eq!(st.nodes[0].children, vec![own.cursor]);
     assert_eq!(st.cursor, 0);
 
@@ -404,38 +434,39 @@ async fn the_game_review_follows_the_game_and_keeps_variations() {
         .await
         .unwrap();
     assert!(!r.state().await.unwrap().unsaved.game, "an earlier game");
-    let st = r.open_current_game(50).await.unwrap();
+    let st = r.open_game().await.unwrap();
     assert_eq!(st.nodes.len(), 1);
 }
 
 #[tokio::test]
 async fn game_and_file_are_kept_side_by_side() {
     let (r, _) = reviewer(fake()).await;
-    assert!(r.show_file().await.is_err(), "no file yet");
+    assert!(r.show(Source::File).await.is_err(), "no file yet");
     r.session
         .new_game(crate::session::NewGame::default())
         .await
         .unwrap();
-    r.open_current_game(50).await.unwrap();
+    r.open_game().await.unwrap();
     r.play(point(2, 2)).await.unwrap();
     let tree = sgf::parse(GAME).unwrap().remove(0);
-    let st = r.open(tree, None, Some("a.sgf".into()), 50).await.unwrap();
+    r.open(tree, None, Some("a.sgf".into())).await.unwrap();
+    let st = r.state().await.unwrap();
     assert_eq!(st.source, Source::File);
     assert_eq!(
         st.unsaved,
         Unsaved {
             game: true,
-            file: false,
-            shared: false
+            file: false
         }
     );
     r.play(point(8, 8)).await.unwrap();
 
-    let st = r.open_current_game(50).await.unwrap();
+    let st = r.open_game().await.unwrap();
     assert_eq!((st.source, st.nodes.len()), (Source::Game, 2));
     assert_eq!(st.open_file.as_deref(), Some("a.sgf"));
     assert!(st.unsaved.file);
-    let st = r.show_file().await.unwrap();
+    r.show(Source::File).await.unwrap();
+    let st = r.state().await.unwrap();
     assert_eq!(st.nodes.len(), 8, "the file's variation is still there");
     let st = done(&r).await;
     assert!(st.nodes[st.cursor].winrate.is_some());
@@ -450,10 +481,10 @@ async fn a_review_opened_before_katago_is_ready_catches_up() {
     );
     let r = Reviewer::new(s.clone());
     let tree = sgf::parse(GAME).unwrap().remove(0);
-    r.open(tree, None, None, 50).await.unwrap();
+    r.open(tree, None, None).await.unwrap();
     assert!(done(&r).await.nodes[0].winrate.is_none());
     s.set_engine(Arc::new(fake())).await;
-    r.show_file().await.unwrap();
+    r.show(Source::File).await.unwrap();
     assert!(done(&r).await.nodes[0].winrate.is_some());
 }
 
@@ -486,7 +517,7 @@ async fn live_review_of_a_real_game() {
     s.set_engine(Arc::new(kg)).await;
     let r = Reviewer::new(s);
     let started = std::time::Instant::now();
-    r.open_file(&path, 100).await.unwrap();
+    r.open_file(&path).await.unwrap();
     let mut st = r.state().await.unwrap();
     for _ in 0..6000 {
         st = r.state().await.unwrap();
@@ -526,14 +557,9 @@ async fn live_review_of_a_real_game() {
 }
 
 pub(super) async fn opened(r: &Reviewer, sgf: &str) {
-    r.open(
-        sgf::parse(sgf.as_bytes()).unwrap().remove(0),
-        None,
-        None,
-        50,
-    )
-    .await
-    .unwrap();
+    r.open(sgf::parse(sgf.as_bytes()).unwrap().remove(0), None, None)
+        .await
+        .unwrap();
     done(r).await;
 }
 
@@ -687,7 +713,7 @@ async fn variations_are_copied_pasted_and_put_in_order() {
     let s = r.undo().await.unwrap();
     assert_eq!(s.cursor, 3, "back to where it was pasted");
     // Deep in a variation: the whole way becomes the main line.
-    let s = r.promote(6).await.unwrap();
+    let s = r.change(Change::MakeMain { node: 6 }).await.unwrap();
     assert_eq!(s.main_line, [0, 1, 4, 6]);
     let s = r.change(Change::DeleteOthers { node: 6 }).await.unwrap();
     assert!(s.nodes[1].children == [4] && s.nodes[4].children == [6]);
@@ -711,10 +737,10 @@ async fn an_edited_game_still_follows_the_play_screen() {
         .unwrap();
     s.play(Point::new(4, 4)).await.unwrap();
     wait_for_ai(&s, 2).await;
-    r.open_current_game(50).await.unwrap();
+    r.open_game().await.unwrap();
     // The user deletes a move of the running game in the review.
-    r.delete(1).await.unwrap();
-    let st = r.open_current_game(50).await.unwrap();
+    r.change(Change::Delete { node: 1 }).await.unwrap();
+    let st = r.open_game().await.unwrap();
     assert_eq!(st.main_line.len(), 3);
     let c = Change::Stone {
         node: 0,
@@ -723,7 +749,7 @@ async fn an_edited_game_still_follows_the_play_screen() {
     };
     let st = r.change(c).await.unwrap();
     assert_eq!(st.stones[8][8], Some(Color::Black));
-    assert_eq!(r.open_current_game(50).await.unwrap().main_line.len(), 3);
+    assert_eq!(r.open_game().await.unwrap().main_line.len(), 3);
 }
 
 #[tokio::test]
@@ -732,7 +758,8 @@ async fn all_games_of_a_file_can_be_edited() {
     let path = test_dir("collection").join("g.sgf");
     std::fs::write(&path, "(;SZ[9]GN[One];B[ee])(;SZ[9]PB[A];B[aa])(;SZ[9])").unwrap();
     let path = path.to_str().unwrap();
-    let (s, _) = r.open_file(path, 50).await.unwrap();
+    r.open_file(path).await.unwrap();
+    let s = r.state().await.unwrap();
     assert_eq!(s.games, ["One", "A vs White", "Untitled"]);
     r.change(Change::Name {
         node: 1,
@@ -740,7 +767,8 @@ async fn all_games_of_a_file_can_be_edited() {
     })
     .await
     .unwrap();
-    let s = r.show_game(1).await.unwrap();
+    r.show_game(1).await.unwrap();
+    let s = r.state().await.unwrap();
     assert_eq!(s.game_index, 1);
     assert!(s.unsaved.file, "the change in the other game");
     r.change(Change::Name {
@@ -755,7 +783,8 @@ async fn all_games_of_a_file_can_be_edited() {
     assert_eq!(games[0].nodes[1].get("N"), Some("first"));
     assert_eq!(games[1].nodes[1].get("N"), Some("second"));
     assert!(r.show_game(3).await.is_err());
-    let s = r.new_record(13, 6.5, 50).await.unwrap();
+    r.new_record(13, 6.5).await.unwrap();
+    let s = r.state().await.unwrap();
     assert_eq!((s.info.size, s.info.komi, s.file), (13, 6.5, None));
     assert_eq!(s.games.len(), 1);
 }
@@ -813,8 +842,57 @@ async fn all_moves_katago_looked_at_are_shown() {
 #[tokio::test]
 async fn text_opens_like_a_file_but_is_not_saved_yet() {
     let (r, _) = reviewer(fake()).await;
-    let (s, n) = r.open_text("(;SZ[9];B[aa])(;SZ[9])", 50).await.unwrap();
-    assert_eq!((n, s.games.len(), s.file), (2, 2, None));
-    assert!(s.unsaved.file && s.has_file && !s.has_shared);
-    assert!(r.open_text("hello", 50).await.is_err());
+    r.open_text("(;SZ[9];B[aa])(;SZ[9])").await.unwrap();
+    let s = r.state().await.unwrap();
+    assert_eq!((s.games.len(), s.file), (2, None));
+    assert!(s.unsaved.file && s.has_file);
+    assert!(r.open_text("hello").await.is_err());
+}
+
+/// The game and its review share KataGo's analyses, and so the grades.
+#[tokio::test]
+async fn the_game_review_asks_katago_nothing_new() {
+    let engine = fake();
+    let (r, _) = reviewer(engine.clone()).await;
+    let s = r.session.clone();
+    s.new_game(crate::session::NewGame::default())
+        .await
+        .unwrap();
+    s.play(Point::new(0, 0)).await.unwrap(); // loses 5 points
+    wait_for_ai(&s, 2).await;
+    while engine.queries().len() < 3 {
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    // Opened while the last position may still be under way.
+    r.open_game().await.unwrap();
+    done(&r).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    r.open_game().await.unwrap();
+    let st = done(&r).await;
+    assert!(st.main_line.iter().all(|&n| st.nodes[n].winrate.is_some()));
+    assert_eq!(engine.queries().len(), 3, "one query for each position");
+    let shown = s.state().await.unwrap().ratings;
+    let reviewed = st.nodes[st.main_line[1]].rating.clone().unwrap();
+    assert_eq!(reviewed, shown[0].rating);
+    // A closer look is asked for once.
+    s.set_visits(1000).await;
+    r.open_game().await.unwrap();
+    done(&r).await;
+    assert_eq!(engine.queries().len(), 4);
+    assert_eq!(engine.queries()[3].analyze_turns, Some(vec![0, 1, 2]));
+    r.open_game().await.unwrap();
+    done(&r).await;
+    assert_eq!(engine.queries().len(), 4);
+}
+
+/// One event for one click: building the state is expensive.
+#[tokio::test]
+async fn a_click_sends_the_review_once() {
+    let (r, rec) = reviewer(fake()).await;
+    opened(&r, "(;SZ[9];B[ee];W[cc])").await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    rec.0.lock().unwrap().clear();
+    r.act(Action::Goto { node: 1 }).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(rec.0.lock().unwrap().len(), 1);
 }
