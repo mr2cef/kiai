@@ -75,7 +75,7 @@
     </div>
     <span class="small muted num"
       >You {formatPercent(game.winrate)}{#if game.scoreLead != null}
-        · {formatLead(game.scoreLead)}{/if}</span
+        {" "}· {formatLead(game.scoreLead)}{/if}</span
     >
   </div>
 {/if}

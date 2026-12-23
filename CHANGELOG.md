@@ -3,6 +3,8 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.8.1] - 2026-12-23
 ### Changed
 - While you play, only your last three moves keep their rating on the board. The review shows all of them.
 
@@ -140,7 +142,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Sounds: 58 CC0 recordings replace the synthesized cues; every cue, the heartbeat and the new stone-placement sound can use any of them (settings list with ▶ preview).
 - Fix: the feedback settings dialog crashed on open. Audio device errors are shown; Linux packages depend on the GStreamer good plugins.
 
-[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/mr2cef/kiai/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/mr2cef/kiai/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/mr2cef/kiai/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/mr2cef/kiai/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/mr2cef/kiai/compare/v0.6.0...v0.7.0
