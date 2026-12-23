@@ -164,6 +164,38 @@ impl Game {
         })
     }
 
+    /// The position after placing and removing stones freely, as the start of
+    /// a new game: moves, ko and captures before it no longer count.
+    pub fn edited(
+        &self,
+        stones: impl IntoIterator<Item = (Point, Option<Color>)>,
+        to_move: Color,
+    ) -> Result<Self, GameError> {
+        let mut board = self.board().clone();
+        for (p, color) in stones {
+            if !board.contains(p) {
+                return Err(IllegalMove::OffBoard.into());
+            }
+            board.set(p, color);
+        }
+        let of = |c| {
+            board
+                .points()
+                .filter(move |(_, s)| *s == Some(c))
+                .map(|(p, _)| p)
+                .collect()
+        };
+        Self::with_setup(
+            self.size(),
+            self.komi,
+            Setup {
+                black: of(Color::Black),
+                white: of(Color::White),
+                first: to_move,
+            },
+        )
+    }
+
     pub fn size(&self) -> u8 {
         self.board().size()
     }
@@ -225,12 +257,12 @@ impl Game {
         self.steps.last().map(|s| (s.color, s.mv))
     }
 
-    /// Stones captured *by* `color`.
     /// Stones the last move captured (0 after a pass or before any move).
     pub fn last_captured(&self) -> usize {
         self.steps.last().map_or(0, |s| s.captured)
     }
 
+    /// Stones captured *by* `color`.
     pub fn captures_by(&self, color: Color) -> usize {
         self.steps
             .iter()

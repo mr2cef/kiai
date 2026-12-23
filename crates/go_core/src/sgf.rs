@@ -16,6 +16,7 @@
 
 use crate::{Color, Move, Point, Setup};
 use encoding_rs::{Encoding, UTF_8, WINDOWS_1252};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -31,13 +32,13 @@ pub enum SgfError {
 }
 
 /// One property, e.g. `AB[dd][pp]`. Values are stored unescaped.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Property {
     pub id: String,
     pub values: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct SgfNode {
     pub props: Vec<Property>,
     pub parent: Option<usize>,
@@ -61,18 +62,21 @@ impl SgfNode {
 
     /// Sets (replaces) property `id`; an empty list removes it.
     pub fn set(&mut self, id: &str, values: Vec<String>) {
-        self.props.retain(|p| p.id != id);
-        if !values.is_empty() {
-            self.props.push(Property {
+        let at = self.props.iter().position(|p| p.id == id);
+        match at {
+            Some(i) if values.is_empty() => drop(self.props.remove(i)),
+            Some(i) => self.props[i].values = values,
+            None if values.is_empty() => {}
+            None => self.props.push(Property {
                 id: id.to_string(),
                 values,
-            });
+            }),
         }
     }
 }
 
 /// One game: nodes in an arena, node 0 is the root.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SgfTree {
     pub nodes: Vec<SgfNode>,
 }
