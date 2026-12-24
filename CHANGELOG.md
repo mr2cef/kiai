@@ -3,6 +3,11 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- The Linux AppImage could stay silent, because the audio libraries it brought along were too old. It is now built on Ubuntu 24.04.
+
+### Changed
+- The Linux packages need glibc 2.39 (Ubuntu 24.04, Debian 13 or newer).
 
 ## [0.9.3] - 2026-12-24
 ### Changed

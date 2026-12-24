@@ -1,7 +1,8 @@
 name: Release
 
 # Push a tag like v0.1.0 to build installers for all platforms
-# and attach them to a draft GitHub release.
+# and attach them to a draft GitHub release. Started by hand on a branch it
+# only builds; the AppImage is then an artifact of the run.
 on:
   push:
     tags: ["v*"]
@@ -16,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04 # older glibc = wider Linux compatibility
+          - os: ubuntu-24.04 # not older: the WebKit/GStreamer of 22.04 is often silent (ADR 0013)
             args: "--config src-tauri/tauri.release.conf.json"
           - os: windows-latest
             args: "--config src-tauri/tauri.release.windows.conf.json"
@@ -57,7 +58,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: "Kiai ${{ github.ref_name }}"
           releaseBody: "See CHANGELOG.md. Pre-alpha. Linux/Windows bundle KataGo (OpenCL) and the b18 net. macOS: run `brew install katago` first."
           releaseDraft: true
@@ -70,3 +71,11 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=5 install -y ocl-icd-libopencl1
           scripts/check-bundle.sh target/release/bundle/appimage/*.AppImage target/release/bundle/deb/*.deb
+      - name: Keep the AppImage of a test build
+        if: runner.os == 'Linux' && github.ref_type != 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: appimage
+          path: target/release/bundle/appimage/*.AppImage
+          compression-level: 0
+          retention-days: 3
