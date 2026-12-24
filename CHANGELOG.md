@@ -3,11 +3,13 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.9.4] - 2026-12-24
 ### Fixed
-- The Linux AppImage is built on Ubuntu 24.04 and brings newer audio libraries, because it was silent on a current Arch Linux.
+- The Linux AppImage was silent on Bluetooth headphones. Kiai now plays its sounds itself instead of through the web view, on every system.
 
 ### Changed
-- The Linux packages need glibc 2.39 (Ubuntu 24.04, Debian 13 or newer).
+- On Linux, sound no longer needs GStreamer. It needs ALSA's route to PipeWire or PulseAudio (`pipewire-alsa`), which desktop distributions install.
 
 ## [0.9.3] - 2026-12-24
 ### Changed
