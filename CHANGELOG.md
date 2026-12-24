@@ -7,6 +7,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [0.9.4] - 2026-12-24
 ### Fixed
 - The Linux AppImage was silent on Bluetooth headphones. Kiai now plays its sounds itself instead of through the web view, on every system.
+- Some stones had no shadow.
 
 ### Changed
 - On Linux, sound no longer needs GStreamer. It needs ALSA's route to PipeWire or PulseAudio (`pipewire-alsa`), which desktop distributions install.
