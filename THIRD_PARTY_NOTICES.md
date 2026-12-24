@@ -9,6 +9,6 @@
 | [Inter](https://rsms.me/inter/) (via `@fontsource-variable/inter`) | SIL Open Font License 1.1 | UI typeface, bundled |
 | [Cormorant Garamond](https://github.com/CatharsisFonts/Cormorant) (via `@fontsource/cormorant-garamond`) | SIL Open Font License 1.1 | Display typeface, bundled |
 | [Noto Serif CJK JP](https://github.com/notofonts/noto-cjk) | SIL Open Font License 1.1 | Outlines of the two glyphs 気合 in the logo (`ui/src/lib/ui/Logo.svelte`) |
-| Kenney sound packs, OpenGameArt heartbeats | CC0 1.0 | Sounds, see `ui/static/sounds/CREDITS.md` |
+| Kenney sound packs, OpenGameArt heartbeats | CC0 1.0 | Sounds, see `src-tauri/sounds/CREDITS.md` |
 
 The full license texts are included in release bundles.

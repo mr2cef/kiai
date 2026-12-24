@@ -30,6 +30,7 @@ engine.workspace = true
 coach.workspace = true
 net.workspace = true
 env_logger = "0.11"
+rodio = { version = "0.23", default-features = false, features = ["playback", "vorbis", "wav"] }
 tauri-plugin-dialog = "2"
 toml.workspace = true
 reqwest.workspace = true

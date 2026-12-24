@@ -8,7 +8,7 @@
 │  ui/  (Svelte, TS)          IPC (Tauri commands/events)                  │
 │  ┌──────────────┐  ───────────────────────────────►  ┌────────────────┐  │
 │  │ Board, panel │                                    │ app (Rust)     │  │
-│  │ audio, graph │  ◄───────────────────────────────  │  GameSession   │  │
+│  │ graph        │  ◄───────────────────────────────  │  GameSession   │  │
 │  └──────────────┘        events: MoveRated,          │  Rater         │  │
 │                          AiMoved, AnalysisUpdate     │  AiPlayer      │  │
 │                                                      └───────┬────────┘  │
@@ -32,11 +32,12 @@ crates/
   net/            # rooms for friends over iroh, invitation codes (ADR 0007, 0012)
 src-tauri/        # Tauri app (crate `kiai`): commands, events, settings
   binaries/       # KataGo sidecar (fetched, gitignored)
+  sounds/         # sound library, compiled in; played by src/sound.rs (ADR 0013)
 ui/               # SvelteKit (static adapter) + TS
   src/app.css        # design system: base styles on generated tokens (ADR 0006)
   src/lib/theme/     # palette generator, UI preferences (localStorage)
   src/lib/board/     # SVG board (kaya, stones)
-  src/lib/feedback/  # grade labels, cue playback
+  src/lib/feedback/  # grade labels, passes cues on to the player
   src/lib/play/      # side panel of a game, new-game dialog (computer or friend online)
   src/lib/review/    # review screen: tools, tree, notes, friends, KataGo
   src/lib/settings/  # the settings dialog (Feedback, Sound, Appearance, Engine, Help)

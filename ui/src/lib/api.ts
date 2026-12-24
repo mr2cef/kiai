@@ -41,7 +41,6 @@ export const api = {
     invoke<FeedbackConfig>("set_feedback_preset", { preset }),
   saveFeedbackConfig: (config: FeedbackConfig) =>
     invoke<FeedbackConfig>("save_feedback_config", { config }),
-  readSound: (path: string) => invoke<ArrayBuffer>("read_sound", { path }),
   previewCue: (config: FeedbackConfig, grade: Grade) =>
     invoke<Cue>("preview_cue", { config, grade }),
   setupInfo: () => invoke<SetupInfo>("setup_info"),

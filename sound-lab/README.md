@@ -3,7 +3,7 @@
 The synthesized sets (Kaya, Kosmos; `scripts/synth-sounds.py`) were rejected.
 These are five sets built from **real recordings**, plus four heartbeat
 variants. All of them ship in the app (ADR 0005): `out/<n>-<set>/<role>.ogg`
-becomes `ui/static/sounds/<set>_<role>.ogg` (goban, temple, crystal, mist,
+becomes `src-tauri/sounds/<set>_<role>.ogg` (goban, temple, crystal, mist,
 silence), and the heartbeats A–D become `heartbeat_natural`, `heartbeat_low`,
 `heartbeat_body`, `heartbeat_far`. The heartbeats inside the sets are not
 shipped. After a rebuild, copy the files over by those names.
@@ -31,7 +31,7 @@ The heartbeats inside the five sets (pitched wood and gong hits) were judged
 
 The app ships every set, but only Goban's stone: since WP 4.8 every set plays
 `goban_stone`, so the other sets' stones from `build.py` are not copied into
-`ui/static/sounds/`. `stones.py` builds that stone in five takes
+`src-tauri/sounds/`. `stones.py` builds that stone in five takes
 (`goban_stone`, `goban_stone_2` … `_5`, KaTrain's `stone1`–`stone5`) and the
 capture sound (`goban_capture`, KaTrain's `capturing.wav`), in Goban's room and
 matched to the same loudness. Shared DSP (room, loudness, limiter) is in
@@ -58,10 +58,10 @@ on lab files.
 ./fetch-raw.sh                   # ~310 MB into raw/ (gitignored)
 python3 build.py raw out         # the five sets (takes ~10 min)
 python3 stones.py raw out        # the stone takes and the capture
-python3 polish.py ../ui/static/sounds   # audit fixes on the shipped files
+python3 polish.py ../src-tauri/sounds   # audit fixes on the shipped files
 python3 hb.py                    # heartbeats (run from this folder)
-# copy the sets and heartbeats to ../ui/static/sounds by the names above, then:
-python3 audible.py ../ui/static/sounds  # low cues audible on small speakers
+# copy the sets and heartbeats to ../src-tauri/sounds by the names above, then:
+python3 audible.py ../src-tauri/sounds  # low cues audible on small speakers
 python3 page.py                  # index.html
 ```
 
@@ -79,5 +79,5 @@ mistake −24, blunder −21, urgent −26, heartbeat −25 LUFS) and limited to
 | OpenGameArt "Heartbeat sounds" by bart | CC0 | heartbeats A–D |
 
 Not usable: OGS sounds (excluded from its AGPL license by `assets/LICENSE`).
-When a set ships, its sources go into `ui/static/sounds/CREDITS.md` (the MIT
+When a set ships, its sources go into `src-tauri/sounds/CREDITS.md` (the MIT
 notice is required for KaTrain/Sabaki files).

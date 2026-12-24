@@ -22,7 +22,7 @@ Get the latest version from the **[releases page](https://github.com/mr2cef/kiai
 
 | System | File |
 |---|---|
-| Linux | `Kiai_<version>_amd64.AppImage` (any distro), `.deb` (Debian/Ubuntu) or `.rpm` (Fedora/openSUSE). Needs glibc 2.39: Ubuntu 24.04, Debian 13 or newer |
+| Linux | `Kiai_<version>_amd64.AppImage` (any distro), `.deb` (Debian/Ubuntu) or `.rpm` (Fedora/openSUSE) |
 | Windows | `Kiai_<version>_x64-setup.exe` or `.msi` |
 | macOS | `Kiai_<version>_universal.dmg`. Run `brew install katago` first |
 

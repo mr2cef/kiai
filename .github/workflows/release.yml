@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04 # newer WebKit/GStreamer in the AppImage (ADR 0013)
+          - os: ubuntu-22.04 # older glibc = wider Linux compatibility
             args: "--config src-tauri/tauri.release.conf.json"
           - os: windows-latest
             args: "--config src-tauri/tauri.release.windows.conf.json"
@@ -32,8 +32,7 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=5 update
           sudo apt-get -o Acquire::Retries=5 install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
-            libayatana-appindicator3-dev librsvg2-dev patchelf \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+            libayatana-appindicator3-dev librsvg2-dev patchelf libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}

@@ -8,7 +8,8 @@
       "../katago/models/*.bin.gz": "models/",
       "../katago/opencl/*.dll": "./",
       "../katago/cpu/*": "katago-cpu/",
-      "resources/licenses/*": "licenses/"
+      "resources/licenses/*": "licenses/",
+      "sounds/CREDITS.md": "licenses/SOUNDS.md"
     },
     "windows": {
       "wix": {

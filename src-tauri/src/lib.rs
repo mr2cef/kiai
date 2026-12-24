@@ -6,8 +6,9 @@ mod paths;
 mod review;
 mod session;
 mod setup;
+mod sound;
 
-use coach::{Cue, FeedbackConfig, Grade, Preset};
+use coach::{Cue, FeedbackConfig, Grade, HeartbeatCue, Preset};
 use engine::{EngineStatus, KataGo};
 use go_core::Point;
 use models::ModelsInfo;
@@ -15,6 +16,7 @@ use review::{Action, Reviewer, Source};
 use serde::Serialize;
 use session::{Event, EventSink, GameState, NewGame, Session, Timing};
 use setup::{Backend, EngineSettings};
+use sound::Sound;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -254,20 +256,16 @@ async fn set_feedback_preset(
     save_feedback_config(app, session, config).await
 }
 
-/// Reads a custom cue sound (`.ogg`/`.wav`, at most 5 MB) for the UI to decode.
+/// Plays a resolved cue. `vary` (0 to 1): random variation, for the stone.
 #[tauri::command]
-fn read_sound(path: String) -> CmdResult<tauri::ipc::Response> {
-    const MAX: u64 = 5 * 1024 * 1024;
-    let lower = path.to_ascii_lowercase();
-    if !(lower.ends_with(".ogg") || lower.ends_with(".wav")) {
-        return Err("only .ogg and .wav files are supported".into());
-    }
-    let meta = std::fs::metadata(&path).map_err(|e| format!("{path}: {e}"))?;
-    if meta.len() > MAX {
-        return Err(format!("{path} is larger than 5 MB"));
-    }
-    let bytes = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
-    Ok(tauri::ipc::Response::new(bytes))
+fn play_cue(sound: State<'_, Sound>, cue: Cue, vary: f32) {
+    sound.play(cue, vary);
+}
+
+/// Starts, retunes or stops (`null`) the background heartbeat.
+#[tauri::command]
+fn set_heartbeat(sound: State<'_, Sound>, cue: Option<HeartbeatCue>) {
+    sound.heartbeat(cue);
 }
 
 /// Resolved cue for the preview button (uses the unsaved config being edited).
@@ -639,6 +637,10 @@ pub fn run() {
         .manage(online::OnlineSlot::default())
         .setup(|app| {
             let handle = app.handle().clone();
+            let sink = TauriSink(handle.clone());
+            app.manage(Sound::start(move |message| {
+                sink.emit(Event::Error { message });
+            }));
             let (feedback, load) = load_feedback(&handle);
             app.manage(load);
             let session = Session::new(
@@ -666,7 +668,8 @@ pub fn run() {
             set_feedback_preset,
             save_feedback_config,
             preview_cue,
-            read_sound,
+            play_cue,
+            set_heartbeat,
             setup_info,
             download_model,
             cancel_download,

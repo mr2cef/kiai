@@ -6,7 +6,7 @@ Thanks for helping! Small PRs are welcome. For bigger changes, open an issue fir
 
 Requirements: Rust (stable, ≥ 1.85, via rustup), Node 22+ with pnpm 10, and the [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/) for your OS.
 
-On Linux, sound needs the GStreamer "good" plugins (`autoaudiosink`), or the app stays silent: `sudo pacman -S gst-plugins-good` (Arch), `sudo apt install gstreamer1.0-plugins-good` (Debian/Ubuntu), `sudo dnf install gstreamer1-plugins-good` (Fedora). The `.deb` and `.rpm` bundles declare this dependency.
+On Linux, building also needs the ALSA headers: `sudo pacman -S alsa-lib` (Arch), `sudo apt install libasound2-dev` (Debian/Ubuntu), `sudo dnf install alsa-lib-devel` (Fedora). To hear sound, ALSA must reach PipeWire or PulseAudio (package `pipewire-alsa`).
 
 ```bash
 git clone https://github.com/mr2cef/kiai.git

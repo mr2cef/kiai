@@ -27,14 +27,7 @@
   import TopBar, { type Place } from "$lib/ui/TopBar.svelte";
   import { isHelpKey, isTyping } from "$lib/ui/shortcuts";
   import { gradeColor, prefs } from "$lib/theme/prefs.svelte";
-  import {
-    configureCustomSounds,
-    onAudioError,
-    playCue,
-    preload,
-    setHeartbeat,
-    STONE_SOUNDS,
-  } from "$lib/feedback/sounds";
+  import { playCue, setHeartbeat } from "$lib/feedback/sounds";
   import type {
     AiStrength,
     AppInfo,
@@ -179,7 +172,6 @@
       if (mode === "play") setHeartbeat(state.heartbeat);
       // The review takes over the moves and what KataGo found out.
       else if (review?.source === "game") reviewGame();
-      if (state.stoneSound?.sound) preload(state.stoneSound.sound);
       if (
         state.stoneSound &&
         state.moveNumber > before &&
@@ -217,7 +209,7 @@
   });
 
   onMount(() => {
-    onAudioError(showError);
+    setHeartbeat(null); // still beating after a reload
     const unlisten = [
       onGameEvent(handle),
       onEngineInfo(engineChanged),
@@ -232,8 +224,6 @@
     api.setupInfo().then((s) => (setup = s), showError);
     api.gameState().then((g) => g && (game = g), showError);
     api.feedbackConfig().then((c) => (feedback = c), showError);
-    configureCustomSounds(api.readSound, showError);
-    STONE_SOUNDS.forEach(preload);
 
     const keys = (e: KeyboardEvent) => {
       if (dialogOpen || isTyping(e)) return;
