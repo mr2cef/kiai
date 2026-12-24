@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04 # not older: the WebKit/GStreamer of 22.04 is often silent (ADR 0013)
+          - os: ubuntu-24.04 # newer WebKit/GStreamer in the AppImage (ADR 0013)
             args: "--config src-tauri/tauri.release.conf.json"
           - os: windows-latest
             args: "--config src-tauri/tauri.release.windows.conf.json"

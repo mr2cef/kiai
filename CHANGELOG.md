@@ -4,7 +4,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 ### Fixed
-- The Linux AppImage could stay silent, because the audio libraries it brought along were too old. It is now built on Ubuntu 24.04.
+- The Linux AppImage is built on Ubuntu 24.04 and brings newer audio libraries, because it was silent on a current Arch Linux.
 
 ### Changed
 - The Linux packages need glibc 2.39 (Ubuntu 24.04, Debian 13 or newer).

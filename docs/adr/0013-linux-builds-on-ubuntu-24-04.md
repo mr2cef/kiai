@@ -2,11 +2,13 @@
 
 ## Status
 
-Accepted, 2026-12-24.
+Proposed, 2026-12-24. Waits for a listening test of the AppImage.
 
 ## Context
 
-The AppImage brings WebKit, GStreamer and libpulse from the machine it is built on. Built on Ubuntu 22.04 (GStreamer 1.20, WebKitGTK 2.50.4) it stayed silent on an Arch PC with PipeWire 1.6: the app's stream was open, but carried only zeros. A small Web Audio page in the same WebKit was silent in 3 of 8 runs, while its audio graph had a signal. The system's WebKitGTK 2.54.5 played it every time. The logs of the silent runs show clock corrections in the audio sink, so the samples probably arrive too late; this is not proven.
+The AppImage brings WebKit, GStreamer and libpulse from the machine it is built on. Built on Ubuntu 22.04 (GStreamer 1.20, WebKitGTK 2.50.4), 0.9.2 and 0.9.3 were silent for the user on an Arch PC with PipeWire 1.6. The same code with the system's WebKitGTK 2.54.5 (`pnpm tauri dev`) was audible.
+
+The cause is not known. A small Web Audio page in the AppImage's WebKit played in 12 of 12 runs, and in 8 of 8 with the 24.04 build (WebKitGTK 2.52.6), so this test does not show the fault.
 
 ## Decision
 
@@ -16,4 +18,4 @@ The AppImage brings WebKit, GStreamer and libpulse from the machine it is built 
 ## Consequences
 
 - All Linux packages need glibc 2.39. Ubuntu 22.04 and Debian 12 are no longer supported.
-- The fault is intermittent. Test a change to the bundled audio libraries with many starts, and measure the stream (`parec --monitor-stream`), not only the audio graph.
+- To measure sound, record the monitor of an own null sink. `parec --monitor-stream` can silently record another source, even the microphone.
