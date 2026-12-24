@@ -83,6 +83,8 @@
   const OWNERSHIP_MIN = 0.2;
   /** Stone radius in grid units: real stones nearly touch. */
   const R = 0.475;
+  /** How far a stone's shadow fades out on both sides of its edge. */
+  const SOFT = 0.14;
 
   /** Territory squares on empty points, and markers on dead stones. */
   let territory = $derived(
@@ -216,9 +218,18 @@
       >
         <rect width="0.016" height="1" fill="#8a7a5f" opacity="0.06" />
       </pattern>
-      <filter id={id("shadow")} x="-50%" y="-50%" width="200%" height="200%">
-        <feGaussianBlur stdDeviation="0.07" />
-      </filter>
+      <!-- A gradient like the stones, not a blur filter over all shadows:
+           WebKit leaves out some of those when stones are added one by one.
+           The stops look like a blur over R ± SOFT. -->
+      <radialGradient id={id("shadow")}>
+        {#each [0.55, 0.46, 0.275, 0.09, 0] as o, i (i)}
+          <stop
+            offset={(R + SOFT * (i / 2 - 1)) / (R + SOFT)}
+            stop-color="#2a1a08"
+            stop-opacity={o}
+          />
+        {/each}
+      </radialGradient>
       <filter id={id("glow")} x="-10%" y="-10%" width="120%" height="120%">
         <feGaussianBlur stdDeviation="0.12" />
       </filter>
@@ -314,8 +325,8 @@
       />
     {/each}
 
-    <!-- contact shadows, blurred once for all stones -->
-    <g filter={url("shadow")} pointer-events="none">
+    <!-- contact shadows, below all stones -->
+    <g pointer-events="none">
       {#each stones as row, y (y)}
         {#each row as c, x (x)}
           {#if c}
@@ -323,9 +334,8 @@
             <circle
               cx={x + j.dx + 0.07}
               cy={y + j.dy + 0.1}
-              r={R}
-              fill="#2a1a08"
-              opacity="0.55"
+              r={R + SOFT}
+              fill={url("shadow")}
             />
           {/if}
         {/each}

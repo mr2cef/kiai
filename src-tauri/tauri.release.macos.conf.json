@@ -3,7 +3,8 @@
   "bundle": {
     "resources": {
       "../katago/models/*.bin.gz": "models/",
-      "resources/licenses/*": "licenses/"
+      "resources/licenses/*": "licenses/",
+      "sounds/CREDITS.md": "licenses/SOUNDS.md"
     }
   }
 }

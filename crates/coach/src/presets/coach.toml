@@ -2,7 +2,7 @@
 # Documentation: docs/FEEDBACK_MODEL.md
 # Sounds: "none", a role of the sound set (stone, excellent, brilliant,
 # inaccuracy, mistake, blunder, urgent, heartbeat), any file name in
-# ui/static/sounds without .ogg (e.g. temple_mistake, heartbeat_low), or a
+# src-tauri/sounds without .ogg (e.g. temple_mistake, heartbeat_low), or a
 # path to .ogg/.wav. A role plays as the sound set's sound for it.
 # Sound set: goban, temple, crystal, mist or silence.
 sound_set = "goban"

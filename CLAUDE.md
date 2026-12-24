@@ -33,7 +33,7 @@ pnpm tauri build                                     # release bundle
 - Clippy on `-D warnings` also flags unused dependencies. Add a dependency only in the WP that uses it.
 - IMPORTANT: Go rules (captures, ko, scoring) live in the `go_core` crate and are pure, deterministic and unit-tested. Never call KataGo from `go_core`.
 - IMPORTANT: Never commit KataGo binaries or `.bin.gz` model files. They are fetched by `scripts/fetch-katago.*` and pinned with SHA-256 in `scripts/katago.lock`.
-- Feedback thresholds and per-grade cues are config (`feedback.toml`), not magic numbers in code. Cue resolution happens in Rust; the UI only plays the resolved cue.
+- Feedback thresholds and per-grade cues are config (`feedback.toml`), not magic numbers in code. Cue resolution and playback happen in Rust; the UI only says when a resolved cue plays.
 - Every KataGo query is async and cancellable. A new move must cancel stale analysis.
 - Coordinates: internal is `(x, y)` from top-left and 0-based. Convert to GTP (`"D4"`, which skips `I`) only at the engine boundary.
 - New dependency or architectural change: add an ADR in `docs/adr/`.

@@ -4,6 +4,14 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-24
+### Fixed
+- The Linux AppImage was silent on Bluetooth headphones. Kiai now plays its sounds itself instead of through the web view, on every system.
+- Some stones had no shadow.
+
+### Changed
+- On Linux, sound no longer needs GStreamer. It needs ALSA's route to PipeWire or PulseAudio (`pipewire-alsa`), which desktop distributions install.
+
 ## [0.9.3] - 2026-12-24
 ### Changed
 - Your own judgement of a move (`!!` to `??`) now stands on the stone and in the tree, and the panel says in words what the signs mean.

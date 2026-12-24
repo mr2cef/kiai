@@ -145,8 +145,8 @@ pub fn sound_in_set(name: &str, set: SoundSet) -> Option<&str> {
     }
 }
 
-/// Sounds shipped with the app (`ui/static/sounds/<name>.ogg`): the sets'
-/// recordings and the heartbeats (see `ui/static/sounds/CREDITS.md`).
+/// Sounds shipped with the app (`src-tauri/sounds/<name>.ogg`): the sets'
+/// recordings and the heartbeats (see `src-tauri/sounds/CREDITS.md`).
 pub const SOUND_LIBRARY: &[&str] = &[
     "goban_stone",
     "goban_stone_2",
