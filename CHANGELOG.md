@@ -3,6 +3,8 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.9.5] - 2026-12-29
 ### Changed
 - New installations start with the processor and the Light net, which the Linux and Windows packages now include. The graphics card is a choice, with a warning about integrated graphics. If you already use it, nothing changes.
 
