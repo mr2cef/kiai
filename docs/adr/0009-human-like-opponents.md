@@ -25,7 +25,7 @@ Below full strength, the AI looks at a random subset of moves and plays the one 
 ## Consequences
 
 - KataGo holds two nets in memory from the first human-like game until Kiai closes.
-- On the GPU, the first human-like game tunes OpenCL for this net. On a computer with integrated AMD graphics the screen froze twice on 2026-12-22 while KataGo loaded it, most likely because of this. It used to happen at every start; now only players who choose such an opponent on the GPU can meet it. The way out is the CPU backend (Settings → Engine).
+- On the GPU, the first human-like game tunes OpenCL for this net. On a computer with integrated AMD graphics the screen froze twice on 2026-12-22 while KataGo loaded it, most likely because of this. It used to happen at every start; now only players who choose such an opponent on the GPU can meet it. The way out is the CPU backend (Settings → Engine); since ADR 0014 it is the default, and Kiai switches to it after a freeze.
 - Each reply takes one more evaluation.
 - Without search the human net falls short of real players at high dan and professional level. The form says "style, not their full strength".
 - The net's license is KataGo's MIT-style network license, which names the human net. It allows downloading and bundling.

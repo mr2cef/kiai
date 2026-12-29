@@ -143,8 +143,9 @@ Kiai is English only (issue #25). Parts that the system draws follow the system 
 KataGo is C++ with GPU backends, so it cannot reasonably be linked into the Rust binary. The deliverable is therefore:
 
 - **Installer bundles** (AppImage / .deb, .msi, .dmg) that contain the app binary and the KataGo sidecar.
-- The neural net is bundled as a resource (b18, ~98 MB). Without one (e.g. macOS/Homebrew), the first-start wizard downloads it, verified against the SHA-256 pin in `scripts/katago.lock` (ADR 0002).
+- The neural nets are bundled as resources: b18 (~98 MB), and on Linux and Windows b10 (11 MB) for the processor. Without one (e.g. macOS/Homebrew), the first-start wizard downloads it, verified against the SHA-256 pin in `scripts/katago.lock` (ADR 0002).
 - **Nets** (ADR 0008, `src-tauri/src/models.rs`): Settings → Engine offers a pinned catalog (Light b10, Balanced b15, Standard b18, Strongest b28), any added `.bin.gz`, and removal of downloaded or added nets. The choice is `model` in `engine.toml`; `KIAI_KATAGO_MODEL` overrides it. Nets live in `<resources>/models` (bundled) and `<app data>/models` (downloaded, added).
-- Linux and Windows installers ship two KataGo builds: OpenCL (sidecar) and Eigen/CPU (resource `katago-cpu/`). The wizard (and "⚙ Engine") picks one, saved in `engine.toml`; switching restarts KataGo.
+- Linux and Windows installers ship two KataGo builds: OpenCL (sidecar) and Eigen/CPU (resource `katago-cpu/`). The wizard (and "⚙ Engine") picks one, saved in `engine.toml`; switching restarts KataGo. The processor with the Light net is the default, and KataGo does not start before the wizard is done (ADR 0014).
+- **Freezes** (ADR 0014, `src-tauri/src/gpu_guard.rs`): a marker file in `<app data>/gpu-start/` exists while KataGo loads on the graphics card. If one is left over from a Kiai that no longer runs, the computer may have frozen, and `start_engine` switches to the processor.
 
 From the user's point of view this is "one download, double-click, play".

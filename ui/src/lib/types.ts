@@ -321,6 +321,8 @@ export type EngineInfo = {
   backend: Backend;
   /** File name of the net KataGo runs with. */
   model: string | null;
+  /** Why Kiai changed the engine settings by itself. */
+  notice: string | null;
 };
 
 export type SetupInfo = {
@@ -330,6 +332,8 @@ export type SetupInfo = {
   backend: Backend;
   /** Backends whose KataGo build is installed. */
   backends: Backend[];
+  /** The computer may have frozen on the graphics card before. */
+  gpuFroze: boolean;
   models: ModelsInfo;
 };
 

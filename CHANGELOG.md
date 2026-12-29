@@ -4,6 +4,14 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-29
+### Changed
+- New installations start with the processor and the Light net, which the Linux and Windows packages now include. The graphics card is a choice, with a warning about integrated graphics. If you already use it, nothing changes.
+
+### Fixed
+- If the computer froze while KataGo started on the graphics card, Kiai uses the processor from the next start on and says why. On macOS, which has no KataGo for the processor, KataGo waits until you restart it.
+- On the very first start, KataGo was already loading on the graphics card before you could choose the processor. It now waits for your choice.
+
 ## [0.9.4] - 2026-12-24
 ### Fixed
 - The Linux AppImage was silent on Bluetooth headphones. Kiai now plays its sounds itself instead of through the web view, on every system.

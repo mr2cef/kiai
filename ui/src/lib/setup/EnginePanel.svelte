@@ -23,7 +23,9 @@
   // svelte-ignore state_referenced_locally
   let models = $state<ModelsInfo>(info.models);
   // svelte-ignore state_referenced_locally
-  let selected = $state<string | null>(initialNet(info.models, info.backend));
+  let selected = $state<string | null>(
+    initialNet(info.models, info.backend, info.firstStart),
+  );
   /** The user picked a net; until then the selection follows the backend. */
   let picked = $state(false);
   let error = $state<string | null>(null);
@@ -31,18 +33,20 @@
   /** File whose remove button was pressed: asks once more. */
   let confirmRemove = $state<string | null>(null);
 
-  const BACKENDS: { id: Backend; label: string; hint: string }[] = [
-    {
-      id: "gpu",
-      label: "Graphics card",
-      hint: "Fast. Needs an OpenCL driver.",
-    },
+  let backends = $derived<{ id: Backend; label: string; hint: string }[]>([
     {
       id: "cpu",
       label: "Processor",
-      hint: "Works everywhere, several times slower.",
+      hint: "Works everywhere. Best with the Light net.",
     },
-  ];
+    {
+      id: "gpu",
+      label: "Graphics card",
+      hint: info.gpuFroze
+        ? "Fast, but this computer may have frozen the last time KataGo started here."
+        : "Several times faster. With graphics built into the processor, the first start can freeze the computer.",
+    },
+  ]);
 
   let rows = $derived(netRows(models, backend));
   let current = $derived(rows.find((r) => r.file === selected) ?? null);
@@ -52,10 +56,11 @@
   );
   let canApply = $derived(!!current?.installed && !download.id && !busy);
 
-  /** Nothing installed yet: offer the net that suits the backend. */
+  /** Nothing runs yet: offer the net that suits the backend. */
   function chooseBackend(b: Backend) {
     backend = b;
-    if (!picked && !models.active) selected = initialNet(models, b);
+    if (!picked && (info.firstStart || !models.active))
+      selected = initialNet(models, b, info.firstStart);
   }
 
   function choose(file: string) {
@@ -151,7 +156,7 @@
   <section>
     <h3>Computes on</h3>
     <div class="choices" role="radiogroup" aria-label="Backend">
-      {#each BACKENDS as b (b.id)}
+      {#each backends as b (b.id)}
         {@const available = info.backends.includes(b.id)}
         <label
           class="choice"

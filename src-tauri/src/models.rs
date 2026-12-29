@@ -73,6 +73,8 @@ const HUMAN_SIZE_MB: u32 = 99;
 
 /// The net used when nothing else is chosen.
 pub const DEFAULT_ID: &str = "b18";
+/// The net for the processor; the Linux and Windows installers bring it too.
+const LIGHT_ID: &str = "b10";
 
 const LOCK: &str = include_str!("../../scripts/katago.lock");
 
@@ -266,6 +268,14 @@ pub fn installed(d: &Dirs) -> Vec<InstalledNet> {
         }
     }
     nets
+}
+
+/// File name of the light net, if it is installed.
+pub fn light(d: &Dirs) -> Option<String> {
+    installed(d)
+        .into_iter()
+        .find(|n| n.catalog == Some(LIGHT_ID))
+        .map(|n| n.file)
 }
 
 /// The net to run, following the search order in the module docs.

@@ -5,7 +5,7 @@
 #   katago/<backend>/                            (full extracted release)
 #   katago/models/<net>.bin.gz
 #   katago/extras/<human net>.bin.gz             (--human: for human-like opponents)
-#   katago/cpu/katago                            (--cpu: CPU build for the backend choice)
+#   katago/cpu/katago                            (--cpu: CPU build for the backend choice, and its net b10)
 #
 # Usage: scripts/fetch-katago.sh [--backend opencl|eigen|eigenavx2|cuda] [--model b18] [--no-model] [--no-binary] [--cpu] [--human]
 set -euo pipefail
@@ -107,6 +107,10 @@ if [[ "$WITH_CPU" == 1 ]]; then
   echo "ok: $KG_DIR/cpu/katago (eigen)"
 fi
 if [[ "$WITH_MODEL" == 1 ]]; then
+  if [[ "$WITH_CPU" == 1 ]]; then # the bigger nets are too slow there
+    read -r SHA URL < <(lock_entry "model-b10")
+    fetch "$URL" "$SHA" "$KG_DIR/models/$(basename "$URL")"
+  fi
   read -r SHA URL < <(lock_entry "model-$MODEL")
   fetch "$URL" "$SHA" "$KG_DIR/models/$(basename "$URL")"
 fi

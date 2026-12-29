@@ -13,11 +13,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Which KataGo build to run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Backend {
     /// OpenCL (or Metal on macOS via Homebrew): fast, needs a GPU driver.
-    #[default]
     Gpu,
     /// Eigen: runs everywhere, several times slower.
     Cpu,
@@ -25,13 +24,44 @@ pub enum Backend {
 
 /// Contents of `engine.toml` in the app config dir. Its absence marks the
 /// first start.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EngineSettings {
     pub backend: Backend,
     /// The chosen net: a file name among the installed nets, or an absolute
     /// path. `None`: the default net (ADR 0008).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// The computer may have frozen while KataGo started on the graphics
+    /// card (ADR 0014). The engine settings warn about it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gpu_froze: bool,
+}
+
+impl EngineSettings {
+    /// What the wizard offers: the processor, which works everywhere. macOS
+    /// has no KataGo for it.
+    pub fn first_start(available: &[Backend]) -> Self {
+        EngineSettings {
+            backend: if available.contains(&Backend::Cpu) {
+                Backend::Cpu
+            } else {
+                Backend::Gpu
+            },
+            model: None,
+            gpu_froze: false,
+        }
+    }
+
+    /// The settings after a freeze on the graphics card: the processor, with
+    /// the `light` net if it is installed, as others are too slow there.
+    /// `None` if there is no KataGo for the processor.
+    pub fn after_freeze(self, available: &[Backend], light: Option<String>) -> Option<Self> {
+        available.contains(&Backend::Cpu).then_some(EngineSettings {
+            backend: Backend::Cpu,
+            model: light.or(self.model),
+            gpu_froze: true,
+        })
+    }
 }
 
 const SETTINGS_FILE: &str = "engine.toml";
@@ -228,12 +258,14 @@ mod tests {
         let s = EngineSettings {
             backend: Backend::Cpu,
             model: None,
+            gpu_froze: true,
         };
         save_settings(&d, &s).unwrap();
         assert_eq!(load_settings(&d), Some(s));
         let s = EngineSettings {
             backend: Backend::Gpu,
             model: Some("light.bin.gz".into()),
+            gpu_froze: false,
         };
         save_settings(&d, &s).unwrap();
         assert_eq!(load_settings(&d), Some(s));
@@ -245,6 +277,40 @@ mod tests {
         );
         std::fs::write(d.join(SETTINGS_FILE), "backend = \"quantum\"").unwrap();
         assert_eq!(load_settings(&d), None, "invalid file = ask again");
+    }
+
+    #[test]
+    fn the_processor_is_the_default_where_it_exists() {
+        let both = [Backend::Gpu, Backend::Cpu];
+        assert_eq!(EngineSettings::first_start(&both).backend, Backend::Cpu);
+        let mac = [Backend::Gpu];
+        assert_eq!(EngineSettings::first_start(&mac).backend, Backend::Gpu);
+    }
+
+    #[test]
+    fn a_choice_of_the_graphics_card_survives_the_update() {
+        let d = tmp("update");
+        std::fs::write(d.join(SETTINGS_FILE), "backend = \"gpu\"").unwrap();
+        let s = load_settings(&d).unwrap();
+        assert_eq!((s.backend, s.gpu_froze), (Backend::Gpu, false));
+    }
+
+    #[test]
+    fn a_freeze_switches_to_the_processor() {
+        let s = EngineSettings {
+            backend: Backend::Gpu,
+            model: Some("big.bin.gz".into()),
+            gpu_froze: false,
+        };
+        let both = [Backend::Gpu, Backend::Cpu];
+        let light = s.clone().after_freeze(&both, Some("light.bin.gz".into()));
+        let light = light.unwrap();
+        assert_eq!(light.backend, Backend::Cpu);
+        assert_eq!(light.model.as_deref(), Some("light.bin.gz"));
+        assert!(light.gpu_froze);
+        let kept = s.clone().after_freeze(&both, None).unwrap();
+        assert_eq!(kept.model.as_deref(), Some("big.bin.gz"));
+        assert_eq!(s.after_freeze(&[Backend::Gpu], None), None, "macOS");
     }
 
     #[test]
