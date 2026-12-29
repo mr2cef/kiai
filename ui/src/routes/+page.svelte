@@ -47,6 +47,8 @@
 
   let info = $state<AppInfo | null>(null);
   let engine = $state<EngineInfo | null>(null);
+  /** The engine notice the user has closed. */
+  let noticeRead = $state<string | null>(null);
   let game = $state<GameState | null>(null);
   let lastRated = $state<RatedMove | null>(null);
   let error = $state<string | null>(null);
@@ -411,6 +413,18 @@
   {#if !ready && engine?.status !== "error"}
     <p class="faint small">{engineText(engine)}</p>
   {/if}
+  {#if engine?.notice && engine.notice !== noticeRead}
+    <div class="notice" role="status">
+      <p>{engine.notice}</p>
+      <div class="confirm">
+        <button onclick={() => (noticeRead = engine?.notice ?? null)}>OK</button
+        >
+        <button class="quiet" onclick={() => openSettings("engine")}
+          >Engine settings</button
+        >
+      </div>
+    </div>
+  {/if}
   {#if engine?.status === "error"}
     <p class="notice">
       {engine.message ?? engineText(engine)}
@@ -675,7 +689,7 @@
     align-items: flex-start;
     gap: 6px;
   }
-  .notice button {
+  .notice > button {
     margin-left: -14px;
   }
   .confirm {

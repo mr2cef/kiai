@@ -59,7 +59,7 @@ jobs:
         with:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: "Kiai ${{ github.ref_name }}"
-          releaseBody: "See CHANGELOG.md. Pre-alpha. Linux/Windows bundle KataGo (OpenCL) and the b18 net. macOS: run `brew install katago` first."
+          releaseBody: "See CHANGELOG.md. Pre-alpha. Linux/Windows bundle KataGo (OpenCL and CPU) and the b18 and b10 nets. macOS: run `brew install katago` first."
           releaseDraft: true
           prerelease: true
           args: ${{ matrix.args }}

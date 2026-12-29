@@ -26,7 +26,7 @@ Get the latest version from the **[releases page](https://github.com/mr2cef/kiai
 | Windows | `Kiai_<version>_x64-setup.exe` or `.msi` |
 | macOS | `Kiai_<version>_universal.dmg`. Run `brew install katago` first |
 
-The Linux and Windows packages include KataGo and its neural net. The builds are not signed yet, so Windows SmartScreen and macOS Gatekeeper may warn on first start.
+The Linux and Windows packages include KataGo and two neural nets. Kiai starts on the processor; with a separate graphics card, choose it under Settings → Engine for stronger and faster analysis. The builds are not signed yet, so Windows SmartScreen and macOS Gatekeeper may warn on first start.
 
 ## Features
 

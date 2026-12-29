@@ -1,5 +1,6 @@
 //! Kiai desktop app: Tauri commands and events around [`session::Session`].
 
+mod gpu_guard;
 mod models;
 mod online;
 mod paths;
@@ -48,6 +49,8 @@ struct EngineInfo {
     backend: Backend,
     /// File name of the net KataGo runs with.
     model: Option<String>,
+    /// Why Kiai changed the engine settings by itself.
+    notice: Option<String>,
 }
 
 /// The running KataGo. Restarting bumps `generation`, so the old process's
@@ -58,6 +61,8 @@ struct EngineSlot {
     current: Mutex<Option<Arc<KataGo>>>,
     /// KataGo also loads the human net: set by the first game that needs it.
     with_human: AtomicBool,
+    /// See `EngineInfo::notice`; until the user applies new settings.
+    notice: Mutex<Option<String>>,
     downloading: AtomicBool,
     /// Set by `cancel_download`; the running download stops.
     cancel: AtomicBool,
@@ -73,6 +78,8 @@ struct SetupInfo {
     backend: Backend,
     /// Backends whose KataGo build is installed.
     backends: Vec<Backend>,
+    /// The computer may have frozen on the graphics card before.
+    gpu_froze: bool,
     /// The nets: catalog, installed, chosen (ADR 0008).
     models: ModelsInfo,
 }
@@ -378,11 +385,14 @@ fn config_dir(app: &AppHandle) -> CmdResult<std::path::PathBuf> {
     app.path().app_config_dir().map_err(err)
 }
 
-/// Engine settings, or the defaults on first start.
+/// Engine settings, or what the wizard offers on first start.
 fn engine_settings(app: &AppHandle) -> (EngineSettings, bool) {
     match config_dir(app).ok().and_then(|d| setup::load_settings(&d)) {
         Some(s) => (s, false),
-        None => (EngineSettings::default(), true),
+        None => (
+            EngineSettings::first_start(&paths::available_backends(&dirs(app))),
+            true,
+        ),
     }
 }
 
@@ -396,6 +406,7 @@ fn setup_info(app: AppHandle) -> SetupInfo {
         model_installed: models.active.is_some(),
         backend: settings.backend,
         backends: paths::available_backends(&d),
+        gpu_froze: settings.gpu_froze,
         models,
     }
 }
@@ -437,8 +448,9 @@ async fn download_model(
     Ok(models_info(&app))
 }
 
-/// In the first-start wizard KataGo is not set up yet and starts later.
-fn restart_unless_first_start(app: &AppHandle, session: &Session) {
+/// On first start KataGo waits for the choice in the wizard: starting it on
+/// the graphics card can freeze the computer.
+fn start_unless_first_start(app: &AppHandle, session: &Session) {
     if !engine_settings(app).1 {
         drop(start_engine(app.clone(), session.clone()));
     }
@@ -488,7 +500,7 @@ fn remove_model(
         }
     }
     if was_active || human_gone {
-        restart_unless_first_start(&app, session.inner());
+        start_unless_first_start(&app, session.inner());
     }
     Ok(models_info(&app))
 }
@@ -498,9 +510,13 @@ fn remove_model(
 fn apply_engine_settings(
     app: AppHandle,
     session: State<'_, Session>,
-    settings: EngineSettings,
+    mut settings: EngineSettings,
 ) -> CmdResult<()> {
+    settings.gpu_froze = engine_settings(&app).0.gpu_froze;
     setup::save_settings(&config_dir(&app)?, &settings)?;
+    // The user has decided, also if it is the graphics card again.
+    gpu_guard::forget(&dirs(&app).data_dir);
+    *app.state::<EngineSlot>().notice.lock().unwrap() = None;
     drop(start_engine(app, session.inner().clone()));
     Ok(())
 }
@@ -538,6 +554,54 @@ fn set_engine_info(app: &AppHandle, info: EngineInfo) {
     let _ = app.emit(ENGINE_EVENT, info);
 }
 
+/// The last start on the graphics card never came to an end, probably because
+/// the computer froze: use the processor from now on (ADR 0014). An error if
+/// that is not possible; KataGo then waits for the user.
+fn leave_gpu(app: &AppHandle, settings: EngineSettings) -> Result<EngineSettings, String> {
+    const WHAT: &str = "Last time, Kiai did not get past starting KataGo on the graphics card. \
+         The computer may have frozen.";
+    let d = dirs(app);
+    let light = models::light(&d);
+    let net = if light.is_some() {
+        " with the Light net"
+    } else {
+        ""
+    };
+    let new = settings
+        .after_freeze(&paths::available_backends(&d), light)
+        .ok_or_else(|| {
+            format!(
+                "{WHAT} KataGo was not started. \
+                 To try again, choose Restart in the engine settings."
+            )
+        })?;
+    config_dir(app)
+        .and_then(|c| setup::save_settings(&c, &new))
+        .map_err(|e| format!("{WHAT} KataGo was not started. {e}"))?;
+    gpu_guard::forget(&d.data_dir);
+    *app.state::<EngineSlot>().notice.lock().unwrap() =
+        Some(format!("{WHAT} KataGo now runs on the processor{net}."));
+    Ok(new)
+}
+
+/// Kiai closes. KataGo ends first, so that a freeze until then still counts.
+fn stop_engine(app: &AppHandle) {
+    let slot = app.state::<EngineSlot>();
+    slot.generation.fetch_add(1, Ordering::SeqCst);
+    if let Some(kg) = slot.current.lock().unwrap().take() {
+        kg.shutdown();
+        let since = std::time::Instant::now();
+        while !matches!(kg.status(), EngineStatus::Dead(_)) {
+            if since.elapsed() > std::time::Duration::from_secs(3) {
+                log::warn!("KataGo does not stop");
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    gpu_guard::remove_own(&dirs(app).data_dir);
+}
+
 /// (Re)starts KataGo with the saved backend and reports its status. The
 /// receiver resolves once the session uses the new process, or fails if it
 /// could not start.
@@ -549,7 +613,16 @@ fn start_engine(app: AppHandle, session: Session) -> tokio::sync::oneshot::Recei
         old.shutdown();
     }
     tauri::async_runtime::spawn(async move {
-        let settings = engine_settings(&app).0;
+        let data_dir = dirs(&app).data_dir;
+        let mut settings = engine_settings(&app).0;
+        let mut refused = None;
+        if settings.backend == Backend::Gpu && gpu_guard::froze(&data_dir) {
+            log::warn!("the last start on the graphics card did not end");
+            match leave_gpu(&app, settings.clone()) {
+                Ok(s) => settings = s,
+                Err(e) => refused = Some(e),
+            }
+        }
         let backend = settings.backend;
         let with_human = app.state::<EngineSlot>().with_human.load(Ordering::SeqCst);
         let model = models::resolve(&dirs(&app), settings.model.as_deref())
@@ -566,10 +639,15 @@ fn start_engine(app: AppHandle, session: Session) -> tokio::sync::oneshot::Recei
                         message,
                         backend,
                         model: model.clone(),
+                        notice: app.state::<EngineSlot>().notice.lock().unwrap().clone(),
                     },
                 );
             }
         };
+        if refused.is_some() {
+            report(&app, "error", refused);
+            return;
+        }
         let cfg =
             match paths::katago_config(&dirs(&app), backend, settings.model.as_deref(), with_human)
             {
@@ -588,6 +666,13 @@ fn start_engine(app: AppHandle, session: Session) -> tokio::sync::oneshot::Recei
             cfg.binary.display(),
             cfg.model.display()
         );
+        let mut marker = None;
+        if backend == Backend::Gpu {
+            match gpu_guard::mark(&data_dir) {
+                Ok(m) => marker = Some(m),
+                Err(e) => log::warn!("a freeze would go unnoticed: {e}"),
+            }
+        }
         let kg = match KataGo::spawn(&cfg) {
             Ok(k) => Arc::new(k),
             Err(e) => {
@@ -615,7 +700,10 @@ fn start_engine(app: AppHandle, session: Session) -> tokio::sync::oneshot::Recei
                 EngineStatus::Ready => ("ready", None),
                 EngineStatus::Dead(tail) => ("error", Some(format!("KataGo stopped.\n{tail}"))),
             };
-            if !current(&app) {
+            if state != "starting" {
+                marker = None; // loaded or ended: no freeze
+            }
+            if !current(&app) && marker.is_none() {
                 break;
             }
             report(&app, state, message);
@@ -650,7 +738,7 @@ pub fn run() {
             );
             app.manage(session.clone());
             app.manage(Reviewer::new(session.clone()));
-            drop(start_engine(handle, session));
+            start_unless_first_start(&handle, &session);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -692,6 +780,11 @@ pub fn run() {
             online::online_join,
             online::online_accept,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Kiai");
+        .build(tauri::generate_context!())
+        .expect("error while running Kiai")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                stop_engine(app);
+            }
+        });
 }

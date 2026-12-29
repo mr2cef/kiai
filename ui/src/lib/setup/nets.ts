@@ -55,10 +55,16 @@ export function netRows(m: ModelsInfo, backend: Backend): NetRow[] {
 /**
  * The row to select at first: the running net, else (nothing installed)
  * the net suggested for the backend, so the wizard offers the right download.
+ * On first start nothing runs yet: the suggested net, if it is installed.
  */
-export function initialNet(m: ModelsInfo, backend: Backend): string | null {
-  if (m.active) return m.active;
+export function initialNet(
+  m: ModelsInfo,
+  backend: Backend,
+  firstStart = false,
+): string | null {
   const rec = m.catalog.find((c) => c.recommendedFor === backend);
+  if (firstStart && rec?.installed && !m.envOverride) return rec.file;
+  if (m.active) return m.active;
   return rec?.file ?? m.catalog[0]?.file ?? null;
 }
 

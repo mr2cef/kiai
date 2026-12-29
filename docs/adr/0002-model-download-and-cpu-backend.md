@@ -1,6 +1,6 @@
 # ADR 0002: Model download and CPU backend
 
-- Status: accepted
+- Status: accepted; the default backend changed in ADR 0014
 - Date: 2026-12-14
 - WP: 2.8
 

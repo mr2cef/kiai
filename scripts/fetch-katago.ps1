@@ -4,7 +4,7 @@
 #   katago\<backend>\                                (full release incl. DLLs)
 #   katago\models\<net>.bin.gz
 #   katago\extras\<human net>.bin.gz            (-Human: for human-like opponents)
-#   katago\cpu\katago.exe + DLLs               (-Cpu: CPU build for the backend choice)
+#   katago\cpu\katago.exe + DLLs               (-Cpu: CPU build for the backend choice, and its net b10)
 #
 # Usage: scripts\fetch-katago.ps1 [-Backend opencl|eigen|eigenavx2|cuda] [-Model b18] [-NoModel] [-Cpu] [-Human]
 param(
@@ -74,6 +74,10 @@ if ($Cpu) {
 }
 
 if (-not $NoModel) {
+  if ($Cpu) { # the bigger nets are too slow there
+    $l = Get-LockEntry "model-b10"
+    Get-Verified $l.Url $l.Sha (Join-Path "$KgDir\models" (Split-Path -Leaf $l.Url))
+  }
   $m = Get-LockEntry "model-$Model"
   Get-Verified $m.Url $m.Sha (Join-Path "$KgDir\models" (Split-Path -Leaf $m.Url))
 }

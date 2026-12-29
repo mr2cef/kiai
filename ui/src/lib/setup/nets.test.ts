@@ -96,6 +96,17 @@ describe("net list", () => {
     expect(initialNet(none, "gpu")).toBe("b18.bin.gz");
   });
 
+  it("starts on the suggested net on first start, if it is installed", () => {
+    const m = models();
+    expect(initialNet(m, "cpu", true)).toBe("b18.bin.gz");
+    m.catalog[0].installed = true;
+    expect(initialNet(m, "cpu", true)).toBe("b10.bin.gz");
+    expect(initialNet(m, "gpu", true)).toBe("b18.bin.gz");
+    expect(initialNet(m, "cpu")).toBe("b18.bin.gz");
+    m.envOverride = true;
+    expect(initialNet(m, "cpu", true)).toBe("b18.bin.gz");
+  });
+
   it("saves a path for nets outside Kiai's folders", () => {
     const m = models({
       others: [

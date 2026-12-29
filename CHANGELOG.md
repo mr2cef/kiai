@@ -3,6 +3,12 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- New installations start with the processor and the Light net, which the Linux and Windows packages now include. The graphics card is a choice, with a warning about integrated graphics. If you already use it, nothing changes.
+
+### Fixed
+- If the computer froze while KataGo started on the graphics card, Kiai uses the processor from the next start on and says why. On macOS, which has no KataGo for the processor, KataGo waits until you restart it.
+- On the very first start, KataGo was already loading on the graphics card before you could choose the processor. It now waits for your choice.
 
 ## [0.9.4] - 2026-12-24
 ### Fixed
