@@ -4,7 +4,11 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 ### Added
+- Review: turn or mirror the board, or swap the colours; choose who plays next; delete all other variations; "Start here" opens a copy that begins with this position; "Find…" looks for words in comments and names; ▶ plays the moves one after another.
 - Settings → Help: "Play a test sound" works without a game and whatever the sound settings are, and "Copy for a bug report" copies the state of sound and KataGo with the last problems. Your user name, folders, network addresses and invitation codes are left out.
+
+### Fixed
+- "Go to a move": you can type the number at once, without clicking the field first.
 
 ## [0.9.5] - 2026-12-29
 ### Changed

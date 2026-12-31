@@ -382,6 +382,8 @@ enum Record {
     Text { text: String },
     /// An empty board.
     New { size: u8, komi: f32 },
+    /// A copy that starts with the position on the screen.
+    Here,
 }
 
 // The new state always arrives as a `review` event.
@@ -392,6 +394,7 @@ async fn review_open(reviewer: State<'_, Reviewer>, record: Record) -> CmdResult
         Record::File { path } => reviewer.open_file(&path).await,
         Record::Text { text } => reviewer.open_text(&text).await,
         Record::New { size, komi } => reviewer.new_record(size, komi).await,
+        Record::Here => reviewer.start_here().await,
     }
     .map_err(err)
 }

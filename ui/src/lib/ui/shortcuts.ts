@@ -36,6 +36,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
         label: "Previous or next mistake (or comment, variation)",
       },
       { keys: ["P"], label: "Pass" },
+      { keys: ["Ctrl", "F"], label: "Find a word in the comments" },
       { keys: ["Ctrl", "Z"], label: "Undo your last change" },
       { keys: ["Ctrl", "Shift", "Z"], label: "Redo" },
       { keys: ["Ctrl", "V"], label: "Add copied moves (SGF) after this one" },

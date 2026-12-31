@@ -16,6 +16,7 @@
     | "flag"
     | "pass"
     | "play"
+    | "pause"
     | "volume"
     | "mute"
     | "gear"
@@ -47,6 +48,7 @@
     flag: "M6 21V4M6 4h10l-2 4 2 4H6",
     pass: "M5 12h14M14 7l5 5-5 5",
     play: "M8 5.5v13l10-6.5z",
+    pause: "M9 6v12M15 6v12",
     volume:
       "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11",
     mute: "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5M21 9.5l-5 5",

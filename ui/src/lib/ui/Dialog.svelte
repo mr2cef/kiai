@@ -35,9 +35,11 @@
       (e) => !e.matches(":disabled") && e.offsetParent !== null,
     );
 
+  // Asked before the content is there, which may take the focus itself.
+  const before = document.activeElement as HTMLElement | null;
+
   onMount(() => {
-    const before = document.activeElement as HTMLElement | null;
-    dialog.focus();
+    if (!dialog.contains(document.activeElement)) dialog.focus();
     return () => {
       if (before?.isConnected) before.focus();
     };

@@ -326,6 +326,16 @@ impl Reviewer {
         self.put(Review::new(tree, None, None)?, Source::File).await
     }
 
+    /// Opens a new record that starts with the position on the screen.
+    pub async fn start_here(&self) -> Result<(), ReviewError> {
+        let tree = {
+            let inner = self.inner.lock().await;
+            let r = inner.active().ok_or(ReviewError::NoReview)?;
+            change::from_here(&r.tree, r.cursor, &r.game_at(r.cursor)?)
+        };
+        self.open_games(vec![tree], None).await
+    }
+
     /// Shows another game of the opened file.
     pub async fn show_game(&self, index: usize) -> Result<(), ReviewError> {
         let review = {

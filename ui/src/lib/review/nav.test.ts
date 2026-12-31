@@ -7,8 +7,10 @@ import {
   findStop,
   formatLead,
   graphPoints,
+  hasOthers,
   lossInWords,
   nodeAtX,
+  search,
   shortLoss,
   step,
   variationLabels,
@@ -146,5 +148,35 @@ describe("review navigation", () => {
     expect(branch(nodes, 3)).toEqual({ node: 1, index: 0 });
     const five = nodes.map((n) => (n.id === 5 ? { ...n, parent: 0 } : n));
     expect(branch(five, 5)).toEqual({ node: 5, index: 1 });
+  });
+});
+
+describe("search", () => {
+  const n = (
+    id: number,
+    parent: number | null,
+    children: number[],
+    comment: string | null = null,
+    name: string | null = null,
+  ) => ({ ...node(id, null, "black", 0, children), parent, comment, name });
+  const nodes = [
+    n(0, null, [1, 2]),
+    n(1, 0, [3], "A good Ladder here"),
+    n(2, 0, [], "ladder", "Joseki"),
+    n(3, 1, [], "the ladder works"),
+    n(4, null, [], "a deleted ladder"),
+  ] as NodeView[];
+
+  it("finds all words in names and comments, in reading order", () => {
+    expect(search(nodes, "LADDER").map((f) => f.id)).toEqual([1, 3, 2]);
+    expect(search(nodes, "ladder jos")).toEqual([
+      { id: 2, moveNumber: 2, text: "Joseki: ladder" },
+    ]);
+    expect(search(nodes, "  ")).toEqual([]);
+  });
+
+  it("knows whether there are other variations", () => {
+    expect(hasOthers(nodes, 3)).toBe(true);
+    expect(hasOthers(nodes, 0)).toBe(false);
   });
 });

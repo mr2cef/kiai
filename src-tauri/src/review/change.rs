@@ -7,7 +7,8 @@ use super::{ReviewError, Source};
 use go_core::edit::{Edit, NewNode};
 use go_core::markup::{self, Link, Mark, MoveNote, PositionNote, Sequence};
 use go_core::sgf::{self, Property, SgfTree};
-use go_core::{Board, Color, Point};
+use go_core::transform::{Transform, transform};
+use go_core::{Board, Color, Game, Point};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -94,6 +95,11 @@ pub enum Change {
         node: usize,
         text: String,
     },
+    /// Turns, mirrors or swaps the colours of the whole record. Not in a
+    /// shared review: earlier versions do not know it.
+    Transform {
+        how: Transform,
+    },
 }
 
 impl Change {
@@ -108,7 +114,7 @@ impl Change {
     /// The node it changes.
     pub(super) fn node(&self) -> usize {
         match self {
-            Change::Info { .. } => 0,
+            Change::Info { .. } | Change::Transform { .. } => 0,
             Change::Mark { node, .. }
             | Change::Sequence { node, .. }
             | Change::Label { node, .. }
@@ -263,6 +269,12 @@ impl Change {
                 index: *index,
             },
             Change::Paste { node, text } => paste(*node, text, size)?,
+            Change::Transform { .. } if source == Source::Game => {
+                return Err(ReviewError::Other(
+                    "the game you play cannot be turned; use \"Start here\" for a copy".into(),
+                ));
+            }
+            Change::Transform { how } => transform(tree, size, *how),
         })
     }
 }
@@ -305,6 +317,40 @@ pub(super) fn to_text(tree: &SgfTree, node: usize) -> String {
     };
     copy.apply(&edit).expect("a copy fits an empty record");
     sgf::write(&[copy])
+}
+
+/// A record that starts with the position after `node`, and keeps what
+/// follows it. `game` has that position.
+pub(super) fn from_here(tree: &SgfTree, node: usize, game: &Game) -> SgfTree {
+    /// What the position replaces.
+    const POSITION: [&str; 9] = ["B", "W", "AB", "AW", "AE", "PL", "HA", "MN", "KO"];
+    let mut copy = SgfTree::default();
+    let root = copy.root_mut();
+    let own = &tree.nodes[node].props;
+    // Of the start only what describes the game, not its comment or signs.
+    let about = tree.root().props.iter().filter(|p| {
+        let id = p.id.as_str();
+        ROOT_ONLY.contains(&id) || DETAILS.contains(&id)
+    });
+    for p in about.chain(own) {
+        if !POSITION.contains(&p.id.as_str()) {
+            root.set(&p.id, p.values.clone());
+        }
+    }
+    for (id, color) in [("AB", Color::Black), ("AW", Color::White)] {
+        let stones = game.board().points().filter(|(_, c)| *c == Some(color));
+        root.set(id, stones.map(|(p, _)| sgf::point_to_sgf(p)).collect());
+    }
+    root.set("PL", vec![game.to_move().letter().into()]);
+    for &child in &tree.nodes[node].children {
+        let edit = Edit::Add {
+            parent: 0,
+            nodes: tree.copy(child),
+            index: None,
+        };
+        copy.apply(&edit).expect("a copy fits an empty record");
+    }
+    copy
 }
 
 /// Everything after the root of the pasted record, or the root itself if it

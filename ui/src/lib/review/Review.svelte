@@ -32,7 +32,9 @@
     /** The bar on top of the side panel, shared with the play screen. */
     bar: Snippet;
     onsave: () => void;
-    ondialog: (d: "open" | "together" | "info" | "number") => void;
+    ondialog: (d: "open" | "together" | "info" | "number" | "find") => void;
+    /** Opens a copy that starts with the position on the screen. */
+    onhere: () => void;
     /** Name of the open SGF file, also while the game is shown. */
     file: string | null;
     hasGame: boolean;
@@ -48,6 +50,7 @@
     bar,
     onsave,
     ondialog,
+    onhere,
     file,
     hasGame,
     running,
@@ -157,6 +160,31 @@
     if (next !== review.cursor) goto(next);
   }
 
+  /** Moves go by on their own until the end of the line. */
+  const AUTO_MS = 1500;
+  let auto = $state(false);
+  let cursor = $derived(review.cursor);
+  let atEnd = $derived(review.line[review.line.length - 1] === review.cursor);
+  $effect(() => {
+    if (!auto || paused) return;
+    void cursor; // each position is shown for the full time
+    if (atEnd) {
+      auto = false;
+      return;
+    }
+    const timer = setTimeout(() => move(1), AUTO_MS);
+    return () => clearTimeout(timer);
+  });
+
+  /** Why the whole record cannot be turned. */
+  let fixed = $derived(
+    review.shared?.connected
+      ? "Not while you review with friends"
+      : review.source === "game"
+        ? "The game you play stays as it is. Start here opens a copy"
+        : null,
+  );
+
   function jump(dir: 1 | -1) {
     const id = findStop(
       review.nodes,
@@ -189,6 +217,10 @@
       if (paused || e.defaultPrevented || isTyping(e) || e.altKey) return;
       if (e.ctrlKey || e.metaKey) {
         const key = e.key.toLowerCase();
+        if (key === "f") {
+          e.preventDefault();
+          return ondialog("find");
+        }
         if (key !== "z" && key !== "y") return;
         e.preventDefault();
         if (key === "y" || e.shiftKey) redo();
@@ -328,6 +360,15 @@
     canUndo={review.canUndo}
     canRedo={review.canRedo}
     {drawn}
+    toMove={review.toMove}
+    ontomove={() =>
+      change({
+        type: "toMove",
+        node: review.cursor,
+        color: review.toMove === "black" ? "white" : "black",
+      })}
+    {fixed}
+    onturn={(how) => change({ type: "transform", how })}
     ontool={pick}
     onundo={undo}
     onredo={redo}
@@ -340,6 +381,11 @@
     onstep={move}
     onstop={jump}
     onnumber={() => ondialog("number")}
+    {auto}
+    onauto={() => (auto = !auto)}
+    onfind={() => ondialog("find")}
+    {onhere}
+    onothers={() => change({ type: "deleteOthers", node: review.cursor })}
     onpromote={() => change({ type: "makeMain", node: review.cursor })}
     onup={(n, index) => change({ type: "reorder", node: n, index })}
     oncopy={copy}

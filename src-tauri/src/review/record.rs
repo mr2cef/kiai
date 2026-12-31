@@ -374,6 +374,9 @@ impl Review {
 
     /// Moves to where an edit happened, so that undo is never invisible.
     fn show(&mut self, edit: &Edit) {
+        if changes(edit, self.cursor) {
+            return; // it is on the screen already
+        }
         match edit {
             Edit::Restore { node, .. } | Edit::Set { node, .. } => self.cursor = *node,
             Edit::Group { edits } => edits.iter().take(1).for_each(|e| self.show(e)),
@@ -510,6 +513,15 @@ impl Reviews {
             .into_iter()
             .flatten()
             .find(|r| r.generation == generation)
+    }
+}
+
+/// Whether the edit changes this node itself.
+fn changes(edit: &Edit, at: usize) -> bool {
+    match edit {
+        Edit::Set { node, .. } => *node == at,
+        Edit::Group { edits } => edits.iter().any(|e| changes(e, at)),
+        _ => false,
     }
 }
 

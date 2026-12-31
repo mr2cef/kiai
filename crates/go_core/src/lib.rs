@@ -9,6 +9,7 @@ pub mod edit;
 mod game;
 pub mod markup;
 pub mod sgf;
+pub mod transform;
 mod zobrist;
 
 #[doc(hidden)]

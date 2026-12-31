@@ -12,6 +12,7 @@
     pickSoundFile,
   } from "$lib/api";
   import InfoDialog from "$lib/review/InfoDialog.svelte";
+  import FindDialog from "$lib/review/FindDialog.svelte";
   import NumberDialog from "$lib/review/NumberDialog.svelte";
   import OpenDialog from "$lib/review/OpenDialog.svelte";
   import Review from "$lib/review/Review.svelte";
@@ -87,9 +88,9 @@
   /** The window is being closed with unsaved changes. */
   let confirmClose = $state(false);
   const appWindow = getCurrentWindow();
-  let reviewDialog = $state<"open" | "together" | "info" | "number" | null>(
-    null,
-  );
+  let reviewDialog = $state<
+    "open" | "together" | "info" | "number" | "find" | null
+  >(null);
   /** A dialog has the keyboard: screen shortcuts stay quiet. */
   let dialogOpen = $derived(
     settingsOpen ||
@@ -334,6 +335,9 @@
   const openEmpty = (size: number) =>
     replaceFile(() => openRecord({ type: "new", size, komi: EVEN_KOMI }));
 
+  /** A copy from here on; it takes the place of the open file. */
+  const startHere = () => replaceFile(() => openRecord({ type: "here" }));
+
   async function goToMove(n: number) {
     reviewDialog = null;
     if (!review) return;
@@ -444,6 +448,7 @@
       {bar}
       onsave={saveSgf}
       ondialog={(d) => (reviewDialog = d)}
+      onhere={startHere}
       file={baseName}
       hasGame={!!game}
       {running}
@@ -581,6 +586,15 @@
             change: { type: "info", values },
           }),
         )}
+      onclose={() => (reviewDialog = null)}
+    />
+  {:else if reviewDialog === "find" && review}
+    <FindDialog
+      nodes={review.nodes}
+      ongo={(node) => {
+        reviewDialog = null;
+        showReview(api.reviewAct({ type: "goto", node }));
+      }}
       onclose={() => (reviewDialog = null)}
     />
   {:else if reviewDialog === "number" && review}
