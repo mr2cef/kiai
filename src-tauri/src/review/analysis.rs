@@ -18,7 +18,11 @@ impl Reviewer {
         tokio::spawn(async move {
             let result = this.analyze(generation, leaf, main).await;
             this.queued.fetch_sub(1, Ordering::SeqCst);
-            if let Err(e) = result {
+            // Another record took its place: the cancelling was on purpose.
+            let current = this.inner.lock().await.by_generation(generation).is_some();
+            if let Err(e) = result
+                && current
+            {
                 log::warn!("review analysis failed: {e}");
                 this.session.sink().emit(Event::Error {
                     message: format!("Review analysis failed: {e}"),

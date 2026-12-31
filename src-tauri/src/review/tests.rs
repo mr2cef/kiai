@@ -364,7 +364,7 @@ async fn reviews_the_session_game_with_handicap() {
 async fn opening_a_new_review_drops_the_old_analysis() {
     let slow = fake().final_delay(Duration::from_millis(40));
     let probe = slow.clone();
-    let (r, _) = reviewer(slow).await;
+    let (r, rec) = reviewer(slow).await;
     r.open(sgf::parse(GAME).unwrap().remove(0), None, None)
         .await
         .unwrap();
@@ -376,6 +376,8 @@ async fn opening_a_new_review_drops_the_old_analysis() {
     let s = done(&r).await;
     assert_eq!(s.main_line.len(), 2);
     assert_eq!(probe.terminated().len(), 1, "old query stopped");
+    let events = rec.0.lock().unwrap();
+    assert!(!events.iter().any(|e| matches!(e, Event::Error { .. })));
     assert!(s.nodes.iter().all(|n| n.score_lead == Some(0.0)));
 }
 

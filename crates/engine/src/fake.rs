@@ -12,7 +12,8 @@ type Handler = dyn Fn(&Query) -> Result<Vec<Response>, EngineError> + Send + Syn
 ///
 /// Partial results (`is_during_search`) are sent at once. Final results are
 /// sent at once too, or after [`FakeEngine::final_delay`] to mimic a slow
-/// search (needs a Tokio runtime).
+/// search (needs a Tokio runtime). A query terminated before that is answered
+/// with [`EngineError::Cancelled`], like by KataGo.
 #[derive(Clone)]
 pub struct FakeEngine {
     handler: Arc<Handler>,
@@ -72,8 +73,13 @@ impl Engine for FakeEngine {
                     }
                 } else {
                     let delay = self.final_delay;
+                    let terminated = self.terminated.clone();
                     tokio::spawn(async move {
                         tokio::time::sleep(delay).await;
+                        if terminated.lock().unwrap().contains(&query.id) {
+                            let _ = tx.send(Err(EngineError::Cancelled));
+                            return;
+                        }
                         for r in finals {
                             let _ = tx.send(Ok(r));
                         }

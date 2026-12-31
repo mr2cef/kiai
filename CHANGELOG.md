@@ -9,6 +9,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ### Fixed
 - "Go to a move": you can type the number at once, without clicking the field first.
+- Opening another record while KataGo was still analysing showed "Review analysis failed: analysis was cancelled".
 
 ## [0.9.5] - 2026-12-29
 ### Changed
