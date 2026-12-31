@@ -3,6 +3,9 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- The wood grain is an image and the flash at the board's edge is drawn with gradients, so the board looks the same on every system.
+
 ### Added
 - Review: turn or mirror the board, or swap the colours; choose who plays next; delete all other variations; "Start here" opens a copy that begins with this position; "Find…" looks for words in comments and names; ▶ plays the moves one after another.
 - Settings → Help: "Play a test sound" works without a game and whatever the sound settings are, and "Copy for a bug report" copies the state of sound and KataGo with the last problems. Your user name, folders, network addresses and invitation codes are left out.

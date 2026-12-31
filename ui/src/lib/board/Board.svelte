@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Color, Markup, Point, RatedMove } from "../types";
+  import grain from "./grain.png";
   import { gradeColor } from "../theme/prefs.svelte";
   import {
     columnLabels,
@@ -83,6 +84,9 @@
   const OWNERSHIP_MIN = 0.2;
   /** Stone radius in grid units: real stones nearly touch. */
   const R = 0.475;
+  /** Width of the grain image and of the flash, in grid units. */
+  const GRAIN = 20.1;
+  const GLOW = 0.5;
   /** How far a stone's shadow fades out on both sides of its edge. */
   const SOFT = 0.14;
 
@@ -173,24 +177,6 @@
         <stop offset="55%" stop-color="#dcb06c" />
         <stop offset="100%" stop-color="#cf9f5a" />
       </linearGradient>
-      <filter
-        id={id("grain")}
-        x="0"
-        y="0"
-        width="100%"
-        height="100%"
-        color-interpolation-filters="sRGB"
-      >
-        <feTurbulence
-          type="fractalNoise"
-          baseFrequency="0.018 0.75"
-          numOctaves="4"
-          seed="7"
-        />
-        <feColorMatrix
-          values="0 0 0 0 0.42  0 0 0 0 0.25  0 0 0 0 0.08  0 0 0 0.9 -0.25"
-        />
-      </filter>
       <radialGradient id={id("sheen")} cx="38%" cy="30%" r="80%">
         <stop offset="0%" stop-color="#fff6df" stop-opacity="0.28" />
         <stop offset="60%" stop-color="#fff6df" stop-opacity="0" />
@@ -230,9 +216,25 @@
           />
         {/each}
       </radialGradient>
-      <filter id={id("glow")} x="-10%" y="-10%" width="120%" height="120%">
-        <feGaussianBlur stdDeviation="0.12" />
-      </filter>
+      <!-- The flash along the edge, from outside to inside. No SVG filter
+           here either: web views differ in how they draw them. -->
+      {#if flash}
+        <linearGradient
+          id={id("glow")}
+          gradientUnits="userSpaceOnUse"
+          x1="0"
+          y1="0"
+          x2="0"
+          y2={GLOW}
+        >
+          {#each [0.49, 0.64, 0.49, 0.22, 0.06, 0] as o, i (i)}
+            <stop offset={i / 5} stop-color={flash.color} stop-opacity={o} />
+          {/each}
+        </linearGradient>
+      {/if}
+      <clipPath id={id("edge")}>
+        <rect x={-pad} y={-pad} width={span} height={span} rx="0.12" />
+      </clipPath>
     </defs>
 
     <rect
@@ -243,14 +245,16 @@
       fill={url("wood")}
       rx="0.12"
     />
-    <rect
+    <!-- One image for a 19×19 board; smaller boards show a part of it. -->
+    <image
+      href={grain}
       x={-pad}
       y={-pad}
-      width={span}
-      height={span}
-      filter={url("grain")}
+      width={Math.max(span, GRAIN)}
+      height={Math.max(span, GRAIN)}
+      clip-path={url("edge")}
       opacity="0.32"
-      rx="0.12"
+      pointer-events="none"
     />
     <rect
       x={-pad}
@@ -263,16 +267,15 @@
 
     {#if flash}
       {#key flash.key}
-        <rect
-          x={-pad + 0.1}
-          y={-pad + 0.1}
-          width={span - 0.2}
-          height={span - 0.2}
-          rx="0.12"
-          class="flash"
-          stroke={flash.color}
-          filter={url("glow")}
-        />
+        <g class="flash" clip-path={url("edge")} pointer-events="none">
+          {#each [0, 90, 180, 270] as turn (turn)}
+            <path
+              transform={`rotate(${turn} ${(size - 1) / 2} ${(size - 1) / 2}) translate(${-pad} ${-pad})`}
+              d={`M0,0H${span}L${span - GLOW},${GLOW}H${GLOW}Z`}
+              fill={url("glow")}
+            />
+          {/each}
+        </g>
       {/key}
     {/if}
 
@@ -559,9 +562,7 @@
       0 2px 3px rgba(0, 0, 0, 0.35),
       0 24px 50px -12px rgba(0, 0, 0, 0.75),
       0 60px 120px -40px rgba(0, 0, 0, 0.6);
-    transition:
-      opacity 0.4s var(--ease),
-      filter 0.4s var(--ease);
+    transition: opacity 0.4s var(--ease);
   }
   /* Before a game: the empty board, slightly faded, not a grey slab. */
   .wrap.dim {
@@ -683,8 +684,6 @@
     stroke-width: 0.018;
   }
   .flash {
-    fill: none;
-    stroke-width: 0.22;
     animation: flash 1.1s ease-out forwards;
   }
   @keyframes flash {
