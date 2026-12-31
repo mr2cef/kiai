@@ -3,6 +3,8 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- Settings → Help: "Play a test sound" works without a game and whatever the sound settings are, and "Copy for a bug report" copies the state of sound and KataGo with the last problems. Your user name, folders, network addresses and invitation codes are left out.
 
 ## [0.9.5] - 2026-12-29
 ### Changed

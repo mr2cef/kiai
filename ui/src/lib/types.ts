@@ -325,6 +325,13 @@ export type EngineInfo = {
   notice: string | null;
 };
 
+/** What Settings → Help shows for a bug report. */
+export type Diagnostics = {
+  /** Rows of label (may be empty) and value. */
+  sections: { title: string; rows: [string, string][] }[];
+  text: string;
+};
+
 export type SetupInfo = {
   /** No engine settings saved yet. */
   firstStart: boolean;

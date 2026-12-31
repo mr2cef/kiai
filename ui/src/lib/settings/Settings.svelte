@@ -14,6 +14,7 @@
   import EnginePanel from "../setup/EnginePanel.svelte";
   import FeedbackTab from "./FeedbackTab.svelte";
   import SoundTab from "./SoundTab.svelte";
+  import Diagnostics from "./Diagnostics.svelte";
   import AppearanceTab from "./AppearanceTab.svelte";
   import type {
     AppInfo,
@@ -149,8 +150,8 @@
       {:else if tab === "appearance"}
         <AppearanceTab />
       {:else if tab === "help"}
+        <Diagnostics {engine} />
         <ShortcutList />
-        <p class="faint small">Kiai {info.version}</p>
       {:else}
         <section>
           <div class="setting">

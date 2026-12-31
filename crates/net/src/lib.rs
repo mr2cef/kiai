@@ -241,7 +241,9 @@ impl Reader {
         }
         serde_json::from_str(self.line.trim_end()).map_err(|e| {
             let start: String = self.line.chars().take(200).collect();
-            log::warn!("bad message {start:?}: {e}");
+            // Its text may be private; warnings end up in bug reports.
+            log::warn!("bad message: {e}");
+            log::debug!("the message: {start:?}");
             NetError::Protocol
         })
     }

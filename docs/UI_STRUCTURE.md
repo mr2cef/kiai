@@ -45,7 +45,7 @@ A new tool goes into one of these parts; there is no sixth.
 | Sound | What do I hear? |
 | Appearance | What does the app look like? |
 | Engine | What does KataGo run on? |
-| Help | How do I use it? (keyboard shortcuts, version) |
+| Help | How do I use it, and what if something does not work? (test sound, text for a bug report, keyboard shortcuts) |
 
 ## Rules
 

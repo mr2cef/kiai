@@ -32,6 +32,19 @@ const TICK: Duration = Duration::from_millis(100);
 
 type Report = Box<dyn Fn(String) + Send>;
 
+/// The test sound: heard on small speakers too, whatever the settings are.
+const TEST_SOUND: &str = "goban_brilliant";
+const TEST_VOLUME: f32 = 0.7;
+const TEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The audio device, for the diagnostics.
+#[derive(Debug, Clone, Default)]
+pub struct SoundState {
+    /// Name and format of the device in use; `None` before the first sound.
+    pub device: Option<String>,
+    pub last_error: Option<String>,
+}
+
 enum Msg {
     /// `vary` (0 to 1) adds a little random variation, for the stone sound.
     Play {
@@ -39,23 +52,33 @@ enum Msg {
         vary: f32,
     },
     Heartbeat(Option<HeartbeatCue>),
+    /// Plays the test sound and answers whether that worked.
+    Test(Sender<Result<(), String>>),
 }
 
 /// Handle to the sound thread.
-pub struct Sound(Mutex<Sender<Msg>>);
+pub struct Sound {
+    tx: Mutex<Sender<Msg>>,
+    state: Arc<Mutex<SoundState>>,
+}
 
 impl Sound {
     /// `report` shows a problem to the user.
     pub fn start(report: impl Fn(String) + Send + 'static) -> Self {
         let (tx, rx) = channel();
         let report: Report = Box::new(report);
+        let state = Arc::new(Mutex::new(SoundState::default()));
+        let shared = state.clone();
         if let Err(e) = std::thread::Builder::new()
             .name("sound".into())
-            .spawn(move || Player::new(report).run(&rx))
+            .spawn(move || Player::new(report, shared).run(&rx))
         {
             log::error!("could not start the sound thread: {e}");
         }
-        Self(Mutex::new(tx))
+        Self {
+            tx: Mutex::new(tx),
+            state,
+        }
     }
 
     pub fn play(&self, cue: Cue, vary: f32) {
@@ -67,9 +90,21 @@ impl Sound {
         self.send(Msg::Heartbeat(cue));
     }
 
+    /// Plays the test sound, opening the device again. Blocks until it plays.
+    pub fn test(&self) -> Result<(), String> {
+        let (tx, rx) = channel();
+        self.send(Msg::Test(tx));
+        rx.recv_timeout(TEST_TIMEOUT)
+            .unwrap_or_else(|_| Err("The audio device does not answer.".into()))
+    }
+
+    pub fn state(&self) -> SoundState {
+        self.state.lock().unwrap().clone()
+    }
+
     fn send(&self, msg: Msg) {
         // Fails only without a sound thread; that is logged at the start.
-        let _ = self.0.lock().unwrap().send(msg);
+        let _ = self.tx.lock().unwrap().send(msg);
     }
 }
 
@@ -165,15 +200,22 @@ fn default_device() -> Option<cpal::DeviceId> {
     cpal::default_host().default_output_device()?.id().ok()
 }
 
+fn device_name() -> Option<String> {
+    let d = cpal::default_host().default_output_device()?;
+    Some(d.description().ok()?.name().to_string())
+}
+
 impl Output {
-    fn open() -> Result<Self, String> {
+    fn open(state: &Arc<Mutex<SoundState>>) -> Result<Self, String> {
         let lost = Arc::new(AtomicBool::new(false));
         let flag = lost.clone();
+        let errors = state.clone();
         let mut sink = DeviceSinkBuilder::from_default_device()
             .and_then(|b| {
                 b.with_buffer_size(BufferSize::Fixed(BUFFER_FRAMES))
                     .with_error_callback(move |e: cpal::Error| {
                         log::warn!("audio device: {e}");
+                        errors.lock().unwrap().last_error = Some(e.to_string());
                         if matches!(
                             e.kind(),
                             ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated
@@ -186,6 +228,14 @@ impl Output {
             .or_else(|_| DeviceSinkBuilder::open_default_sink())
             .map_err(|e| e.to_string())?;
         sink.log_on_drop(false);
+        let c = sink.config();
+        let format = format!(
+            "{} Hz, {} channels",
+            c.sample_rate().get(),
+            c.channel_count().get()
+        );
+        let name = device_name().unwrap_or_else(|| "unknown".into());
+        state.lock().unwrap().device = Some(format!("{name}, {format}"));
         Ok(Self {
             sink,
             device: default_device(),
@@ -207,6 +257,7 @@ struct Heart {
 
 struct Player {
     report: Report,
+    state: Arc<Mutex<SoundState>>,
     /// The last problem shown, so each one is shown once.
     reported: Option<String>,
     output: Option<Output>,
@@ -215,9 +266,10 @@ struct Player {
 }
 
 impl Player {
-    fn new(report: Report) -> Self {
+    fn new(report: Report, state: Arc<Mutex<SoundState>>) -> Self {
         Self {
             report,
+            state,
             reported: None,
             output: None,
             clips: HashMap::new(),
@@ -239,6 +291,9 @@ impl Player {
             match msg {
                 Ok(Msg::Play { cue, vary }) => self.play(&cue, vary),
                 Ok(Msg::Heartbeat(cue)) => self.set_heart(cue),
+                Ok(Msg::Test(answer)) => {
+                    let _ = answer.send(self.test());
+                }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -248,6 +303,7 @@ impl Player {
 
     fn problem(&mut self, message: String) {
         log::warn!("{message}");
+        self.state.lock().unwrap().last_error = Some(message.clone());
         if self.reported.as_ref() != Some(&message) {
             (self.report)(message.clone());
             self.reported = Some(message);
@@ -281,20 +337,39 @@ impl Player {
         }
     }
 
-    fn add(&mut self, voices: impl IntoIterator<Item = Voice>) {
-        if !self.output.as_ref().is_some_and(Output::current) {
-            self.output = None; // closes the old device first
-            match Output::open() {
-                Ok(o) => {
-                    self.output = Some(o);
-                    self.reported = None;
-                }
-                Err(e) => {
-                    return self.problem(format!(
-                        "No sound: the audio device could not be opened ({e})."
-                    ));
-                }
+    fn test(&mut self) -> Result<(), String> {
+        let clip = self.clip(TEST_SOUND)?;
+        if let Err(e) = self.open() {
+            self.state.lock().unwrap().last_error = Some(e.clone());
+            log::warn!("{e}");
+            return Err(e);
+        }
+        self.add([clip.voice(1.0, TEST_VOLUME, Duration::ZERO)]);
+        Ok(())
+    }
+
+    fn open(&mut self) -> Result<(), String> {
+        self.output = None; // closes the old device first
+        match Output::open(&self.state) {
+            Ok(o) => {
+                self.output = Some(o);
+                self.reported = None;
+                Ok(())
             }
+            Err(e) => {
+                self.state.lock().unwrap().device = None;
+                Err(format!(
+                    "No sound: the audio device could not be opened ({e})."
+                ))
+            }
+        }
+    }
+
+    fn add(&mut self, voices: impl IntoIterator<Item = Voice>) {
+        if !self.output.as_ref().is_some_and(Output::current)
+            && let Err(e) = self.open()
+        {
+            return self.problem(e);
         }
         if let Some(o) = &self.output {
             voices.into_iter().for_each(|v| o.sink.mixer().add(v));
@@ -405,13 +480,13 @@ mod tests {
     use super::*;
 
     fn player() -> Player {
-        Player::new(Box::new(|_| {}))
+        Player::new(Box::new(|_| {}), Arc::default())
     }
 
     #[test]
     fn every_library_sound_is_shipped_and_decodes() {
         let mut p = player();
-        for name in coach::SOUND_LIBRARY.iter().chain(&[FALLBACK]) {
+        for name in coach::SOUND_LIBRARY.iter().chain(&[FALLBACK, TEST_SOUND]) {
             let c = p.clip(name).unwrap_or_else(|e| panic!("{name}: {e}"));
             let peak = c.samples.iter().fold(0f32, |m, s| m.max(s.abs()));
             assert!(c.seconds() > 0.1 && peak > 0.05, "{name} is silent");
