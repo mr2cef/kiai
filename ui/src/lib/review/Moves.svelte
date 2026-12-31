@@ -2,7 +2,7 @@
   // Moving through the game and ordering its variations.
   import Icon from "../ui/Icon.svelte";
   import type { ReviewState } from "../types";
-  import { branch, type Stop } from "./nav";
+  import { branch, hasOthers, type Stop } from "./nav";
   import Tree from "./Tree.svelte";
 
   type Props = {
@@ -13,6 +13,12 @@
     onstop: (dir: 1 | -1) => void;
     /** Asks for a move number. */
     onnumber: () => void;
+    /** Moves go by on their own. */
+    auto: boolean;
+    onauto: () => void;
+    onfind: () => void;
+    onhere: () => void;
+    onothers: () => void;
     onpromote: () => void;
     onup: (node: number, index: number) => void;
     oncopy: () => void;
@@ -27,6 +33,11 @@
     onstep,
     onstop,
     onnumber,
+    auto,
+    onauto,
+    onfind,
+    onhere,
+    onothers,
     onpromote,
     onup,
     oncopy,
@@ -44,6 +55,8 @@
   let goal = $derived(STOPS[stop].toLowerCase());
 
   let own = $derived(branch(review.nodes, review.cursor));
+  let atEnd = $derived(review.line[review.line.length - 1] === review.cursor);
+  let others = $derived(hasOthers(review.nodes, review.cursor));
   let onMain = $derived(review.mainLine.includes(review.cursor));
 </script>
 
@@ -64,6 +77,18 @@
       onclick={() => onstep(1)}
       aria-label="Forward"
       title="Forward (→)"><Icon name="next" /></button
+    >
+    <button
+      class="icon"
+      onclick={onauto}
+      disabled={!auto && atEnd}
+      aria-label={auto ? "Stop" : "Play the moves"}
+      title={auto
+        ? "Stop"
+        : atEnd
+          ? "This is the last move"
+          : "Play the moves one after another"}
+      ><Icon name={auto ? "pause" : "play"} /></button
     >
     <span class="spacer"></span>
     <select aria-label="Jump to the next" bind:value={stop}>
@@ -123,6 +148,24 @@
         ? "The start cannot be deleted"
         : "Delete everything from here"}>Delete</button
     >
+    <button
+      class="quiet mini"
+      onclick={onothers}
+      disabled={!others}
+      title={others
+        ? "Delete every variation that does not lead here"
+        : "There are no other variations on the way here"}>Delete others</button
+    >
+    <button
+      class="quiet mini"
+      onclick={onhere}
+      title="Open a copy that starts with this position">Start here</button
+    >
+    <button
+      class="quiet mini"
+      onclick={onfind}
+      title="Find a word in the comments and names (Ctrl F)">Find…</button
+    >
   </div>
 </section>
 
@@ -151,7 +194,7 @@
   }
   .order {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, auto);
     gap: 4px;
   }
 </style>

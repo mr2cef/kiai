@@ -5,6 +5,7 @@ import type {
   Action,
   AppInfo,
   Cue,
+  Diagnostics,
   DownloadProgress,
   EngineSettings,
   ModelsInfo,
@@ -43,6 +44,9 @@ export const api = {
     invoke<FeedbackConfig>("save_feedback_config", { config }),
   previewCue: (config: FeedbackConfig, grade: Grade) =>
     invoke<Cue>("preview_cue", { config, grade }),
+  diagnostics: () => invoke<Diagnostics>("diagnostics"),
+  /** Sounds even if Kiai is muted; fails with the reason. */
+  testSound: () => invoke<void>("test_sound"),
   setupInfo: () => invoke<SetupInfo>("setup_info"),
   reviewOpen: (record: GameRecord) => invoke<void>("review_open", { record }),
   /** The game on the play screen, or the opened record. */

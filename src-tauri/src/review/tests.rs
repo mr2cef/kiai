@@ -364,7 +364,7 @@ async fn reviews_the_session_game_with_handicap() {
 async fn opening_a_new_review_drops_the_old_analysis() {
     let slow = fake().final_delay(Duration::from_millis(40));
     let probe = slow.clone();
-    let (r, _) = reviewer(slow).await;
+    let (r, rec) = reviewer(slow).await;
     r.open(sgf::parse(GAME).unwrap().remove(0), None, None)
         .await
         .unwrap();
@@ -376,6 +376,8 @@ async fn opening_a_new_review_drops_the_old_analysis() {
     let s = done(&r).await;
     assert_eq!(s.main_line.len(), 2);
     assert_eq!(probe.terminated().len(), 1, "old query stopped");
+    let events = rec.0.lock().unwrap();
+    assert!(!events.iter().any(|e| matches!(e, Event::Error { .. })));
     assert!(s.nodes.iter().all(|n| n.score_lead == Some(0.0)));
 }
 
@@ -895,4 +897,58 @@ async fn a_click_sends_the_review_once() {
     r.act(Action::Goto { node: 1 }).await.unwrap();
     tokio::time::sleep(Duration::from_millis(20)).await;
     assert_eq!(rec.0.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_record_can_be_turned_and_undone_in_place() {
+    use go_core::transform::Transform;
+    let (r, _) = reviewer(fake()).await;
+    opened(&r, "(;SZ[9]KM[7];B[aa];W[cc])").await;
+    r.goto(2).await.unwrap();
+    let how = Transform::MirrorSides;
+    let s = r.change(Change::Transform { how }).await.unwrap();
+    assert_eq!(s.cursor, 2);
+    assert_eq!(s.stones[0][8], Some(Color::Black));
+    let s = done(&r).await;
+    assert_eq!(
+        s.nodes[1].score_lead,
+        Some(0.0),
+        "analysed again: I9, not A9"
+    );
+    let s = r.undo().await.unwrap();
+    assert_eq!((s.cursor, s.stones[0][0]), (2, Some(Color::Black)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_can_start_with_the_position_on_the_screen() {
+    let (r, _) = reviewer(fake()).await;
+    opened(
+        &r,
+        "(;SZ[9]KM[7]PB[Anna]C[start];B[ab];W[aa];B[ba]C[takes](;W[cc])(;W[gg];B[cc]))",
+    )
+    .await;
+    r.goto(3).await.unwrap();
+    r.start_here().await.unwrap();
+    let s = done(&r).await;
+    assert!(s.unsaved.file && s.file.is_none());
+    assert_eq!((s.cursor, s.nodes.len()), (0, 4));
+    assert_eq!(s.stones[0][0], None, "the captured stone is gone");
+    assert_eq!(s.stones[1][0], Some(Color::Black));
+    assert_eq!(s.to_move, Color::White);
+    assert_eq!(s.nodes[0].children.len(), 2);
+    assert_eq!(s.nodes[0].comment.as_deref(), Some("takes"));
+    assert_eq!((s.info.komi, s.info.black.as_deref()), (7.0, Some("Anna")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn other_variations_go_and_the_side_to_move_changes() {
+    let (r, _) = reviewer(fake()).await;
+    opened(&r, "(;SZ[9];B[ee](;W[cc])(;W[gg];B[cc]))").await;
+    r.goto(3).await.unwrap();
+    let s = r.change(Change::DeleteOthers { node: 3 }).await.unwrap();
+    assert_eq!((s.cursor, s.nodes[1].children.as_slice()), (3, &[3][..]));
+    assert_eq!(s.to_move, Color::Black);
+    let color = Color::White;
+    let s = r.change(Change::ToMove { node: 3, color }).await.unwrap();
+    assert_eq!(s.to_move, Color::White);
 }

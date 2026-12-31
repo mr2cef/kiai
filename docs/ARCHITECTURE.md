@@ -138,6 +138,10 @@ Kiai is English only (issue #25). Parts that the system draws follow the system 
 - The web view's right-click menu is off outside text fields (`ui/src/lib/ui/contextmenu.ts`).
 - Our own errors start with an English sentence; a system message appears at most in brackets after it.
 
+## Diagnostics
+
+`src-tauri/src/diagnostics.rs` wraps the logger and keeps the last 30 warnings and errors of Kiai's own crates. Settings → Help shows them with the state of sound and KataGo, and copies all of it as text. `Private::clean` takes out paths in the home folder, the user name, network addresses and anything as long as an invitation code. So a warning must not contain text that a friend wrote or a whole message; log that with `debug!`.
+
 ## The "single binary" question
 
 KataGo is C++ with GPU backends, so it cannot reasonably be linked into the Rust binary. The deliverable is therefore:

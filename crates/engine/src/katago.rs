@@ -5,13 +5,16 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot, watch};
 
 /// Line KataGo prints on stderr once the model is loaded (and OpenCL tuned).
 const READY_MARKER: &str = "ready to begin handling requests";
+
+/// First line on stderr: "KataGo v1.18.1".
+const VERSION_PREFIX: &str = "KataGo v";
 
 /// Paths needed to start KataGo.
 #[derive(Debug, Clone)]
@@ -104,6 +107,7 @@ pub struct KataGo {
     stdin: mpsc::UnboundedSender<String>,
     pending: Arc<Pendings>,
     status: watch::Receiver<EngineStatus>,
+    version: Arc<OnceLock<String>>,
     next_id: AtomicU64,
     shutdown: Mutex<Option<oneshot::Sender<()>>>,
 }
@@ -172,13 +176,19 @@ impl KataGo {
             p.fail_all();
         });
 
-        // Stderr: detect readiness, keep a tail for error reports.
+        let version = Arc::new(OnceLock::new());
+
+        // Stderr: detect readiness and the version, keep a tail for error reports.
         let st = status_tx.clone();
         let tail = stderr_tail.clone();
+        let v = version.clone();
         tokio::spawn(async move {
             let mut lines = BufReader::new(stderr).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 log::debug!("katago: {line}");
+                if let Some(n) = line.strip_prefix(VERSION_PREFIX) {
+                    let _ = v.set(n.trim().to_string());
+                }
                 if line.contains(READY_MARKER) {
                     st.send_replace(EngineStatus::Ready);
                 }
@@ -207,6 +217,7 @@ impl KataGo {
             stdin: stdin_tx,
             pending,
             status: status_rx,
+            version,
             next_id: AtomicU64::new(1),
             shutdown: Mutex::new(Some(shutdown_tx)),
         })
@@ -215,6 +226,11 @@ impl KataGo {
     /// Current status.
     pub fn status(&self) -> EngineStatus {
         self.status.borrow().clone()
+    }
+
+    /// Such as "1.18.1", once KataGo has said it.
+    pub fn version(&self) -> Option<&str> {
+        self.version.get().map(String::as_str)
     }
 
     /// Watch status changes (e.g. to show "tuning GPU…" in the UI).

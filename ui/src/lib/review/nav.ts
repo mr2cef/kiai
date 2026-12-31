@@ -80,6 +80,32 @@ export function atMove(
   return line.find((id) => nodes[id].moveNumber === number) ?? null;
 }
 
+export type Found = { id: number; moveNumber: number; text: string };
+
+/** Positions whose name or comment has all the words, in reading order. */
+export function search(nodes: NodeView[], words: string): Found[] {
+  const wanted = words.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!wanted.length) return [];
+  const found: Found[] = [];
+  const open = [0]; // from the start, so deleted variations are left out
+  while (open.length) {
+    const n = nodes[open.pop()!];
+    const text = [n.name, n.comment].filter(Boolean).join(": ");
+    const lower = text.toLowerCase();
+    if (wanted.every((w) => lower.includes(w)))
+      found.push({ id: n.id, moveNumber: n.moveNumber, text });
+    open.push(...n.children.toReversed());
+  }
+  return found;
+}
+
+/** Whether deleting all other variations would change anything. */
+export function hasOthers(nodes: NodeView[], id: number): boolean {
+  for (let p = nodes[id].parent; p !== null; p = nodes[p].parent)
+    if (nodes[p].children.length > 1) return true;
+  return false;
+}
+
 /** The variation `id` belongs to: its first node and place among others. */
 export function branch(
   nodes: NodeView[],

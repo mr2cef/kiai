@@ -11,9 +11,13 @@ labels: bug
 **Steps to reproduce**
 1.
 
-**Environment**
-- OS:
-- App version:
-- KataGo backend (OpenCL/CUDA/CPU) and model:
+**What Kiai says about itself**
+In Kiai, open Settings → Help, press "Copy for a bug report" and paste it here:
 
-**SGF / logs** (attach if possible)
+```
+
+```
+
+If Kiai does not start: your operating system, and which file you installed.
+
+**Game record** (attach the SGF file if it matters)

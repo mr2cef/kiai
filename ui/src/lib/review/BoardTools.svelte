@@ -1,7 +1,7 @@
 <script lang="ts">
   // What a click on the board does. All tools are visible at once.
   import Icon from "../ui/Icon.svelte";
-  import type { Point } from "../types";
+  import type { Color, Point, Transform } from "../types";
   import { hint, TOOLS, type Tool } from "./tools";
 
   type Props = {
@@ -12,6 +12,11 @@
     canRedo: boolean;
     /** There are signs in this position. */
     drawn: boolean;
+    toMove: Color;
+    ontomove: () => void;
+    /** Why the board cannot be turned; null if it can. */
+    fixed: string | null;
+    onturn: (how: Transform) => void;
     ontool: (t: Tool) => void;
     onundo: () => void;
     onredo: () => void;
@@ -24,11 +29,23 @@
     canUndo,
     canRedo,
     drawn,
+    toMove,
+    ontomove,
+    fixed,
+    onturn,
     ontool,
     onundo,
     onredo,
     onclear,
   }: Props = $props();
+
+  const TURNS: [Transform, string][] = [
+    ["turnRight", "Turn right"],
+    ["turnLeft", "Turn left"],
+    ["mirrorSides", "Mirror left and right"],
+    ["mirrorTop", "Mirror top and bottom"],
+    ["swapColors", "Swap colours"],
+  ];
 </script>
 
 <section class="part">
@@ -83,6 +100,31 @@
     {/if}
     <span class="faint small">{hint(tool, from)}</span>
   </div>
+  <div class="whole">
+    <button
+      class="mini"
+      onclick={ontomove}
+      title="Let {toMove === 'black' ? 'White' : 'Black'} play here instead"
+      ><span class="stone small {toMove}"></span>
+      {toMove === "black" ? "Black" : "White"} to play</button
+    >
+    <!-- A menu: it always shows its title. -->
+    <select
+      aria-label="Turn or mirror the whole record"
+      title={fixed ?? "Turn or mirror the whole record"}
+      disabled={!!fixed}
+      value=""
+      onchange={(e) => {
+        const how = e.currentTarget.value as Transform;
+        e.currentTarget.value = "";
+        onturn(how);
+      }}
+    >
+      <option value="" disabled hidden>Turn board</option>
+      {#each TURNS as [id, words] (id)}<option value={id}>{words}</option
+        >{/each}
+    </select>
+  </div>
 </section>
 
 <style>
@@ -106,6 +148,20 @@
   .stone.white {
     background: #f2f0ea;
     box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
+  }
+  .stone.small {
+    width: 13px;
+    height: 13px;
+    margin-right: 7px;
+  }
+  .whole {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .whole select {
+    height: 30px;
+    font-size: var(--fs-sm);
   }
   .help {
     display: flex;

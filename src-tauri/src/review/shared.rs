@@ -183,7 +183,8 @@ impl Action {
                 Change::ToMove { .. }
                 | Change::Info { .. }
                 | Change::MakeMain { .. }
-                | Change::Reorder { .. } => What::Changed,
+                | Change::Reorder { .. }
+                | Change::Transform { .. } => What::Changed,
             },
         })
     }
@@ -428,6 +429,16 @@ impl Reviewer {
         let work = {
             let mut inner = self.inner.lock().await;
             let shared = inner.is_shared();
+            let connected = |s: &Shared| s.connected && s.source == inner.active;
+            if inner.shared.as_ref().is_some_and(connected)
+                && let Action::Change {
+                    change: Change::Transform { .. },
+                } = action
+            {
+                return Err(ReviewError::Other(
+                    "the board cannot be turned while you review with friends".into(),
+                ));
+            }
             if !shared && matches!(action, Action::Writing { .. }) {
                 return inner.active().map(drop).ok_or(ReviewError::NoReview);
             }

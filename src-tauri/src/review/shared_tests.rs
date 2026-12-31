@@ -326,3 +326,15 @@ async fn a_friends_review_takes_the_place_of_the_file() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_board_is_not_turned() {
+    use go_core::transform::Transform;
+    let (h, code) = host("(;SZ[9];B[aa])").await;
+    let g = guest(&code, "Anna").await;
+    let how = Transform::TurnLeft;
+    for r in [&h, &g] {
+        assert!(r.change(Change::Transform { how }).await.is_err());
+    }
+    same(&h, &g).await;
+}

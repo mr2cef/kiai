@@ -26,8 +26,8 @@ Everything has exactly one home. The only exception is mute, which is also in th
 Play stays calm because you are playing. In Review the tools are the point, so all of them are visible at once, without an edit mode. From top to bottom, most needed first:
 
 1. **The record:** title, "Game info…", `Open… | Save… | Together…`; with friends, who is here and what happened last.
-2. **Board:** 12 tools that say what a click does, one line of help, undo and redo.
-3. **Moves and variations:** steps, jumps to the next mistake, comment or variation, the tree, and its order.
+2. **Board:** 12 tools that say what a click does, one line of help, undo and redo. Below them what concerns the whole board: who plays next, and turning or mirroring the record.
+3. **Moves and variations:** steps, jumps to the next mistake, comment or variation, playing the moves on their own, the tree, its order, "Start here" and "Find…".
 4. **This move:** the player's own judgement, in words below the signs, and a comment. Name and "Who is better?" are under "More". The sign also stands on the stone and in the tree, where ★ marks key positions.
 5. **KataGo:** one collapsed line, as it is the least important here. KataGo's moves are on the board, only while the Play tool is active: every move it searched, coloured by grade; those with 25 visits or more show their loss, the others are small dots.
 
@@ -45,7 +45,7 @@ A new tool goes into one of these parts; there is no sixth.
 | Sound | What do I hear? |
 | Appearance | What does the app look like? |
 | Engine | What does KataGo run on? |
-| Help | How do I use it? (keyboard shortcuts, version) |
+| Help | How do I use it, and what if something does not work? (test sound, text for a bug report, keyboard shortcuts) |
 
 ## Rules
 

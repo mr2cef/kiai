@@ -1,5 +1,6 @@
 //! Kiai desktop app: Tauri commands and events around [`session::Session`].
 
+mod diagnostics;
 mod gpu_guard;
 mod models;
 mod online;
@@ -281,6 +282,94 @@ fn preview_cue(config: FeedbackConfig, grade: Grade) -> Cue {
     coach::resolve_preview(&config, grade)
 }
 
+// -------------------------------------------------------- diagnostics
+
+/// Plays a sound whatever the settings are, or says why it cannot.
+#[tauri::command]
+async fn test_sound(app: AppHandle) -> CmdResult<()> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Sound>().test())
+        .await
+        .map_err(err)?
+}
+
+/// The state of everything that depends on the computer, without private
+/// data, for a bug report.
+#[tauri::command]
+async fn diagnostics(
+    app: AppHandle,
+    session: State<'_, Session>,
+) -> CmdResult<diagnostics::Report> {
+    let unknown = || "unknown".to_string();
+    let kiai = vec![
+        (
+            "Version",
+            format!("{} ({})", env!("CARGO_PKG_VERSION"), diagnostics::package()),
+        ),
+        ("System", diagnostics::system()),
+        (
+            "Web view",
+            tauri::webview_version().unwrap_or_else(|_| unknown()),
+        ),
+    ];
+
+    let feedback = session.feedback().await;
+    let state = app.state::<Sound>().state();
+    let mut sound = vec![
+        (
+            "Device",
+            state.device.unwrap_or_else(|| "not used yet".into()),
+        ),
+        (
+            "Volume",
+            match feedback.mute {
+                true => "muted".into(),
+                false => format!("{:.0} %", feedback.master_volume * 100.0),
+            },
+        ),
+    ];
+    sound.extend(state.last_error.map(|e| ("Last problem", e)));
+
+    let version = {
+        let slot = app.state::<EngineSlot>();
+        let kg = slot.current.lock().unwrap();
+        kg.as_ref().and_then(|k| k.version().map(str::to_string))
+    };
+    let mut katago = vec![("Version", version.unwrap_or_else(unknown))];
+    let info = app.state::<EngineInfoState>().0.lock().unwrap().clone();
+    match info {
+        Some(i) => {
+            let backend = match i.backend {
+                Backend::Gpu => "Graphics card",
+                Backend::Cpu => "Processor",
+            };
+            katago.push(("Computes on", backend.into()));
+            katago.push(("Net", i.model.unwrap_or_else(|| "none".into())));
+            katago.push(("Status", i.status.into()));
+            katago.extend(i.message.map(|m| ("Message", m)));
+            katago.extend(i.notice.map(|n| ("Note", n)));
+        }
+        None => katago.push(("Status", "not started".into())),
+    }
+
+    let mut problems: Vec<_> = diagnostics::problems()
+        .into_iter()
+        .map(|p| ("", p))
+        .collect();
+    if problems.is_empty() {
+        problems.push(("", "none".into()));
+    }
+    let private = diagnostics::Private::of_this_user(app.path().home_dir().ok());
+    Ok(diagnostics::Report::new(
+        &private,
+        [
+            ("Kiai", kiai),
+            ("Sound", sound),
+            ("KataGo", katago),
+            ("Problems since the start", problems),
+        ],
+    ))
+}
+
 // ------------------------------------------------------------- review
 
 /// What to review.
@@ -293,6 +382,8 @@ enum Record {
     Text { text: String },
     /// An empty board.
     New { size: u8, komi: f32 },
+    /// A copy that starts with the position on the screen.
+    Here,
 }
 
 // The new state always arrives as a `review` event.
@@ -303,6 +394,7 @@ async fn review_open(reviewer: State<'_, Reviewer>, record: Record) -> CmdResult
         Record::File { path } => reviewer.open_file(&path).await,
         Record::Text { text } => reviewer.open_text(&text).await,
         Record::New { size, komi } => reviewer.new_record(size, komi).await,
+        Record::Here => reviewer.start_here().await,
     }
     .map_err(err)
 }
@@ -717,7 +809,7 @@ fn start_engine(app: AppHandle, session: Session) -> tokio::sync::oneshot::Recei
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    diagnostics::start_log();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(EngineInfoState::default())
@@ -756,6 +848,8 @@ pub fn run() {
             set_feedback_preset,
             save_feedback_config,
             preview_cue,
+            diagnostics,
+            test_sound,
             play_cue,
             set_heartbeat,
             setup_info,

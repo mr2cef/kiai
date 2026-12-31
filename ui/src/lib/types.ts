@@ -179,10 +179,18 @@ export type Change =
   | { type: "hotspot"; node: number; on: boolean }
   | { type: "stone"; node: number; point: Point; color: Color | null }
   | { type: "info"; values: Record<string, string> }
+  | { type: "toMove"; node: number; color: Color }
+  | { type: "transform"; how: Transform }
   | { type: "paste"; node: number; text: string }
   | { type: "delete"; node: number }
+  /** Deletes every variation that does not lead to the node. */
+  | { type: "deleteOthers"; node: number }
   | { type: "makeMain"; node: number }
   | { type: "reorder"; node: number; index: number };
+
+/** Changes the whole record. */
+export type Transform =
+  "turnRight" | "turnLeft" | "mirrorSides" | "mirrorTop" | "swapColors";
 
 export type Move = { type: "play"; point: Point } | { type: "pass" };
 
@@ -201,7 +209,9 @@ export type GameRecord =
   | { type: "file"; path: string }
   /** SGF text, e.g. pasted from another program. */
   | { type: "text"; text: string }
-  | { type: "new"; size: number; komi: number };
+  | { type: "new"; size: number; komi: number }
+  /** A copy that starts with the position on the screen. */
+  | { type: "here" };
 
 export type ReviewSource = "game" | "file";
 
@@ -323,6 +333,13 @@ export type EngineInfo = {
   model: string | null;
   /** Why Kiai changed the engine settings by itself. */
   notice: string | null;
+};
+
+/** What Settings → Help shows for a bug report. */
+export type Diagnostics = {
+  /** Rows of label (may be empty) and value. */
+  sections: { title: string; rows: [string, string][] }[];
+  text: string;
 };
 
 export type SetupInfo = {
